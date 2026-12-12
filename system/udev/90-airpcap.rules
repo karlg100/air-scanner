@@ -1,0 +1,1 @@
+ACTION=="add", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="cace", ATTR{idProduct}=="0102", RUN+="/bin/sh -c '/sbin/modprobe zd1211rw; echo cace 0102 0 0ace 1215 > /sys/bus/usb/drivers/zd1211rw/new_id 2>/dev/null || true'"

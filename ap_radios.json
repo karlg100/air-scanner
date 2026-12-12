@@ -1,0 +1,6 @@
+{
+  "_comment": "UniFi AP radio settings (channel, width MHz), from the UniFi controller 2026-11-20. Used to label 5 GHz channels the classifier finds. Refresh if you change channels.",
+  "Basement":   {"2g": [11, 20], "5g": [36, 80]},
+  "Outdoor AP": {"2g": [1, 20],  "5g": [108, 80]},
+  "2nd Floor":  {"2g": [6, 20],  "5g": [149, 80]}
+}

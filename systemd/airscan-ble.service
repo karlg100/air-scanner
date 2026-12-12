@@ -1,0 +1,13 @@
+[Unit]
+Description=air-scanner passive BLE scanner (listen-only)
+After=bluetooth.service
+Wants=bluetooth.service
+
+[Service]
+ExecStart=/usr/bin/python3 -u /home/karlg/air-scanner/ble_scan.py
+Restart=always
+RestartSec=10
+TimeoutStopSec=5
+
+[Install]
+WantedBy=multi-user.target

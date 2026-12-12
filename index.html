@@ -1,0 +1,2274 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Air Scanner">
+<meta name="theme-color" content="#f6f7f9" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0f1115" media="(prefers-color-scheme: dark)">
+<title>ESP Air Scanner</title>
+<style>
+:root{
+  --bg:#f6f7f9; --panel:#ffffff; --ink:#15181d; --muted:#5d6672; --line:#e3e6ea; --grid:#eceef1;
+  --ch:#1f6feb14; --chline:#1f6feb55; --accent:#1f6feb;
+  --s-mean:#1f6feb; --s-max:#d1495b; --c1:#2a9d8f; --c6:#e9a23b; --c11:#7b5ea7;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#0f1115; --panel:#171a20; --ink:#e7eaee; --muted:#9aa3ae; --line:#2a2f37; --grid:#222730;
+    --ch:#4c8dff1c; --chline:#4c8dff66; --accent:#6aa2ff;
+    --s-mean:#6aa2ff; --s-max:#ff6b7d; --c1:#4cc9b8; --c6:#f2b552; --c11:#a98be0;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0f1115; --panel:#171a20; --ink:#e7eaee; --muted:#9aa3ae; --line:#2a2f37; --grid:#222730;
+  --ch:#4c8dff1c; --chline:#4c8dff66; --accent:#6aa2ff;
+  --s-mean:#6aa2ff; --s-max:#ff6b7d; --c1:#4cc9b8; --c6:#f2b552; --c11:#a98be0;
+  color-scheme: dark;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+[hidden]{display:none !important}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:1180px;margin:0 auto;padding:20px max(16px, env(safe-area-inset-right)) calc(40px + env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));position:relative}
+header{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px 16px;margin-bottom:14px}
+h1{font-size:20px;margin:0;font-weight:650;letter-spacing:-.01em}
+.status{color:var(--muted);font-variant-numeric:tabular-nums}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;vertical-align:1px;background:#999}
+.dot.ok{background:#2fb344}.dot.stale{background:#e5a00d}.dot.dead{background:#d63939}
+.controls{display:flex;flex-wrap:wrap;gap:10px;margin:0 0 10px;align-items:center}
+/* Hardware status */
+.hwbar{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.hwlbl{font-size:12px;color:var(--muted);margin-right:2px}
+.st-ok{--st:#16a34a}.st-warn{--st:#d97706}.st-bad{--st:#dc2626}.st-off{--st:#94a3b8}.st-absent{--st:#94a3b8}
+.hwchip{display:inline-flex;align-items:center;gap:6px;font:inherit;font-size:12.5px;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:999px;padding:2px 10px 2px 8px;cursor:pointer}
+.hwchip i,.hwdot i,.hwpop .hwph i{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--st);box-shadow:inset 0 0 0 1.5px var(--st);flex:none}
+.hwchip.st-absent{color:var(--muted);border-style:dashed}
+.hwchipw{display:inline-flex;align-items:stretch;gap:0;flex:none}
+.hwchipw > *{flex:none}
+.hwchipw .hwchip:has(+ .rxpow){border-top-right-radius:0;border-bottom-right-radius:0;border-right:0}
+.rxpow{font:inherit;font-size:10.5px;font-weight:700;letter-spacing:.03em;text-transform:uppercase;border:1px solid var(--line);border-radius:0 999px 999px 0;padding:3px 9px 3px 7px;cursor:pointer;background:var(--panel);color:var(--muted)}
+.rxpow[aria-pressed="true"]{background:#16a34a;border-color:#16a34a;color:#fff}
+.rxpow[aria-pressed="false"]{background:color-mix(in srgb,var(--muted) 18%,var(--panel))}
+.hwchip.disabled{color:var(--muted);text-decoration:line-through;text-decoration-thickness:1px}
+.hwchip.st-absent i,.hwpop.st-absent .hwph i{background:transparent}
+.hwchip.st-bad{border-color:#dc2626;background:color-mix(in srgb,#dc2626 12%,var(--panel));font-weight:600}
+.hwchip.st-warn{border-color:#d97706}
+.hwchip[aria-expanded="true"]{outline:2px solid var(--accent);outline-offset:1px}
+.hwdot{flex:none;margin-left:auto;width:24px;height:24px;border-radius:50%;border:1px solid var(--line);background:var(--panel);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;padding:0}
+.hwdot i{width:10px;height:10px}
+.hwdot.st-bad{border-color:#dc2626;animation:hwpulse 1.6s ease-in-out infinite}
+@keyframes hwpulse{50%{box-shadow:0 0 0 4px color-mix(in srgb,#dc2626 30%,transparent)}}
+@media (prefers-reduced-motion: reduce){.hwdot.st-bad{animation:none}}
+.hwpop{position:fixed;z-index:36;width:min(460px,calc(100vw - 24px));max-height:calc(100vh - 24px);overflow:auto;background:var(--panel);border:1px solid var(--line);border-top:4px solid var(--st);border-radius:10px;padding:12px 14px;box-shadow:0 12px 34px #0005;font-size:13px}
+.hwpop .hwph{display:flex;align-items:center;gap:8px;margin-bottom:2px}
+.hwpop .hwph b{font-size:14.5px}
+.hwpop .hwph button{margin-left:auto;font:inherit;border:0;background:none;color:var(--muted);font-size:16px;cursor:pointer}
+.hwpop .hwsum{color:var(--muted);margin:0 0 8px 16px}
+.hwpop table{border-collapse:collapse;width:100%;margin:4px 0 6px}
+.hwpop td{padding:3px 0;vertical-align:top;border-top:1px solid var(--grid)}
+.hwpop td:first-child{color:var(--muted);width:38%;padding-right:10px}
+.hwpop h4{margin:12px 0 6px;font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
+.hwpop .hwcfg{display:grid;grid-template-columns:1fr auto auto;gap:4px 8px;align-items:center;margin-bottom:6px}
+.hwpop .hwcfg input[type=number]{width:80px;font:inherit;font-size:13px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:7px;padding:4px 6px}
+.hwpop .hwhelp{grid-column:1 / -1;color:var(--muted);font-size:11.5px;margin:-2px 0 4px}
+.hwpop button.hb{font:inherit;font-size:12.5px;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:7px;padding:4px 10px;cursor:pointer}
+.hwpop button.hb:disabled{opacity:.6;cursor:progress}
+.hwpop .hwacts{display:flex;flex-wrap:wrap;gap:6px}
+.hwpop .hwjob{margin:8px 0 4px;padding:8px 10px;border-radius:8px;background:var(--grid)}
+.hwpop .hwjob.error{background:color-mix(in srgb,#dc2626 12%,var(--panel))}
+.hwpop .hwjob.done{background:color-mix(in srgb,#16a34a 12%,var(--panel))}
+.hwpop .hwjobmsg{font-size:12.5px;margin-top:4px}
+.hwpop .hwlog{margin:6px 0 0;font-size:10.5px;line-height:1.35;max-height:96px;overflow:auto;white-space:pre-wrap;color:var(--muted)}
+.hwpop button.hb.go{background:var(--accent);border-color:var(--accent);color:#fff}
+.bar100.busy i{width:30%;background:var(--accent);animation:busybar 1.2s ease-in-out infinite alternate}
+@keyframes busybar{from{margin-left:0}to{margin-left:70%}}
+.hwpop .hwmsg{margin-top:8px;font-size:12px;color:var(--muted);min-height:1em}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--panel)}
+.seg button{border:0;background:none;color:var(--muted);padding:6px 11px;font:inherit;cursor:pointer}
+.seg button+button{border-left:1px solid var(--line)}
+.seg button[aria-pressed="true"]{background:var(--accent);color:#fff}
+section{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 14px 10px;margin-bottom:14px}
+h2{font-size:14px;margin:0 0 2px;font-weight:620}
+.sub{color:var(--muted);font-size:12.5px;margin:0 0 10px}
+.chart{position:relative;width:100%}
+canvas{display:block;width:100%}
+.legend{display:flex;flex-wrap:wrap;gap:4px 14px;color:var(--muted);font-size:12.5px;margin-top:6px}
+.legend i{display:inline-block;width:14px;height:3px;border-radius:2px;margin-right:6px;vertical-align:3px}
+.tip{position:absolute;pointer-events:none;background:var(--panel);border:1px solid var(--line);border-radius:6px;
+  padding:4px 8px;font-size:12px;font-variant-numeric:tabular-nums;box-shadow:0 2px 8px #0002;display:none;white-space:nowrap}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-bottom:12px}
+.chanbar{display:flex;flex-wrap:nowrap;align-items:center;gap:6px;margin:-6px -16px 12px;padding:5px 16px;overflow-x:auto;scrollbar-width:none;
+  position:sticky;top:0;z-index:5;background:color-mix(in srgb, var(--bg) 92%, transparent);
+  -webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);border-bottom:1px solid transparent}
+.chanbar.stuck{border-bottom-color:var(--line)}
+/* Wi-Fi waterfall freezes under the channel bar while "What's on the air" scrolls beneath it */
+.wfwrap{position:relative}
+.wfstick{position:sticky;top:var(--barh,90px);z-index:4}
+.wfstick.stuck{box-shadow:0 10px 24px -8px #0005;border-color:var(--accent)}
+.wfstick .minispec{display:none;margin:-4px 0 6px}
+canvas[data-full]{transition:height .15s ease}
+.wfstick.stuck .minispec{display:block}
+.hnote{font-size:12.5px;color:var(--muted);font-weight:400;margin-left:6px}
+@media (max-height:760px), (max-width:640px){.wfstick{position:static}}
+.chanbar .lbl{color:var(--muted);font-size:12.5px}
+.chanbar::-webkit-scrollbar{display:none}
+@media (max-width:1200px){.chanbar{gap:5px}.chips{gap:3px}.chip{min-width:22px;padding:2px 4px}.seg.xs button{padding:3px 6px}.presets button{padding:2px 2px}}
+@media (max-width:1150px){.chanbar{gap:4px;padding:5px 10px}.chip{min-width:20px;padding:2px 3px;font-size:11.5px}.seg.xs button{padding:3px 5px;font-size:11.5px}.presets button{font-size:11.5px}.twinbar{font-size:11.5px;padding:3px 6px}}
+.chanbar > *{flex:none}
+.ctxrow{display:flex;flex-wrap:nowrap;align-items:center;gap:inherit;flex:none}
+.brk{display:none}
+.fsbtn .fslab{white-space:nowrap}
+.bandblk > section:first-of-type > h2{padding-right:118px}
+canvas{touch-action:pan-y pinch-zoom}
+/* ---- tablets / narrow windows: the bar becomes two rows (time + tools, then bands + channels) ---- */
+@media (max-width:1079px){
+  .chanbar{flex-wrap:wrap;row-gap:5px;overflow:visible;padding-top:6px;padding-bottom:6px}
+  .chanbar .wide-only{display:none}
+  .chanbar .brk{display:block;flex-basis:100%;height:0;order:2}
+  .hwdot{order:1}
+  .ctxrow{order:3;flex:1 1 100%;min-width:0;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;
+    -webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 18px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 18px),transparent);padding-right:18px}
+  .ctxrow::-webkit-scrollbar{display:none}
+  .ctxrow{padding-left:4px;margin-left:-4px}
+  .ctxrow #bands{position:sticky;left:-4px;z-index:1;background:var(--bg);padding:4px 4px 4px 4px;box-shadow:6px 0 6px -4px var(--bg)}
+}
+/* ---- phones in landscape: little height, so keep the bar to one scrolling row ---- */
+@media (max-width:1079px) and (max-height:500px){
+  .chanbar{flex-wrap:nowrap;padding-top:4px;padding-bottom:4px}
+  .chanbar .brk{display:none}
+  .ctxrow{order:3;flex:1 1 auto}
+  .hwdot{order:4}
+  main{padding-top:10px}
+  header{margin-bottom:8px}
+}
+/* ---- phones ---- */
+@media (max-width:640px){
+  main{padding-top:12px}
+  h1{font-size:18px}
+  header{gap:4px 10px;margin-bottom:10px}
+  .status{font-size:12.5px}
+  .controls{flex-direction:column;flex-wrap:nowrap;align-items:stretch;gap:8px}
+  .controls > *{min-width:0;max-width:100%}
+  .hwbar{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;padding-right:18px;
+    -webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 18px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 18px),transparent)}
+  .hwbar::-webkit-scrollbar{display:none}
+  .hwchip{flex:none}
+  .controls .quiet{margin-left:0}
+  section{padding:12px 10px 8px;border-radius:10px}
+  .bandblk > section:first-of-type > h2{padding-right:40px}
+  .fsbtn .fslab{display:none}
+  .fsbtn{padding:2px 8px;top:9px;right:8px}
+  .hnote{display:block;margin-left:0}
+  .sub{font-size:12px}
+  .cards{grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px}
+  .tip{white-space:normal;max-width:calc(100% - 16px)}
+  .legend{font-size:12px;gap:2px 10px}
+  .pilltog{margin-left:0;margin-top:4px}
+}
+/* ---- touch screens: bigger targets, no iOS zoom-on-focus ---- */
+@media (pointer:coarse){
+  .chip{min-width:30px;padding:5px 7px;font-size:13px}
+  .chip.band{padding:5px 10px}
+  .seg.xs button,.tbtn,.evadd,.twinbar{padding:6px 10px;font-size:13px}
+  .presets button{padding:6px 5px;font-size:13px}
+  .hwdot{width:30px;height:30px}
+  .hwchip{padding:5px 12px 5px 9px}
+  .fsbtn{padding:4px 10px}
+  input,select,textarea{font-size:16px !important}
+  .evrow,.det{padding-top:8px;padding-bottom:8px}
+}
+.chips{display:flex;flex-wrap:nowrap;gap:3px;align-items:center}
+.vsep{width:1px;height:20px;background:var(--line)}
+.seg.xs button{padding:3px 8px;font-size:12px;line-height:16px}
+.twinbar{font:inherit;font-size:12px;font-weight:600;line-height:16px;border:1px solid #e8890c;background:#e8890c;color:#111;border-radius:8px;padding:3px 9px;cursor:pointer;white-space:nowrap}
+.chip{border:1px solid var(--line);background:var(--panel);color:var(--muted);border-radius:999px;
+  min-width:22px;padding:2px 4px;font:inherit;font-size:12px;line-height:16px;font-variant-numeric:tabular-nums;cursor:pointer;white-space:nowrap}
+.chip[aria-pressed="true"]{color:#fff;border-color:transparent;background:var(--cc)}
+.chip.eu{border-style:dashed}
+.chip.eu[aria-pressed="true"]{border-style:solid}
+.presets{display:inline-flex;gap:6px}
+.tbtn{font:inherit;font-size:12px;line-height:16px;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:8px;padding:3px 8px;cursor:pointer;white-space:nowrap;flex:none}
+.tbtn:hover{border-color:var(--accent)}
+.chip.band{font-weight:600;padding:2px 8px}
+.chip.band[aria-current="true"]{box-shadow:0 0 0 2px var(--bg),0 0 0 3.5px var(--cc)}
+.ctxlbl{font-size:11px;color:var(--muted);font-weight:600;letter-spacing:.02em;margin-right:1px;white-space:nowrap}
+.bandpills{display:flex;flex-wrap:wrap;gap:6px;grid-column:1/-1;margin:2px 0}
+.hwbands{grid-template-columns:1fr}
+.bpill{font:inherit;font-size:12.5px;font-weight:600;border:1.5px solid var(--line);background:var(--panel);color:var(--ink);border-radius:999px;padding:4px 12px;cursor:pointer}
+.bpill[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:#fff}
+.bpill.partial[aria-pressed="true"]{background:color-mix(in srgb, var(--accent) 70%, #888)}
+.bpill:disabled{opacity:.38;cursor:not-allowed;text-decoration:line-through;background:transparent}
+.bpill sup{font-size:9px;margin-left:1px}
+.chip.dfs:not([aria-pressed="true"]){border-style:dashed}
+.n41pop{position:fixed;z-index:35;width:min(340px,calc(100vw - 24px));background:var(--panel);border:1px solid var(--line);border-left:4px solid #0369a1;border-radius:10px;padding:10px 12px;box-shadow:0 10px 30px #0005;font-size:13px}
+.n41pop input,.n41pop select{font:inherit;font-size:13px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:7px;padding:4px 7px}
+.n41pop .row{display:flex;gap:6px;align-items:center;margin:6px 0}
+.n41pop .hint{color:var(--muted);font-size:11.5px;line-height:1.4}
+.n41pop button{font:inherit;font-size:12.5px;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:7px;padding:4px 10px;cursor:pointer}
+.n41pop button.go{background:#0369a1;border-color:#0369a1;color:#fff}
+.chip.extra{border-radius:8px}
+.seg.sm button{padding:4px 9px;font-size:13px}
+section{scroll-margin-top:120px}
+.air{display:grid;grid-template-columns:1.3fr 1fr 1fr;gap:12px}
+@media (max-width:900px){.air{grid-template-columns:1fr}}
+.air h3{font-size:13px;margin:0 0 6px;color:var(--muted);font-weight:600}
+.det{display:grid;grid-template-columns:10px 1fr auto;gap:2px 8px;align-items:start;padding:6px 6px;border-radius:8px;cursor:pointer}
+.det:hover,.det.on{background:color-mix(in srgb, var(--accent) 9%, transparent)}
+.det i{width:10px;height:10px;border-radius:3px;margin-top:4px}
+.det b{font-weight:600}
+.det small{grid-column:2/4;color:var(--muted);font-size:12px;line-height:1.35}
+.conf{font-size:11px;border-radius:999px;padding:1px 7px;border:1px solid var(--line);color:var(--muted);white-space:nowrap}
+.conf.high{border-color:#2fb344;color:#2fb344}.conf.radio{border-color:#7c3aed;background:#7c3aed;color:#fff;font-weight:700}
+.nettbl td.ssid b{font-weight:600}.nettbl .chw{font-variant-numeric:tabular-nums;white-space:nowrap}.nettbl .ap{color:#7c3aed;font-weight:600}.conf.likely{border-color:#e5a00d;color:#c78a05}
+.tbl{width:100%;border-collapse:collapse;font-size:12.5px;font-variant-numeric:tabular-nums}
+.tbl td,.tbl th{padding:3px 4px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+.tbl th{color:var(--muted);font-weight:600}
+.decsum{font-size:13px;margin:0 0 6px;line-height:1.5}
+.bar100{display:flex;height:10px;border-radius:5px;overflow:hidden;margin:4px 0 2px;background:var(--grid)}
+.bar100 i{display:block;height:100%}
+.declegend{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:11.5px;color:var(--muted);margin-bottom:6px}
+.declegend b{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:4px;vertical-align:0}
+.colorchip{display:inline-block;font-size:11.5px;font-weight:600;border-radius:999px;padding:1px 7px;margin:2px 4px 2px 0;background:var(--grid)}
+.inv{font-size:12px;color:var(--muted);margin-top:6px;line-height:1.5}
+.ok{color:#2fb344;font-weight:600}.mutedc{color:var(--muted)}
+.detpop{position:absolute;z-index:6;max-width:340px;background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--cc,var(--accent));border-radius:8px;padding:8px 10px;font-size:12.5px;line-height:1.4;box-shadow:0 6px 18px #0004;pointer-events:none}
+.detpop b{font-size:13.5px}.detpop .mutedc{font-size:12px}
+.pilltog{display:inline-flex;align-items:center;gap:6px;margin-left:10px;vertical-align:2px;font:inherit;font-size:12.5px;font-weight:500;
+  border:1px solid var(--line);background:var(--panel);color:var(--muted);border-radius:999px;padding:3px 11px 3px 8px;cursor:pointer;user-select:none}
+.pilltog .dotmark{width:9px;height:9px;border-radius:50%;border:1.5px solid currentColor;box-sizing:border-box}
+.pilltog[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:#fff}
+.pilltog[aria-pressed="true"] .dotmark{background:#fff;border-color:#fff}
+.pilltog:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.airfocus{display:none;margin:0 0 10px;font-size:13px}
+.airfocus button{font:inherit;font-size:12px;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:8px;padding:2px 8px;margin-left:8px;cursor:pointer}
+.chart canvas{touch-action:pan-y}
+.selbar{position:absolute;z-index:4;display:none;gap:6px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:6px;box-shadow:0 4px 14px #0003}
+.selbar button,.zoomchip,.focusbar button{font:inherit;font-size:13px;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:8px;padding:5px 10px;cursor:pointer}
+.selbar button.go{background:#e8890c;border-color:#e8890c;color:#111}
+.selbar button.zoom{background:var(--accent);border-color:var(--accent);color:#fff}
+.selbar button.iq{background:#7c3aed;border-color:#7c3aed;color:#fff}
+.iqbox:empty{display:none}.iqbox{margin:4px 0 12px}
+.iqs{border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin:0 0 8px;background:var(--panel)}
+.iqs > .iqh{display:flex;gap:8px;align-items:baseline;cursor:pointer;flex-wrap:wrap}
+.iqs .iqt{font-weight:600}.iqs .iqm{font-size:12px;color:var(--muted)}
+.iqs .iqv{margin-top:3px;font-size:13px}
+.iqs canvas{width:100%;display:block;margin:6px 0 2px;border-radius:6px}
+.iqs table{font-size:12px;border-collapse:collapse;width:100%;margin-top:6px}.iqs td,.iqs th{text-align:left;padding:3px 5px;border-top:1px solid var(--line);vertical-align:top}
+.iqs .iqdl a{font-size:12px;margin-right:10px}
+.iqrun{border-color:#7c3aed}.iqrun .iqt::before{content:"● ";color:#7c3aed;animation:blink 1s infinite}
+@keyframes blink{50%{opacity:.2}}
+.zoomchip{position:absolute;top:6px;right:10px;z-index:3;padding:3px 9px;font-size:12px}
+.timechip{position:absolute;top:6px;left:68px;z-index:3;font:inherit;font-size:12px;border:1px solid #e8890c;background:#e8890c;color:#111;border-radius:8px;padding:3px 9px;cursor:pointer;font-weight:600}
+.hline{position:absolute;height:0;border-top:1.5px solid var(--ink);opacity:.75;pointer-events:none;display:none;z-index:2}
+.focusbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;border:1px solid #e8890c;background:color-mix(in srgb, #e8890c 12%, var(--panel));border-radius:10px;padding:10px 12px;margin:0 0 14px;font-size:13.5px}
+.focusbar b{font-variant-numeric:tabular-nums}
+.focusbar button{background:#e8890c;border-color:#e8890c;color:#111;font-weight:600}
+@keyframes flash{0%{box-shadow:0 0 0 3px var(--cc,var(--accent))}100%{box-shadow:0 0 0 0 transparent}}
+section.flash{animation:flash 1.6s ease-out}
+.pilink{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:999px;padding:2px 10px;font-size:12.5px;color:var(--ink);background:var(--panel)}
+.pilink b{font-weight:600}
+/* Event tags */
+.evadd{font:inherit;font-size:12px;font-weight:600;line-height:16px;border:1px solid #7c3aed;background:var(--panel);color:#7c3aed;border-radius:8px;padding:3px 9px;cursor:pointer;white-space:nowrap}
+.evadd:hover{background:#7c3aed;color:#fff}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]) .evadd{color:#b79cff;border-color:#9f7aea}}
+.evpop{position:fixed;z-index:35;width:min(420px,calc(100vw - 24px));background:var(--panel);border:1px solid var(--line);border-left:4px solid #7c3aed;border-radius:10px;padding:10px 12px;box-shadow:0 10px 30px #0005;font-size:13px}
+.evpop .evhead{display:flex;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap}
+.evpop input{font:inherit;font-size:13px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:7px;padding:5px 8px}
+.evpop #evp-text{width:100%;box-sizing:border-box}
+.evpop .evbtns{display:flex;gap:6px;margin-top:9px;align-items:center}
+.evpop button{font:inherit;font-size:12.5px;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:7px;padding:4px 10px;cursor:pointer}
+.evpop button.go{background:#7c3aed;border-color:#7c3aed;color:#fff}
+.evpop button.danger{color:#dc2626;border-color:transparent;padding-left:2px}
+.evpop .evhint{color:var(--muted);font-size:11.5px;margin-top:6px}
+.evrow{display:flex;gap:10px;align-items:baseline;padding:5px 6px;border-radius:7px;cursor:pointer;font-size:13.5px}
+.evrow:hover{background:var(--grid)}
+.evrow .evt{font-variant-numeric:tabular-nums;color:var(--muted);white-space:nowrap;min-width:118px}
+.evrow .evx{flex:1}
+.evrow .evs{font-size:11px;color:var(--muted)}
+.evrow i{color:#7c3aed;font-style:normal}
+/* ESP32 disconnected: dialog + header pill */
+.sdrdlg{position:fixed;inset:0;z-index:40;display:flex;align-items:flex-start;justify-content:center;padding:12vh 16px 16px;background:#0006}
+.sdrcard{max-width:520px;width:100%;background:var(--panel);border:1px solid var(--line);border-top:5px solid #dc2626;border-radius:12px;padding:16px 18px 14px;box-shadow:0 20px 50px #0007}
+.sdrcard.okc{border-top-color:#16a34a}
+.sdrcard h3{margin:0 0 8px;font-size:17px}
+.sdrcard p{margin:6px 0;font-size:13.5px;line-height:1.45}
+.sdrcard code{font-size:12px;background:var(--grid);padding:1px 5px;border-radius:5px;word-break:break-word}
+.sdrcard .warnline{color:#b45309}
+.sdrbtns{display:flex;gap:8px;justify-content:flex-end;margin-top:12px}
+.sdrbtns button{font:inherit;font-size:13px;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:8px;padding:6px 12px;cursor:pointer}
+.sdrbtns button.go{background:#dc2626;border-color:#dc2626;color:#fff}
+.sdrbtns button:disabled{opacity:.6;cursor:progress}
+/* Full-screen band view: spectrum + waterfall fill the window, the signal list becomes a side column */
+.fsbtn{position:absolute;top:11px;right:12px;font:inherit;font-size:12px;font-weight:500;border:1px solid var(--line);background:var(--panel);color:var(--muted);border-radius:999px;padding:2px 10px;cursor:pointer}
+.fsbtn:hover{color:var(--ink);border-color:var(--accent)}
+.bandblk > section:first-of-type{position:relative}
+body.fsmode{overflow:hidden}
+.shuttle{display:none;align-items:center;gap:6px;margin:2px 0 6px;flex-wrap:nowrap}
+.bandblk.fs .shuttle{display:flex}
+.bandblk.fs canvas[id^="wf-"]{touch-action:none;cursor:grab}
+.bandblk.fs canvas[id^="wf-"].grabbing{cursor:grabbing}
+.shuttle button{font:inherit;font-size:13px;line-height:1;padding:5px 9px;border:1px solid var(--line);border-radius:7px;background:var(--card,transparent);color:var(--ink);cursor:pointer;min-width:34px}
+.shuttle button:hover{border-color:var(--accent)}
+.shuttle button.live{font-weight:600}
+.shuttle button.live[aria-pressed="true"]{background:#dc2626;border-color:#dc2626;color:#fff}
+.shuttle input[type=range]{flex:1;min-width:60px;accent-color:var(--accent)}
+.shuttle .shlab{font-size:12px;color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums;min-width:9.5em;text-align:right}
+@media (max-width:860px){.shuttle .shx{display:none}.shuttle .shlab{min-width:0}}
+body.fsmode .chanbar{position:fixed;top:0;left:0;right:0;margin:0;z-index:20;background:var(--bg);border-bottom-color:var(--line);
+  padding-left:max(16px, env(safe-area-inset-left));padding-right:max(16px, env(safe-area-inset-right));padding-top:max(5px, env(safe-area-inset-top))}
+.bandblk.fs{position:fixed;left:0;right:0;bottom:0;top:var(--barh,36px);z-index:15;background:var(--bg);
+  padding:10px max(14px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
+  display:grid;grid-template-columns:minmax(0,1fr) minmax(320px,26%);grid-template-rows:auto minmax(0,1fr);gap:10px 12px;overflow:hidden}
+.bandblk.fs > section,.bandblk.fs .wfwrap > section{margin:0}
+.bandblk.fs > section:first-of-type{grid-column:1;grid-row:1}
+.bandblk.fs .wfwrap{display:contents}
+.bandblk.fs .wfstick{position:static;grid-column:1;grid-row:2;box-shadow:none;min-height:0;overflow:hidden}
+.bandblk.fs .wfstick .minispec{display:none}
+.bandblk.fs .wfwrap > section:not(.wfstick){grid-column:2;grid-row:1 / 3;overflow:auto;min-height:0}
+.bandblk.fs > section[id^="floor-"],.bandblk.fs .sub{display:none}
+.bandblk.fs .air{grid-template-columns:1fr !important;gap:14px}
+.bandblk.fs canvas[data-full]{transition:none}
+@media (max-width:860px){.bandblk.fs{display:block;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
+  .bandblk.fs > section,.bandblk.fs .wfwrap > section{margin:0 0 8px}
+  .bandblk.fs .wfstick{overflow:visible;min-height:auto}
+  .bandblk.fs .legend{display:none}
+  .bandblk.fs .wfwrap > section:not(.wfstick){grid-column:1;grid-row:3;overflow:visible}}
+.quiet{display:inline-flex;align-items:center;gap:6px;margin-left:auto}
+.quiet select,.quiet button{font:inherit;font-size:13px;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:8px;padding:5px 8px}
+.quiet button{cursor:pointer}
+.quiet button.arm{background:#d63939;border-color:#d63939;color:#fff}
+.banner{border:1px solid var(--accent);background:color-mix(in srgb, var(--accent) 10%, var(--panel));border-radius:10px;padding:10px 12px;margin:0 0 14px;font-size:13.5px}
+.banner b{font-variant-numeric:tabular-nums}
+.chipsep{width:1px;height:16px;background:var(--line);margin:0 3px}
+.presets button{border:0;background:none;color:var(--accent);font:inherit;font-size:12px;cursor:pointer;padding:2px 3px}
+.card{border:1px solid var(--line);border-radius:10px;padding:8px 10px}
+.card b{display:block;font-size:12px;color:var(--muted);font-weight:600}
+.card span{font-size:20px;font-variant-numeric:tabular-nums;font-weight:600}
+.card small{display:block;color:var(--muted);font-size:12px}
+.note{color:var(--muted);font-size:12.5px;max-width:80ch}
+@media (max-width:640px){.cards{grid-template-columns:repeat(2,1fr)}}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <h1>ESP Air Scanner</h1>
+  <div class="status" id="status"><span class="dot"></span>connecting…</div>
+  <div class="pilink" id="pilink" title="The scanner Pi's own Wi-Fi link. It transmits right next to the receiver, so its channel shows extra energy.">Pi Wi-Fi: …</div>
+</header>
+<div class="sdrdlg" id="sdrdlg" hidden role="alertdialog" aria-modal="true" aria-labelledby="sdrdlg-t">
+  <div class="sdrcard" id="sdrcard">
+    <h3 id="sdrdlg-t">Scanner radio disconnected</h3>
+    <div id="sdrdlg-body"></div>
+    <div class="sdrbtns"><button id="sdr-dismiss">Dismiss</button><button class="go" id="sdr-retry" title="Turns the Pi's USB sockets off and on again so the ESP32 restarts">Power-cycle USB &amp; reconnect</button></div>
+  </div>
+</div>
+
+<div class="controls">
+  <div class="hwbar" id="hwbar" aria-label="Hardware status"><span class="hwlbl">Hardware</span><span class="mutedc">checking…</span></div>
+  <div class="quiet" title="Turn off the Pi's own Wi-Fi and Bluetooth so they don't show up in the data. The scanner keeps recording; this page can't reach the Pi until the radios come back.">
+    <label class="lbl" for="qmin" style="color:var(--muted);font-size:12.5px">Quiet Pi radio</label>
+    <select id="qmin"><option value="5">5 min</option><option value="15" selected>15 min</option><option value="30">30 min</option><option value="60">1 h</option><option value="120">2 h</option><option value="240">4 h</option></select>
+    <button id="qbtn">Turn off</button>
+  </div>
+</div>
+<div class="banner" id="qbanner" hidden></div>
+<div class="focusbar" id="focusbar" hidden></div>
+<div class="chanbar">
+  <div class="seg xs" id="range" role="group" aria-label="Time range">
+    <button data-s="900">15m</button><button data-s="3600" aria-pressed="true">1h</button><button data-s="21600">6h</button><button data-s="86400">24h</button><button data-s="604800">7d</button>
+  </div>
+  <button class="twinbar" id="twinbar" hidden title="Time zoom is on — click to go back to live"></button>
+  <button class="tbtn" id="kindbtn" title="Waterfall level: peak hold or average (click to switch)">Peak</button>
+  <button class="evadd" id="evadd" title="Tag something you just did (e.g. 'turned off the flood lights'). To tag a past moment, click a waterfall's time axis or right-click any waterfall or noise-floor chart.">⚑</button>
+  <span class="vsep wide-only" aria-hidden="true"></span>
+  <button class="hwdot st-ok" id="hwdot" title="Hardware status"><i></i></button>
+  <span class="brk" aria-hidden="true"></span>
+  <div class="ctxrow">
+    <div class="chips" id="bands" role="group" aria-label="Bands shown"></div>
+    <span class="vsep" aria-hidden="true"></span>
+    <div class="chips" id="chans" role="group" aria-label="Channels for the band in view"></div>
+    <div class="presets" id="presets" title="Presets"></div>
+    <button class="tbtn" id="widthbtn" title="Wi-Fi channel width (click to cycle): 20 MHz, 40 MHz with the secondary 4 channels above (+) or below (−)">20</button>
+  </div>
+</div>
+<div class="hwpop" id="hwpop" hidden role="dialog" aria-label="Hardware device"></div>
+
+<div id="panel-wifi" class="bandblk" data-band="wifi">
+<section>
+  <h2>Wi-Fi 2.4 GHz · live spectrum <span class="hnote">last 40 s · blue = average, red = peak</span></h2>
+  <div class="chart"><canvas id="spec-wifi" data-h="230"></canvas><div class="tip"></div></div>
+  <div class="legend"><span><i style="background:var(--s-mean)"></i>Average</span><span><i style="background:var(--s-max)"></i>Peak hold</span><span id="widthlegend"><i style="background:var(--chline);height:8px"></i>Selected channels (20 MHz each)</span></div>
+</section>
+
+<div class="wfwrap">
+<section id="wfsec-wifi" class="wfstick" data-band="wifi">
+  <div class="chart minispec"><canvas id="spec-wifi-mini" data-h="96"></canvas><div class="tip"></div></div>
+  <h2>Wi-Fi 2.4 GHz · waterfall <button class="pilltog" id="showboxes" aria-pressed="true" title="Outline signals the classifier identified; rest the mouse on one for details"><span class="dotmark"></span>Outline detected signals</button></h2>
+  <div class="chart"><canvas id="wf-wifi" data-h="250" data-full="420"></canvas><div class="tip"></div></div>
+</section>
+
+<section id="panel-air">
+  <h2>What's on the air · Wi-Fi 2.4 GHz</h2>
+  <p class="sub">Everything here matches what the waterfall shows: its time window and frequency zoom. Identified from the spectrum, confirmed from raw captures (decoded packets), and Bluetooth devices heard by the Pi's own radio (listen-only). Click a frequency on any spectrum to see what's there; hover a signal to highlight it. Drag on a waterfall's time axis to zoom every view to that period; click it to tag an event.</p>
+  <div class="airfocus" id="airfocus"></div>
+  <div class="iqbox" data-band="wifi"></div>
+  <div class="air">
+    <div><h3>Signals identified <span class="mutedc airwin" style="font-weight:400"></span></h3><div id="dets-wifi"><span class="mutedc">analysing…</span></div></div>
+    <div><h3>Decoded from raw captures <span class="mutedc airwin" style="font-weight:400"></span></h3><div id="dec-wifi"><span class="mutedc">waiting…</span></div><div id="raw" style="margin-top:10px"><span class="mutedc">waiting…</span></div></div>
+    <div><h3>Bluetooth devices nearby <span class="mutedc airwin" style="font-weight:400"></span></h3><div id="ble"><span class="mutedc">waiting…</span></div></div>
+  </div>
+  <h3 style="margin:14px 0 6px">Networks heard by the radio <span class="mutedc" style="font-weight:400">· the ESP32-C5's own Wi-Fi receiver, checksum-verified</span></h3>
+  <div id="net-wifi"><span class="mutedc">waiting for the first survey…</span></div>
+  <div id="net-zigbee"></div>
+</section>
+</div>
+
+<section id="floor-wifi">
+  <h2>Wi-Fi 2.4 GHz · noise floor <span class="hnote">quietest level (10th percentile); a rising floor means interference or constant traffic</span></h2>
+  <div class="cards" id="cards-wifi"></div>
+  <div class="chart"><canvas id="trend-wifi" data-h="230"></canvas><div class="tip"></div></div>
+  <div class="legend" id="trlegend-wifi"></div>
+</section>
+</div>
+
+<section id="events-sec">
+  <h2>Event tags <span class="hnote airwin"></span><span class="hnote">click a waterfall's time axis or right-click any chart to tag a moment</span></h2>
+  <div id="evlist"><span class="mutedc">loading…</span></div>
+</section>
+<div class="n41pop" id="n41pop" hidden role="dialog" aria-label="Add a cellular carrier">
+  <b>Add an n41 carrier</b>
+  <div class="row"><input id="n41-in" placeholder="NR-ARFCN, EARFCN or MHz" style="flex:1" autocomplete="off"><select id="n41-w" title="Carrier width"><option>5</option><option>10</option><option>15</option><option selected>20</option><option>40</option><option>60</option><option>80</option><option>90</option><option>100</option></select><span class="mutedc">MHz</span></div>
+  <div class="row"><input id="n41-name" placeholder="Label (optional), e.g. T-Mobile 5G" style="flex:1" maxlength="30" autocomplete="off"></div>
+  <div class="hint" id="n41-hint">Your phone can show the channel it's using (Android: a cell-info app such as CellMapper; iPhone: Field Test, dial *3001#12345#*). Enter NR-ARFCN (e.g. 520110), LTE EARFCN (e.g. 40072) or a centre frequency in MHz.</div>
+  <div class="row" style="justify-content:flex-end"><button id="n41-cancel">Cancel</button><button class="go" id="n41-add">Add</button></div>
+</div>
+<div class="evpop" id="evpop" hidden role="dialog" aria-label="Event tag">
+  <div class="evhead"><b id="evp-title">Tag an event</b><input type="time" step="1" id="evp-time" aria-label="Time"><span class="mutedc" id="evp-date"></span></div>
+  <input id="evp-text" list="evp-recent" maxlength="200" autocomplete="off" placeholder="What changed? e.g. powered down HDMI wireless adapter">
+  <datalist id="evp-recent"></datalist>
+  <div class="evbtns"><button class="danger" id="evp-del">Delete</button><span style="flex:1"></span><button id="evp-cancel">Cancel</button><button class="go" id="evp-save">Save</button></div>
+  <div class="evhint">Shows as a ⚑ line on every waterfall and noise-floor chart. Enter saves · Esc cancels</div>
+</div>
+
+<div id="panel-focus" class="bandblk" data-band="focus" hidden>
+<section>
+  <h2 id="focus-title">Focus range</h2>
+  <p class="sub" id="focus-sub">The scanner is sweeping only this range.</p>
+  <div class="chart"><canvas id="spec-focus" data-h="230"></canvas><div class="tip"></div></div>
+</section>
+<div class="wfwrap">
+<section id="wfsec-focus" class="wfstick" data-band="focus">
+  <div class="chart minispec"><canvas id="spec-focus-mini" data-h="96"></canvas><div class="tip"></div></div>
+  <h2>Focus range · waterfall</h2>
+  <div class="chart"><canvas id="wf-focus" data-h="180" data-full="320"></canvas><div class="tip"></div></div>
+</section>
+<section>
+  <h2>What's on the air · focus range <span class="hnote airwin"></span></h2>
+  <div class="iqbox" data-band="focus"></div>
+  <div id="dets-focus" class="detlist"><span class="mutedc">analysing…</span></div>
+</section>
+</div>
+<section id="floor-focus">
+  <h2>focus range · noise floor <span class="hnote">quietest level (10th percentile); a rising floor means interference or constant traffic</span></h2>
+  <div class="cards" id="cards-focus"></div>
+  <div class="chart"><canvas id="trend-focus" data-h="180"></canvas><div class="tip"></div></div>
+  <div class="legend" id="trlegend-focus"></div>
+</section>
+</div>
+
+<div id="panel-wifi5" class="bandblk" data-band="wifi5" hidden>
+<section>
+  <h2>Wi-Fi 5 GHz · 5150–5895 MHz <span class="hnote" id="w5-by"></span></h2>
+  <p class="sub">20 MHz channels 36–177, usually bonded into 40, 80 or 160 MHz channels. Shaded = DFS (the AP has to share with radar and move off if it hears one). An 80 MHz network shows as four neighbouring channels lighting up together. Swept by the ESP32-C5 about every 12 s.</p>
+  <div class="chart"><canvas id="spec-wifi5" data-h="220"></canvas><div class="tip"></div></div>
+</section>
+<div class="wfwrap">
+<section id="wfsec-wifi5" class="wfstick" data-band="wifi5">
+  <div class="chart minispec"><canvas id="spec-wifi5-mini" data-h="96"></canvas><div class="tip"></div></div>
+  <h2>Wi-Fi 5 GHz · waterfall</h2>
+  <div class="chart"><canvas id="wf-wifi5" data-h="160" data-full="300"></canvas><div class="tip"></div></div>
+</section>
+<section>
+  <h2>What's on the air · 5 GHz <span class="hnote airwin"></span></h2>
+  <div class="iqbox" data-band="wifi5"></div>
+  <div id="dets-wifi5" class="detlist"><span class="mutedc">analysing…</span></div>
+  <h3 style="margin:12px 0 6px">Networks heard by the radio <span class="mutedc" style="font-weight:400">· the ESP32-C5's own Wi-Fi receiver, checksum-verified</span></h3>
+  <div id="net-wifi5"><span class="mutedc">waiting for the first survey…</span></div>
+  <h3 style="margin:12px 0 6px">Decoded from raw captures</h3><div id="dec-wifi5"><span class="mutedc">waiting…</span></div>
+</section>
+</div>
+<section id="floor-wifi5">
+  <h2>Wi-Fi 5 GHz · noise floor <span class="hnote">quietest level (10th percentile) per selected 20 MHz channel</span></h2>
+  <div class="cards" id="cards-wifi5"></div>
+  <div class="chart"><canvas id="trend-wifi5" data-h="180"></canvas><div class="tip"></div></div>
+  <div class="legend" id="trlegend-wifi5"></div>
+</section>
+</div>
+
+<div id="panel-dect" class="bandblk" data-band="dect" hidden>
+<section>
+  <h2>DECT cordless phones · 1876–1934 MHz</h2>
+  <p class="sub">US DECT 6.0 uses 1920–1930 MHz, EU DECT 1880–1900 MHz. A base station transmits a beacon all the time, so an active system shows as a steady narrow line. Swept about every 12 s.</p>
+  <div class="chart"><canvas id="spec-dect" data-h="200"></canvas><div class="tip"></div></div>
+</section>
+<div class="wfwrap">
+<section id="wfsec-dect" class="wfstick" data-band="dect">
+  <div class="chart minispec"><canvas id="spec-dect-mini" data-h="96"></canvas><div class="tip"></div></div>
+  <h2>DECT · waterfall</h2>
+  <div class="chart"><canvas id="wf-dect" data-h="150" data-full="260"></canvas><div class="tip"></div></div>
+</section>
+<section>
+  <h2>What's on the air · DECT <span class="hnote airwin"></span></h2>
+  <div class="iqbox" data-band="dect"></div>
+  <div id="dets-dect" class="detlist"><span class="mutedc">analysing…</span></div>
+  <h3 style="margin:12px 0 6px">Decoded from raw captures</h3><div id="dec-dect"><span class="mutedc">waiting…</span></div>
+</section>
+</div>
+<section id="floor-dect">
+  <h2>DECT · noise floor <span class="hnote">quietest level (10th percentile); a rising floor means interference or constant traffic</span></h2>
+  <div class="cards" id="cards-dect"></div>
+  <div class="chart"><canvas id="trend-dect" data-h="180"></canvas><div class="tip"></div></div>
+  <div class="legend" id="trlegend-dect"></div>
+</section>
+</div>
+
+<div id="panel-n41" class="bandblk" data-band="n41" hidden>
+<section>
+  <h2>Cellular band 41 · 2496–2690 MHz</h2>
+  <p class="sub">2.5 GHz LTE / 5G (T-Mobile n41 in the US). A carrier shows as a flat-topped block 20–100 MHz wide. Swept about every 12 s.</p>
+  <div class="chart"><canvas id="spec-n41" data-h="200"></canvas><div class="tip"></div></div>
+</section>
+<div class="wfwrap">
+<section id="wfsec-n41" class="wfstick" data-band="n41">
+  <div class="chart minispec"><canvas id="spec-n41-mini" data-h="96"></canvas><div class="tip"></div></div>
+  <h2>Cell n41 · waterfall</h2>
+  <div class="chart"><canvas id="wf-n41" data-h="150" data-full="260"></canvas><div class="tip"></div></div>
+</section>
+<section>
+  <h2>What's on the air · Cell n41 <span class="hnote airwin"></span></h2>
+  <div class="iqbox" data-band="n41"></div>
+  <div id="dets-n41" class="detlist"><span class="mutedc">analysing…</span></div>
+  <h3 style="margin:12px 0 6px">Decoded from raw captures</h3><div id="dec-n41"><span class="mutedc">waiting…</span></div>
+</section>
+</div>
+<section id="floor-n41">
+  <h2>Cell n41 · noise floor <span class="hnote">quietest level (10th percentile); a rising floor means interference or constant traffic</span></h2>
+  <div class="cards" id="cards-n41"></div>
+  <div class="chart"><canvas id="trend-n41" data-h="180"></canvas><div class="tip"></div></div>
+  <div class="legend" id="trlegend-n41"></div>
+</section>
+</div>
+
+<div class="selbar" id="selbar"><button class="zoom" data-a="zoom">Zoom</button><button class="iq" data-a="iq" title="Dwell on this range and collect raw I/Q captures: bursts are measured, classified and decoded, and the samples saved as SigMF">Capture I/Q</button><button class="go" data-a="scan">Scan only this range</button><button data-a="cancel">Cancel</button></div>
+<p class="note">Drag across any spectrum or waterfall to select a frequency range, then zoom into it or tell the scanner to sweep only that range (finer resolution, everything else paused). Levels are relative dB from an ESP32 running ESP-SDR at a fixed gain: good for comparing channels and spotting changes over time, not absolute dBm. The scanner Pi's own Wi-Fi traffic shows up on whichever channel it is connected to. Channels 1–13 overlap: each is 20 MHz wide but centres are only 5 MHz apart. In the DECT and cellular views, spikes the ESP32 makes itself (its tuning point and 40 MHz crystal harmonics) are smoothed out.</p>
+</main>
+
+<script>
+const $ = s => document.querySelector(s);
+const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+let META = null, RANGE = 3600, KIND = "max";
+const ALL_CH = Array.from({length:13}, (_,i)=>i+1);
+const EXTRA = ["dect_us", "dect_eu", "n41"];          // region keys outside Wi-Fi
+const BANDS = [{id: "wifi", label: "2.4 GHz", color: "#2563eb", title: "Wi-Fi / Bluetooth / Zigbee band, 2398–2486 MHz"},
+               {id: "wifi5", label: "5 GHz", color: "#0d9488", title: "Wi-Fi 5 GHz, 5150–5895 MHz (ESP32-C5)"},
+               {id: "dect", label: "DECT", color: "#9333ea", title: "DECT cordless phones, 1880–1930 MHz"},
+               {id: "n41", label: "n41", color: "#0369a1", title: "Cellular band n41 (2.5 GHz LTE / 5G), 2496–2690 MHz"}];
+const DECT_CH = [...Array.from({length: 10}, (_, i) => ({k: "deu" + (9 - i), region: "dect_eu", f: 1881.792 + 1.728 * i, lab: String(9 - i)})),
+                 ...Array.from({length: 5}, (_, i) => ({k: "dus" + (i + 1), region: "dect_us", f: 1921.536 + 1.728 * i, lab: String(i + 1)}))];
+const CH5 = [36,40,44,48,52,56,60,64,100,104,108,112,116,120,124,128,132,136,140,144,149,153,157,161,165,169,173,177];
+const FC5 = c => 5000 + 5*c, DFS5 = new Set([52,56,60,64,100,104,108,112,116,120,124,128,132,136,140,144]);
+const UNII5 = [["UNII-1",36,48],["UNII-2A",52,64],["UNII-2C",100,144],["UNII-3",149,165],["UNII-4",169,177]];
+const BLOCK5 = {40: [36,44,52,60,100,108,116,124,132,140,149,157,165,173].map(a => [a, a+4]),
+                80: [[36,48],[52,64],[100,112],[116,128],[132,144],[149,161],[165,177]], 160: [[36,64],[100,128],[149,177]]};
+const k5 = c => "w" + c, code5 = c => String(1000 + c);
+const isChKey = c => ALL_CH.includes(c) || EXTRA.includes(c) || /^d(eu|us)\d$/.test(c) || /^c:/.test(c) || /^w\d+$/.test(c);
+const PANEL_OF = {dect_us:"dect", dect_eu:"dect", n41:"n41"};
+const PANELS = ["wifi5", "dect", "n41"];
+const REGION_KEY = {101:"dect_eu", 102:"dect_us", 141:"n41"};   // metric code -> toggle key
+const CH_FC = ch => 2407 + 5*ch;
+const PRESETS = {us:[1,6,11], eu:[1,5,9,13], all:ALL_CH, none:[]};
+let ENABLED = new Set(PRESETS.us);
+try { const v = JSON.parse(localStorage.getItem("airscan.channels"));
+  if (Array.isArray(v)) ENABLED = new Set(v.flatMap(c => c === "dect" ? ["dect_us","dect_eu"] : [c]).filter(isChKey)); } catch(e) {}
+let BANDS_ON = new Set(["wifi"]);
+try { const v = JSON.parse(localStorage.getItem("airscan.bands"));
+  if (Array.isArray(v) && v.length) BANDS_ON = new Set(v.filter(b => BANDS.some(x => x.id === b)));
+  else { if (ENABLED.has("dect_us") || ENABLED.has("dect_eu")) BANDS_ON.add("dect"); if (ENABLED.has("n41")) BANDS_ON.add("n41"); } } catch(e) {}
+const saveBands = () => { try { localStorage.setItem("airscan.bands", JSON.stringify([...BANDS_ON])); } catch(e) {} };
+// n41 carriers the viewer added (from the phone's ARFCN), kept per browser
+let N41C = []; try { const v = JSON.parse(localStorage.getItem("airscan.n41")); if (Array.isArray(v)) N41C = v.filter(c => c && c.id && c.lo < c.hi); } catch(e) {}
+const saveN41 = () => { try { localStorage.setItem("airscan.n41", JSON.stringify(N41C)); } catch(e) {} };
+const saveCh = () => { try { localStorage.setItem("airscan.channels", JSON.stringify([...ENABLED])); } catch(e) {} };
+const enabledList = () => ALL_CH.filter(c => ENABLED.has(c));
+let W5 = "80"; try { const w = localStorage.getItem("airscan.w5"); if (["20","40","80","160"].includes(w)) W5 = w; } catch(e) {}
+// 5 GHz channels start with your APs' primaries selected (from the UniFi snapshot), once
+try { if (!localStorage.getItem("airscan.ch5init")) { [36, 108, 149].forEach(c => ENABLED.add(k5(c))); localStorage.setItem("airscan.ch5init", "1"); localStorage.setItem("airscan.channels", JSON.stringify([...ENABLED])); } } catch(e) {}
+const enabled5 = () => CH5.filter(c => ENABLED.has(k5(c)));
+function span5(c){                     // the W5-wide channel block that contains 20 MHz channel c
+  if (W5 === "20") return [c, c];
+  return (BLOCK5[W5] || []).find(([a, b]) => a <= c && c <= b) || [c, c];
+}
+let WIDTH = "20"; try { const w = localStorage.getItem("airscan.width"); if (["20","40+","40-"].includes(w)) WIDTH = w; } catch(e) {}
+// Occupied span for a channel at the chosen width. 40+ = primary + channel N+4; 40− = primary + channel N−4.
+function chSpan(ch){
+  const fc = CH_FC(ch);
+  if (WIDTH === "40+") return {lo: fc-10, hi: fc+30, label: ch+"+", valid: ch+4 <= 13};
+  if (WIDTH === "40-") return {lo: fc-30, hi: fc+10, label: ch+"−", valid: ch-4 >= 1};
+  return {lo: fc-10, hi: fc+10, label: String(ch), valid: true};
+}
+
+// Hand-picked so neighbouring (overlapping) channels never share a hue family.
+const PAL = {1:"#14b8a6",2:"#e11d48",3:"#f59e0b",4:"#6366f1",5:"#84cc16",6:"#ec4899",7:"#0ea5e9",
+             8:"#f97316",9:"#8b5cf6",10:"#22c55e",11:"#ca8a04",12:"#64748b",13:"#b45309",
+             dect_eu:"#7c3aed", 101:"#7c3aed", dect_us:"#c026d3", 102:"#c026d3", n41:"#0369a1", 141:"#0369a1", 900:"#e8890c",
+             wifi:"#2563eb", dect:"#9333ea"};
+for (const c of DECT_CH) PAL[c.k] = c.region === "dect_eu" ? "#7c3aed" : "#c026d3";
+PAL.wifi5 = "#0d9488";
+{ const P5 = ["#0d9488","#e11d48","#2563eb","#d97706","#7c3aed","#16a34a","#db2777","#0891b2"];
+  CH5.forEach((c, i) => { PAL[k5(c)] = PAL[code5(c)] = P5[i % P5.length]; }); }
+const N41_COLORS = ["#0369a1", "#0891b2", "#1d4ed8", "#0f766e", "#4338ca"];
+const n41Color = (id, i) => PAL["c:" + id] || (PAL["c:" + id] = N41_COLORS[i % N41_COLORS.length]);
+const LABEL = {dect_eu:"EU DECT", dect_us:"US DECT 6.0", n41:"Cell n41", 101:"EU DECT", 102:"US DECT 6.0", 141:"Cell n41", 900:"Focus range"};
+for (const c of CH5) { LABEL[k5(c)] = LABEL[code5(c)] = "5G ch " + c; }
+const keyLabel = k => LABEL[k] || ("Ch " + k);
+const isDark = () => getComputedStyle(document.body).backgroundColor.match(/\d+/g).slice(0,3).reduce((a,b)=>a+ +b,0) < 300;
+const rgba = (hex, a=1) => `rgba(${parseInt(hex.slice(1,3),16)},${parseInt(hex.slice(3,5),16)},${parseInt(hex.slice(5,7),16)},${a})`;
+const colorOf = (k, a=1) => rgba(PAL[k], a);
+const inkOf = k => { const h = PAL[k]; const L = 0.299*parseInt(h.slice(1,3),16) + 0.587*parseInt(h.slice(3,5),16) + 0.114*parseInt(h.slice(5,7),16); return L > 150 ? "#111" : "#fff"; };
+
+function dec(b64){ const s = atob(b64), a = new Float32Array(s.length); for (let i=0;i<s.length;i++) a[i]=s.charCodeAt(i)/2; return a; }
+const fmtT = t => new Date(t*1000).toLocaleTimeString([], {hour:"2-digit", minute:"2-digit", second: RANGE<=3600 ? "2-digit" : undefined, hour12:false});
+const fmtD = t => new Date(t*1000).toLocaleString([], {weekday:"short", hour:"2-digit", minute:"2-digit", hour12:false});
+
+function setupCanvas(c){
+  const dpr = window.devicePixelRatio || 1, w = c.clientWidth, h = +c.dataset.h;  // logical CSS height; c.height is the backing-store size and changes with DPR
+  c.width = w*dpr; c.height = h*dpr; c.style.height = h+"px";
+  const g = c.getContext("2d"); g.setTransform(dpr,0,0,dpr,0,0); return [g, w, h];
+}
+const tipOf = c => c.parentElement.querySelector(".tip");
+
+// Perceptual colour ramp (dark blue → teal → yellow → white-ish).
+const STOPS = [[0,[12,16,40]],[.25,[38,70,140]],[.5,[32,150,140]],[.72,[170,200,60]],[.88,[250,190,40]],[1,[255,250,220]]];
+function ramp(x){
+  x = Math.max(0, Math.min(1, x));
+  for (let i=1;i<STOPS.length;i++) if (x <= STOPS[i][0]) {
+    const [a,ca] = STOPS[i-1], [b,cb] = STOPS[i], t = (x-a)/(b-a);
+    return ca.map((v,k)=>Math.round(v+(cb[k]-v)*t));
+  }
+  return STOPS.at(-1)[1];
+}
+
+const PAD = {l:62, r:10, t:8, b:22};
+const bandOf = name => META && META.bands ? META.bands[name] : null;
+// approx dBm where the modem layer has calibrated the band (see /api/meta bands[].dbm_cal), else relative dB
+const dbmOff = b => { const B = bandOf(b); return B && B.dbm_offset != null ? B.dbm_offset : null; };
+const lv = (b, v) => dbmOff(b) == null ? v : v + dbmOff(b);
+const unit = b => dbmOff(b) == null ? "dB" : "dBm≈";
+let TWIN = null;                                    // [t0, t1] time zoom shared by every waterfall, the trend and "What's on the air"
+const RANGE_NAME = {900: "15 min", 3600: "1 h", 21600: "6 h", 86400: "24 h", 604800: "7 d"};
+const winQ = () => TWIN ? `t0=${TWIN[0].toFixed(1)}&t1=${TWIN[1].toFixed(1)}` : `seconds=${RANGE}`;
+const winSecs = () => TWIN ? Math.ceil(Date.now()/1000 - TWIN[0]) : RANGE;
+const fmtClock = t => new Date(t*1000).toLocaleString([], {...(TWIN && TWIN[1]-TWIN[0] > 86400 ? {weekday: "short"} : {}), hour: "2-digit", minute: "2-digit", hour12: false});
+const winLabel = () => TWIN ? `${fmtClock(TWIN[0])}–${fmtClock(TWIN[1])}` : `last ${RANGE_NAME[RANGE] || RANGE + " s"}`;
+let TSEL = null, TDRAG = null, HOV = null, hovTimer = null, HOVSPEC = {};
+let ZOOM = {}; try { ZOOM = JSON.parse(localStorage.getItem("airscan.zoom")) || {}; } catch(e) {}
+const saveZoom = () => { try { localStorage.setItem("airscan.zoom", JSON.stringify(ZOOM)); } catch(e) {} };
+// The visible frequency window of a band (zoomed or full), as a pseudo-band for the axis helpers.
+function viewOf(name, B){
+  const full = [B.f_lo, B.f_lo + B.step*(B.n-1)], z = ZOOM[name];
+  const w = (z && z[0] >= full[0]-1e-6 && z[1] <= full[1]+1e-6 && z[1] > z[0]) ? z : full;
+  return {f_lo: w[0], step: B.step, n: Math.round((w[1]-w[0])/B.step)+1, zoomed: w !== full, win: w};
+}
+const spanOf = B => B.step*(B.n-1);
+const fX = (B, f, x0, x1) => x0 + (f - B.f_lo)/spanOf(B)*(x1-x0);
+const fAt = (B, i) => B.f_lo + i*B.step;
+
+function freqAxis(g, B, h, x0, x1){
+  const maxTicks = Math.max(3, Math.min(10, Math.floor((x1 - x0) / 52)));   // keep labels apart on narrow screens
+  const span = spanOf(B), tick = [0.1,0.2,0.5,1,2,5,10,20,25,50,100].find(t => span/t <= maxTicks) || 100;
+  const dp = tick >= 1 ? 0 : tick >= 0.1 ? 1 : 2;
+  g.fillStyle = css("--muted"); g.font = "11px system-ui"; g.textAlign = "center";
+  for (let f = Math.ceil(B.f_lo/tick - 1e-9)*tick; f <= B.f_lo + span + 1e-9; f += tick) g.fillText(f.toFixed(dp), fX(B, f, x0, x1), h - 6);
+}
+
+// Marks = labelled frequency ranges to highlight on a band's charts.
+function marksFor(name){
+  if (name === "wifi") return enabledList().map(ch => { const sp = chSpan(ch); return {key: ch, label: sp.label, lo: sp.lo, hi: sp.hi, dashed: !sp.valid}; });
+  if (name === "dect") {
+    const out = [];
+    if (ENABLED.has("dect_eu")) out.push({key: "dect_eu", label: "EU DECT", lo: 1880, hi: 1900});
+    if (ENABLED.has("dect_us")) out.push({key: "dect_us", label: "US DECT 6.0", lo: 1920, hi: 1930});
+    for (const c of DECT_CH) if (ENABLED.has(c.k)) out.push({key: c.k, label: (c.region === "dect_eu" ? "EU " : "US ") + c.lab, lo: c.f - 0.864, hi: c.f + 0.864});
+    return out;
+  }
+  if (name === "wifi5") {
+    const seen = new Set(), out = [];
+    for (const c of enabled5()) { const [a, b] = span5(c), id = a + "-" + b; if (seen.has(id)) continue; seen.add(id);
+      out.push({key: k5(c), label: a === b ? String(c) : `${a}–${b}`, lo: FC5(a) - 10, hi: FC5(b) + 10}); }
+    return out;
+  }
+  if (name === "n41") return n41Carriers().filter(c => ENABLED.has("c:" + c.id)).map(c => ({key: "c:" + c.id, label: c.label, lo: c.lo, hi: c.hi}));
+  const B = bandOf(name); if (!B || !B.regions) return [];
+  if (name === "focus") return [];
+  const pad = name === "dect" ? 1 : 4;   // regions are the measured cores; show the nominal band edges
+  return Object.entries(B.regions).filter(([code]) => ENABLED.has(REGION_KEY[code]))
+    .map(([code, r]) => ({key: +code, label: r[0], lo: r[1]-pad, hi: r[2]+pad}));
+}
+// Optional full-height tint plus a labelled bracket per mark; overlapping brackets stack into rows.
+function drawMarks(g, B, marks, x0, x1, y0, y1, shade){
+  const rowsEnd = [];
+  g.save(); g.beginPath(); g.rect(x0, y0, x1-x0, y1-y0); g.clip();
+  for (const m of marks) {
+    const xa = fX(B, m.lo, x0, x1), xb = fX(B, m.hi, x0, x1);
+    if (shade) { g.fillStyle = colorOf(m.key, .07); g.fillRect(xa, y0, xb-xa, y1-y0); }
+    let row = rowsEnd.findIndex(e => e < xa - 2); if (row < 0) { row = rowsEnd.length; rowsEnd.push(0); }
+    rowsEnd[row] = xb;
+    const y = y0 + 6 + row*14;
+    g.strokeStyle = colorOf(m.key); g.lineWidth = 2; g.setLineDash(m.dashed ? [4,3] : []);
+    g.beginPath(); g.moveTo(xa+1, y+4); g.lineTo(xa+1, y); g.lineTo(xb-1, y); g.lineTo(xb-1, y+4); g.stroke(); g.setLineDash([]);
+    const cx = (xa+xb)/2; g.font = "600 11px system-ui"; g.textAlign = "center";
+    const tw = g.measureText(m.label).width + 8;
+    g.fillStyle = colorOf(m.key); g.beginPath(); g.roundRect ? g.roundRect(cx-tw/2, y-6, tw, 12, 6) : g.rect(cx-tw/2, y-6, tw, 12); g.fill();
+    g.fillStyle = inkOf(m.key); g.fillText(m.label, cx, y+4);
+  }
+  g.restore();
+}
+
+// ---------- live spectrum (any band) ----------
+const LATEST = {};
+function drawSpec(name, cv){
+  const c = cv || $("#spec-"+name); if (!c || c.closest("[hidden]")) return;
+  if (!cv) { const mini = $("#spec-" + name + "-mini"); if (mini && mini.closest(".wfstick").classList.contains("stuck")) drawSpec(name, mini); }
+  const compact = !!cv;
+  const [g,w,h] = setupCanvas(c), B0 = bandOf(name), HS = HOVSPEC[name], L = HS || LATEST[name];
+  if (HS && HS.empty) {
+    g.fillStyle = css("--muted"); g.textAlign = "center"; g.font = "12px system-ui";
+    g.fillText(`no sweep recorded at ${fmtD(HS.t0)} (scanner busy in focus mode, quiet or offline)`, w / 2, h / 2); return;
+  }
+  const x0 = PAD.l, x1 = w-PAD.r, y0 = PAD.t, y1 = h-PAD.b;
+  const B = B0 ? viewOf(name, B0) : null;
+  updateZoomChip(c, name, B);
+  if (!B || !L || !L.mean_avg) { g.fillStyle = css("--muted"); g.textAlign="center"; g.font="12px system-ui"; g.fillText("waiting for the first sweep…", (x0+x1)/2, (y0+y1)/2); return; }
+  const meanAll = dec(L.mean_avg), mxAll = dec(L.max_hold);
+  const i0 = Math.max(0, Math.floor((B.win[0]-B0.f_lo)/B0.step)), i1 = Math.min(meanAll.length-1, Math.ceil((B.win[1]-B0.f_lo)/B0.step));
+  const mean = meanAll.slice(i0, i1+1), mx = mxAll.slice(i0, i1+1);
+  const lo = Math.floor(Math.min(...mean)/5)*5 - 5, hi = Math.ceil(Math.max(...mx)/5)*5 + 2;
+  const X = i => fX(B, fAt(B0, i0+i), x0, x1), Y = v => y1 - (v-lo)/(hi-lo)*(y1-y0);
+  drawMarks(g, B, marksFor(name), x0, x1, y0, y1, true);
+  g.strokeStyle = css("--grid"); g.lineWidth = 1; g.fillStyle = css("--muted"); g.font = "11px system-ui"; g.textAlign = "right";
+  { const o = dbmOff(name) || 0;     // ticks at round values in whatever unit is shown
+    for (let dv = Math.ceil((lo + o) / 10) * 10; dv <= hi + o; dv += 10) { const v = dv - o; g.beginPath(); g.moveTo(x0, Y(v)); g.lineTo(x1, Y(v)); g.stroke(); g.fillText(dv + (o ? "" : " dB"), x0-6, Y(v)+4); }
+    if (o) { g.save(); g.textAlign = "left"; g.fillText("dBm≈", 4, y0 + 10); g.restore(); } }
+  freqAxis(g, B, h, x0, x1);
+  for (const [arr, col, lw] of [[mx, css("--s-max"), 1.2], [mean, css("--s-mean"), 1.8]]) {
+    g.strokeStyle = col; g.lineWidth = lw; g.beginPath();
+    arr.forEach((v,i)=> i ? g.lineTo(X(i), Y(v)) : g.moveTo(X(i), Y(v))); g.stroke();
+  }
+  if (name === "wifi" && !HS && !compact) drawPiNow(g, B, x0, x1, y0, y1);
+  if (!HS && !compact) drawDetTags(g, name, B, x0, x1, y0, y1);
+  { // which moment is this spectrum showing?
+    const lab = HS ? `at ${fmtD(HS.t0)}${HS.t1 - HS.t0 > 2 ? "–" + fmtT(HS.t1) : ""} · from the waterfall (${HS.sweeps} sweep${HS.sweeps > 1 ? "s" : ""})` : "live";
+    g.font = "600 11px system-ui"; const tw = g.measureText(lab).width + 12;
+    g.fillStyle = HS ? "#e8890c" : css("--grid"); g.beginPath(); g.roundRect ? g.roundRect(x1 - tw - 2, y0 + 2, tw, 16, 8) : g.rect(x1 - tw - 2, y0 + 2, tw, 16); g.fill();
+    g.fillStyle = HS ? "#111" : css("--muted"); g.textAlign = "right"; g.fillText(lab, x1 - 8, y0 + 14);
+  }
+  if (name === "dect") drawDectGrid(g, B, x0, x1, y0, y1, !compact);
+  if (name === "wifi5") drawUnii(g, B, x0, x1, y0, y1, !compact);
+  drawHilite(g, name, B, x0, x1, y0, y1);
+  drawSel(g, name, B, x0, x1, y0, y1);
+  const tip = tipOf(c);
+  c.onmousemove = e => {
+    if (DRAG) return;
+    const r = c.getBoundingClientRect(), f = B.f_lo + (e.clientX - r.left - x0)/(x1-x0)*spanOf(B), i = Math.round((f-B0.f_lo)/B0.step) - i0;
+    if (i<0 || i>=mean.length) { tip.style.display="none"; return; }
+    tip.style.display="block"; tip.style.left = Math.min(e.clientX - r.left + 12, w-210)+"px"; tip.style.top = "6px";
+    tip.textContent = `${fAt(B0,i0+i).toFixed(B.step < 0.1 ? 3 : 1)} MHz · avg ${lv(name, mean[i]).toFixed(1)} · peak ${lv(name, mx[i]).toFixed(1)} ${unit(name)}${dbmOff(name) != null ? " per 0.31 MHz bin (±5 dB)" : ""}`;
+  };
+  c.onmouseleave = () => tip.style.display="none";
+  enableSelect(c, name, B, x0, x1);
+}
+
+// ---------- waterfall (any band) ----------
+const WFD = {};
+function drawWF(name){
+  const c = $("#wf-"+name); if (!c || c.closest("[hidden]")) return;
+  const [g,w,h] = setupCanvas(c), B0 = bandOf(name), WF = wfView(name);
+  const x0 = PAD.l, x1 = w-PAD.r, y0 = PAD.t, y1 = h-PAD.b;
+  const B = B0 ? viewOf(name, B0) : null;
+  updateZoomChip(c, name, B);
+  g.fillStyle = css("--grid"); g.fillRect(x0, y0, x1-x0, y1-y0);
+  if (B) freqAxis(g, B, h, x0, x1);
+  if (!B || !WF || !WF.rows.length) { g.fillStyle = css("--muted"); g.textAlign="center"; g.font="12px system-ui"; g.fillText("no data yet in this range", (x0+x1)/2, (y0+y1)/2); return; }
+  const rows = WF.rows.map(r => [r[0], r[1], dec(r[2])]);
+  const vals = rows.flatMap(r => Array.from(r[2])).sort((a,b)=>a-b);
+  const lo = vals[Math.floor(vals.length*.02)], hi = vals[Math.floor(vals.length*.998)];
+  const n = rows[0][2].length;
+  const i0 = Math.max(0, Math.floor((B.win[0]-B0.f_lo)/B0.step)), i1 = Math.min(n-1, Math.ceil((B.win[1]-B0.f_lo)/B0.step));
+  const off = document.createElement("canvas"); off.width = n; off.height = rows.length;
+  const og = off.getContext("2d"), id = og.createImageData(n, rows.length);
+  rows.forEach((r, k) => {
+    const yy = rows.length-1-k;
+    for (let i=0;i<n;i++){ const [R,G,Bc] = ramp((r[2][i]-lo)/(hi-lo)); const p = (yy*n+i)*4; id.data[p]=R; id.data[p+1]=G; id.data[p+2]=Bc; id.data[p+3]=255; }
+  });
+  og.putImageData(id, 0, 0);
+  g.imageSmoothingEnabled = false;
+  g.save(); g.beginPath(); g.rect(x0, y0, x1-x0, y1-y0); g.clip();     // rows / boxes / events outside the visible window
+  const T = t => y0 + (WF.t1 - t)/(WF.t1 - WF.t0)*(y1-y0);
+  // Stretch each row down to the next one unless the gap is a real outage (sparse bands are swept every ~12 s).
+  const starts = rows.map(r=>r[0]), d = starts.slice(1).map((s,i)=>s-starts[i]).sort((a,b)=>a-b);
+  const typical = d.length ? d[d.length>>1] : 0, maxGap = Math.max(typical*3, (WF.t1-WF.t0)/150);
+  rows.forEach((r,k) => {
+    const yy = rows.length-1-k, next = k+1 < rows.length ? rows[k+1][0] : WF.t1;
+    const tEnd = (next - r[1] <= maxGap) ? next : r[1];
+    const ya = T(tEnd), yb = T(r[0]);
+    const xa = fX(B, fAt(B0, i0) - B0.step/2, x0, x1), xb = fX(B, fAt(B0, i1) + B0.step/2, x0, x1);
+    g.save(); g.beginPath(); g.rect(x0, y0, x1-x0, y1-y0); g.clip();
+    g.drawImage(off, i0, yy, i1-i0+1, 1, xa, ya, xb-xa, Math.max(1, yb-ya)); g.restore();
+  });
+  // Highlight: dim every frequency outside the selected channels / band markers.
+  const marks = marksFor(name);
+  if (marks.length) {
+    const iv = marks.map(m => [fX(B, m.lo, x0, x1), fX(B, m.hi, x0, x1)]).sort((a,b)=>a[0]-b[0]);
+    const merged = []; for (const [a,b] of iv) { const m = merged.at(-1); if (m && a <= m[1]) m[1] = Math.max(m[1], b); else merged.push([a,b]); }
+    g.fillStyle = isDark() ? "rgba(15,17,21,.72)" : "rgba(246,247,249,.78)";
+    let cur = x0;
+    for (const [a,b] of merged) { if (a > cur) g.fillRect(cur, y0, Math.min(a,x1)-cur, y1-y0); cur = Math.max(cur, b); }
+    if (cur < x1) g.fillRect(cur, y0, x1-cur, y1-y0);
+    for (const m of marks) for (const f of [m.lo, m.hi]) {
+      const x = fX(B, f, x0, x1);
+      g.strokeStyle = colorOf(m.key, .75); g.lineWidth = 1; g.setLineDash([3,4]); g.beginPath(); g.moveTo(x, y0); g.lineTo(x, y1); g.stroke(); g.setLineDash([]);
+    }
+    drawMarks(g, B, marks, x0, x1, y0, y1, false);
+  }
+  for (const [a,b] of QUIET) {   // dashed lines where the Pi radio went off / came back
+    for (const t of [a,b]) if (t > WF.t0 && t < WF.t1) { g.strokeStyle = colorOfAccent(.9); g.setLineDash([6,4]); g.beginPath(); g.moveTo(x0, T(t)); g.lineTo(x1, T(t)); g.stroke(); g.setLineDash([]); }
+  }
+  const drawnBoxes = drawBoxes(g, name, B, WF, T, x0, x1, y0, y1);
+  quietOverlay(g, WF.t0, WF.t1, T, x0, x1, y0, y1, true);
+  if (name === "wifi") drawPiEvents(g, WF.t0, WF.t1, T, x0, x1, y0, y1, "h");
+  drawEvents(c, g, WF.t0, WF.t1, T, x0, x1, y0, y1, "h");
+  if (name === "dect") drawDectGrid(g, B, x0, x1, y0, y1, false);
+  if (name === "wifi5") drawUnii(g, B, x0, x1, y0, y1, false);
+  g.restore();
+  g.fillStyle = css("--muted"); g.font = "11px system-ui"; g.textAlign = "right";
+  for (let k=0;k<=4;k++){ const t = WF.t1 - k*(WF.t1-WF.t0)/4; g.fillText(k || !isLive() || (name === FS && PAN) ? ((WF.t1-WF.t0)>86400? fmtD(t):fmtT(t)) : "now", x0-6, T(t)+ (k?4:10)); }
+  const sub = $("#wfsub-"+name);
+  if (sub) sub.textContent = `Waterfall · newest at top · ${KIND==="max"?"peak":"average"} level · colour scale ${lv(name, lo).toFixed(0)}–${lv(name, hi).toFixed(0)} ${unit(name)} · ${rows.length} rows`;
+  drawHilite(g, name, B, x0, x1, y0, y1);
+  drawSel(g, name, B, x0, x1, y0, y1);
+  c._tmap = {t0: WF.t0, t1: WF.t1, y0, y1, x0, x1};
+  if (TSEL) {                                          // time range being dragged (shown on every waterfall)
+    const ta = Math.min(...TSEL), tb = Math.max(...TSEL), ya = T(tb), yb = T(ta);
+    g.fillStyle = "rgba(232,137,12,.22)"; g.fillRect(x0, ya, x1-x0, Math.max(2, yb-ya));
+    g.strokeStyle = "#e8890c"; g.lineWidth = 2; g.beginPath(); g.moveTo(x0, ya); g.lineTo(x1, ya); g.moveTo(x0, yb); g.lineTo(x1, yb); g.stroke();
+    const lab = `${fmtD(ta)} – ${fmtT(tb)}`; g.font = "600 11px system-ui"; const tw = g.measureText(lab).width + 10;
+    g.fillStyle = "#e8890c"; g.fillRect(x0 + 4, Math.max(y0, ya - 16), tw, 15); g.fillStyle = "#111"; g.textAlign = "left"; g.fillText(lab, x0 + 9, Math.max(y0, ya - 16) + 11);
+  }
+  updateTimeChip(c);
+  enableSelect(c, name, B, x0, x1);
+  { // drag on the time axis (left margin) = zoom every view to that period
+    const fdown = c.onpointerdown, fmove = c.onpointermove, fup = c.onpointerup;
+    const tOf = y => WF.t1 - (Math.min(Math.max(y, y0), y1) - y0) / (y1 - y0) * (WF.t1 - WF.t0);
+    c.onpointerdown = e => {
+      const r = c.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+      if (x < x0 && y >= y0 && y <= y1 && e.button === 0) {
+        TDRAG = {c, y}; TSEL = [tOf(y), tOf(y)]; c.setPointerCapture(e.pointerId); hideSelbar(); hidePop(c); return;
+      }
+      fdown && fdown(e);
+    };
+    c.onpointermove = e => {
+      if (TDRAG && TDRAG.c === c) { TSEL[1] = tOf(e.clientY - c.getBoundingClientRect().top); for (const b of bandsShown()) drawWF(b); return; }
+      fmove && fmove(e);
+    };
+    c.onpointerup = e => {
+      if (TDRAG && TDRAG.c === c) {
+        const moved = Math.abs(e.clientY - c.getBoundingClientRect().top - TDRAG.y), sel = TSEL; TDRAG = null; TSEL = null;
+        if (moved >= 6) { TWIN = [Math.min(...sel), Math.max(...sel)]; clearHover(); refreshHistory(); refreshAir(); }
+        else { for (const b of bandsShown()) drawWF(b); openEvent({ts: sel[0]}, e.clientX, e.clientY); }   // a click on the time axis tags that moment
+        return;
+      }
+      fup && fup(e);
+    };
+  }
+  if (FS === name) { // full screen: grab the waterfall and pull it up/down to scroll in time (sideways drags still select frequencies)
+    const fdown = c.onpointerdown, fmove = c.onpointermove, fup = c.onpointerup;
+    c.onpointerdown = e => {
+      const r = c.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+      if (x < x0 || x > x1 || y < y0 || y > y1 || e.button !== 0) return fdown && fdown(e);
+      PDRAG = {c, x: e.clientX, y: e.clientY, e, mode: null, pan0: PAN, h: y1 - y0};
+    };
+    c.onpointermove = e => {
+      const P = PDRAG;
+      if (!P || P.c !== c) return fmove && fmove(e);
+      const dx = e.clientX - P.x, dy = e.clientY - P.y;
+      if (!P.mode && Math.hypot(dx, dy) >= 6) {
+        if (Math.abs(dy) > Math.abs(dx)) { P.mode = "pan"; c.setPointerCapture(e.pointerId); c.classList.add("grabbing"); hideSelbar(); hidePop(c); tipOf(c).style.display = "none"; }
+        else { P.mode = "fwd"; fdown && fdown(P.e); }
+      }
+      if (P.mode === "pan") panTo(P.pan0 + dy / P.h * wfSpan(name));
+      else if (P.mode === "fwd") fmove && fmove(e);
+    };
+    c.onpointerup = e => {
+      const P = PDRAG; if (!P || P.c !== c) return fup && fup(e);
+      PDRAG = null; c.classList.remove("grabbing");
+      if (P.mode === "pan") commitPan();
+      else { if (!P.mode) fdown && fdown(P.e); fup && fup(e); }
+    };
+  }
+  const tip = tipOf(c);
+  c.onmousemove = e => {
+    if (DRAG || TDRAG || PDRAG) return;
+    const r = c.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
+    c.style.cursor = (mx < x0 && my >= y0 && my <= y1) ? "ns-resize" : "";
+    if (mx<x0||mx>x1||my<y0||my>y1) { tip.style.display="none"; return; }
+    const t = WF.t1 - (my-y0)/(y1-y0)*(WF.t1-WF.t0), i = Math.round((B.f_lo + (mx-x0)/(x1-x0)*spanOf(B) - B0.f_lo)/B0.step);
+    let row = null; for (const q of rows) if (q[0] <= t) row = q;
+    if (row && (!HOV || HOV[0] !== row[0])) setHover(row[0], row[1]);
+    const ok = row && t - row[0] <= Math.max(maxGap, row[1]-row[0]);
+    tip.style.display="block"; tip.style.left = Math.min(mx+12, w-230)+"px"; tip.style.top = Math.max(my-30, 0)+"px";
+    tip.textContent = `${fmtD(t)} · ${fAt(B0,i).toFixed(B.step < 0.1 ? 3 : 1)} MHz · ${ok && row[2][i] != null ? lv(name, row[2][i]).toFixed(1) + " " + unit(name) : "no data"}`;
+    // dwell over a detection box for ~1 s -> details popup
+    const hit = drawnBoxes.filter(q => mx >= q.xa - 2 && mx <= q.xb + 2 && my >= q.ya - 2 && my <= q.yb + 2).sort((a,b) => (a.xb-a.xa) - (b.xb-b.xa))[0];
+    const k = hit ? boxKey(hit.d) + hit.d.t0 : null;
+    if (k !== popKey) {
+      hidePop(c); popKey = k;
+      if (hit) popTimer = setTimeout(() => { tip.style.display = "none"; showPop(c, detDetailsHTML(hit.d), hit.d.color, mx, my); }, 900);
+    }
+  };
+  c.onmouseleave = () => { tip.style.display="none"; hidePop(c); clearHover(); c.style.cursor = ""; };
+  evHook(c, (mx, my) => my >= y0 && my <= y1 && mx <= x1 ? WF.t1 - (my - y0) / (y1 - y0) * (WF.t1 - WF.t0) : null);
+  drawHoverLines();
+}
+
+// ---------- quiet periods (Pi radio off) ----------
+let QUIET = [];
+let QUIET_END = 0; try { QUIET_END = +localStorage.getItem("airscan.quietEnd") || 0; } catch(e) {}
+function quietOverlay(g, t0, t1, T, x0, x1, y0, y1, horizontal){
+  for (const [a,b] of QUIET) {
+    if (b < t0 || a > t1) continue;
+    g.fillStyle = colorOfAccent(.16);
+    if (horizontal) { const ya = T(Math.min(b,t1)), yb = T(Math.max(a,t0)); g.fillRect(x0-6, ya, 4, Math.max(2, yb-ya)); }
+    else { const xa = T(Math.max(a,t0)), xb = T(Math.min(b,t1)); g.fillRect(xa, y0, Math.max(2, xb-xa), y1-y0);
+      g.fillStyle = colorOfAccent(.9); g.font = "11px system-ui"; g.textAlign = "left"; if (xb - xa > 60) g.fillText("Pi radio off", xa+4, y0+12); }
+  }
+}
+const colorOfAccent = a => { const c = css("--accent"); return c.startsWith("#") ? rgba(c, a) : c; };
+function showQuietBanner(){
+  const left = QUIET_END - Date.now()/1000, el = $("#qbanner");
+  if (left <= 0) { el.hidden = true; return; }
+  el.hidden = false;
+  el.innerHTML = `Pi Wi-Fi and Bluetooth are off until <b>${new Date(QUIET_END*1000).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit",hour12:false})}</b> (${Math.ceil(left/60)} min left). The scanner keeps recording; this page reconnects on its own when the radios come back.`;
+}
+let armTimer = null;
+$("#qbtn").addEventListener("click", async () => {
+  const b = $("#qbtn"), m = +$("#qmin").value;
+  if (!b.classList.contains("arm")) {
+    b.classList.add("arm"); b.textContent = `Confirm: off ${m >= 60 ? m/60+" h" : m+" min"}`;
+    clearTimeout(armTimer); armTimer = setTimeout(() => { b.classList.remove("arm"); b.textContent = "Turn off"; }, 5000);
+    return;
+  }
+  clearTimeout(armTimer); b.classList.remove("arm"); b.disabled = true; b.textContent = "Turning off…";
+  try {
+    const r = await fetch(`/api/quiet?minutes=${m}`, {method:"POST"}); const res = await r.json();
+    if (!r.ok) throw new Error(res.error || r.status);
+    QUIET_END = res.end; try { localStorage.setItem("airscan.quietEnd", String(res.end)); } catch(e) {}
+    QUIET.push([res.start, res.end]); showQuietBanner(); redrawAll();
+  } catch(e) { $("#qbanner").hidden = false; $("#qbanner").textContent = "Couldn't turn the radio off: " + e.message; }
+  b.disabled = false; b.textContent = "Turn off";
+});
+setInterval(showQuietBanner, 15000); showQuietBanner();
+
+// ---------- drag-to-select, zoom and focus scan ----------
+let SEL = null, DRAG = null;
+function drawSel(g, name, B, x0, x1, y0, y1){
+  if (!SEL || SEL.band !== name) return;
+  const a = Math.min(SEL.a, SEL.b), b = Math.max(SEL.a, SEL.b), xa = fX(B, a, x0, x1), xb = fX(B, b, x0, x1);
+  g.fillStyle = "rgba(232,137,12,.22)"; g.fillRect(xa, y0, Math.max(2, xb-xa), y1-y0);
+  g.strokeStyle = "#e8890c"; g.lineWidth = 2; g.beginPath(); g.moveTo(xa, y0); g.lineTo(xa, y1); g.moveTo(xb, y0); g.lineTo(xb, y1); g.stroke();
+  const dp = b - a < 10 ? 2 : 1, label = `${a.toFixed(dp)}–${b.toFixed(dp)} MHz`;
+  g.font = "600 11px system-ui"; const tw = g.measureText(label).width + 10, cx = Math.min(Math.max((xa+xb)/2, x0+tw/2), x1-tw/2);
+  g.fillStyle = "#e8890c"; g.beginPath(); g.roundRect ? g.roundRect(cx-tw/2, y1-22, tw, 16, 8) : g.rect(cx-tw/2, y1-22, tw, 16); g.fill();
+  g.fillStyle = "#111"; g.textAlign = "center"; g.fillText(label, cx, y1-10);
+}
+function redrawBand(name){ drawSpec(name); drawWF(name); }
+function enableSelect(c, name, B, x0, x1){
+  const fOf = clientX => { const r = c.getBoundingClientRect(); const x = Math.min(Math.max(clientX - r.left, x0), x1); return B.f_lo + (x-x0)/(x1-x0)*spanOf(B); };
+  c.onpointerdown = e => {
+    if (e.button !== 0) return;
+    const r = c.getBoundingClientRect(); if (e.clientX - r.left < x0) return;
+    DRAG = {name, c, start: e.clientX}; SEL = {band: name, a: fOf(e.clientX), b: fOf(e.clientX)}; hideSelbar();
+    c.setPointerCapture(e.pointerId); tipOf(c).style.display = "none";
+  };
+  c.onpointermove = e => { if (!DRAG || DRAG.c !== c) return; SEL.b = fOf(e.clientX); redrawBand(name); };
+  c.onpointerup = e => {
+    if (!DRAG || DRAG.c !== c) return;
+    const moved = Math.abs(e.clientX - DRAG.start); DRAG = null;
+    if (moved < 6) {                                               // a click, not a drag: show what's at this frequency
+      SEL = null; redrawBand(name);
+      AIRF = {band: name, f: fOf(e.clientX)}; renderAir();
+      if (e.pointerType !== "touch")
+        ($("#dets-" + name) || $("#panel-air")).closest("section").scrollIntoView({behavior: "smooth", block: "start"});
+      return;
+    }
+    redrawBand(name); showSelbar(c, e.clientX, e.clientY);
+  };
+}
+function showSelbar(c, cx, cy){
+  const bar = $("#selbar"), main = document.querySelector("main").getBoundingClientRect();
+  const a = Math.min(SEL.a, SEL.b), b = Math.max(SEL.a, SEL.b);
+  bar.querySelector('[data-a="scan"]').textContent = (b - a > 300) ? "Too wide to focus (max 300 MHz)" : "Scan only this range";
+  bar.querySelector('[data-a="scan"]').disabled = b - a > 300 || b - a < 0.5;
+  bar.style.display = "flex";
+  const bw = bar.offsetWidth, r = c.getBoundingClientRect();
+  bar.style.left = Math.min(Math.max(cx - main.left - bw/2, 0), main.width - bw) + "px";
+  bar.style.top = (r.bottom - main.top + 6) + "px";
+  bar.dataset.armed = "";
+}
+function hideSelbar(){ const bar = $("#selbar"); bar.style.display = "none"; bar.dataset.armed = ""; bar.querySelector('[data-a="scan"]').classList.remove("arm"); }
+$("#selbar").addEventListener("click", async e => {
+  const btn = e.target.closest("button"); if (!btn || !SEL) return;
+  const a = Math.min(SEL.a, SEL.b), b = Math.max(SEL.a, SEL.b), name = SEL.band, act = btn.dataset.a;
+  if (act === "zoom") { ZOOM[name] = [a, b]; saveZoom(); SEL = null; hideSelbar(); redrawBand(name); return; }
+  if (act === "cancel") { SEL = null; hideSelbar(); redrawBand(name); return; }
+  if (act === "iq") {
+    btn.disabled = true; btn.textContent = "Starting…";
+    try {
+      const r = await fetch(`/api/iq?lo=${a.toFixed(4)}&hi=${b.toFixed(4)}`, {method: "POST"}); const res = await r.json();
+      if (!r.ok || res.error) throw new Error(res.error || r.status);
+      SEL = null; hideSelbar(); redrawBand(name); IQOPEN.add(res.id); refreshIQ();
+    } catch(err) { btn.textContent = "Failed: " + err.message; setTimeout(() => { btn.textContent = "Capture I/Q"; btn.disabled = false; }, 4000); return; }
+    btn.textContent = "Capture I/Q"; btn.disabled = false; return;
+  }
+  if (act === "scan") {
+    if (!$("#selbar").dataset.armed) { $("#selbar").dataset.armed = "1"; btn.textContent = `Confirm: scan ONLY ${a.toFixed(2)}–${b.toFixed(2)} MHz`; return; }
+    btn.disabled = true; btn.textContent = "Switching…";
+    try {
+      const r = await fetch(`/api/scan?mode=focus&lo=${a.toFixed(3)}&hi=${b.toFixed(3)}`, {method: "POST"}); const res = await r.json();
+      if (!r.ok) throw new Error(res.error || r.status);
+      SEL = null; hideSelbar(); await refreshLive(); await refreshHistory();
+      $("#panel-focus").scrollIntoView({behavior: "smooth", block: "start"});
+    } catch(err) { btn.textContent = "Failed: " + err.message; }
+    btn.disabled = false;
+  }
+});
+document.addEventListener("keydown", e => { if (e.key === "Escape" && SEL) { e.preventDefault(); const n = SEL.band; SEL = null; hideSelbar(); redrawBand(n); } });
+function updateZoomChip(c, name, B){
+  const box = c.parentElement; let chip = box.querySelector(".zoomchip");
+  if (B && B.zoomed) {
+    if (!chip) { chip = document.createElement("button"); chip.className = "zoomchip"; box.appendChild(chip);
+      chip.onclick = () => { delete ZOOM[name]; saveZoom(); redrawBand(name); }; }
+    const dp = B.win[1]-B.win[0] < 10 ? 2 : 1;
+    chip.textContent = `Zoom ${B.win[0].toFixed(dp)}–${B.win[1].toFixed(dp)} MHz · reset`;
+  } else if (chip) chip.remove();
+}
+function renderFocus(){
+  const sc = META && META.scan || {mode: "full"}, fb = $("#focusbar"), panel = $("#panel-focus"), B = bandOf("focus");
+  const on = sc.mode === "focus";
+  fb.hidden = !on; panel.hidden = !on;
+  if (!on) return;
+  const g = B && B.grid;
+  fb.innerHTML = `<span><b>Focus mode:</b> scanning only <b>${(+sc.lo).toFixed(2)}–${(+sc.hi).toFixed(2)} MHz</b>${g ? ` at ${(g.step*1000).toFixed(1)} kHz resolution (${g.rate_msps} MS/s, ${g.los.length} tuning step${g.los.length>1?"s":""})` : ""}. Wi-Fi, DECT and cellular sweeps are paused.</span><button id="fullscan">Back to full scan</button>`;
+  $("#fullscan").onclick = async () => { await fetch("/api/scan?mode=full", {method: "POST"}); await refreshLive(); await refreshHistory(); };
+  $("#focus-title").textContent = `Focus range · ${(+sc.lo).toFixed(2)}–${(+sc.hi).toFixed(2)} MHz`;
+}
+
+// ---------- detection boxes on the waterfall ----------
+let TL = {}, SHOWBOX = true, PIN = null;
+try { SHOWBOX = localStorage.getItem("airscan.boxes") !== "0"; } catch(e) {}
+$("#showboxes").setAttribute("aria-pressed", SHOWBOX);
+$("#showboxes").onclick = () => { SHOWBOX = !SHOWBOX; $("#showboxes").setAttribute("aria-pressed", SHOWBOX);
+  try { localStorage.setItem("airscan.boxes", SHOWBOX ? "1" : "0"); } catch(err) {} for (const b of bandsShown()) drawWF(b); };
+const boxKey = d => `${d.kind}|${d.label}|${Math.round(d.lo)}|${Math.round(d.hi)}`;
+function boxesFor(name){ return (SHOWBOX && TL[name] && TL[name].boxes) || []; }
+function drawBoxes(g, name, B, WF, T, x0, x1, y0, y1){
+  const boxes = boxesFor(name); if (!boxes.length) return [];
+  const drawn = [];
+  g.save(); g.beginPath(); g.rect(x0, y0, x1-x0, y1-y0); g.clip();
+  for (const d of boxes) {
+    if (d.wide || d.hi - d.lo > 60) continue;              // band-wide labels live in the list only
+    if (d.t1 < WF.t0 || d.t0 > WF.t1) continue;
+    const xa = fX(B, d.lo, x0, x1), xb = fX(B, d.hi, x0, x1);
+    if (xb < x0 || xa > x1) continue;
+    const ya = T(Math.min(d.t1, WF.t1)), yb = T(Math.max(d.t0, WF.t0));
+    const pinned = PIN && PIN.key === boxKey(d);
+    g.strokeStyle = d.color; g.lineWidth = pinned ? 3 : 1.5; g.setLineDash(d.confidence === "possible" ? [4,3] : []);
+    if (pinned) { g.fillStyle = d.color + "33"; g.fillRect(xa, ya, xb-xa, yb-ya); }
+    g.strokeRect(xa + 0.5, ya + 0.5, Math.max(2, xb-xa-1), Math.max(2, yb-ya-1));
+    g.setLineDash([]);
+    if (yb - ya >= 14 && xb - xa >= 24) {
+      const t = {ble_adv:"BLE", zigbee:"ZB", wifi:"Wi-Fi", wifi_dsss:"11b", cw:"CW", wideband:"WB", microwave:"MW", dect:"DECT", cell:"Cell", unknown_burst:"?"}[d.kind] || "";
+      const lab = d.kind === "wifi" && d.channel ? "Wi-Fi " + d.channel : t;
+      g.font = "600 10px system-ui"; const tw = g.measureText(lab).width + 6;
+      g.fillStyle = d.color; g.fillRect(xa + 1, ya + 1, tw, 13); g.fillStyle = "#fff"; g.textAlign = "left"; g.fillText(lab, xa + 4, ya + 11);
+    }
+    drawn.push({d, xa, xb, ya, yb});
+  }
+  g.restore();
+  return drawn;
+}
+function detDetailsHTML(d){
+  const span = d.t0 && d.t1 ? `<br><span class="mutedc">seen ${fmtD(d.t0)} – ${fmtD(d.t1)}${d.chunks ? ` (${d.chunks} × ${Math.round((d.t1 - d.t0) / d.chunks / 60)} min windows)` : ""}</span>` : "";
+  return `<b>${esc(d.label)}</b> <span class="conf ${d.confidence}">${d.confidence === "radio" ? "radio ✓" : d.confidence}</span><br>${fmtF(d.lo, d.hi)}${span}<div style="margin-top:4px">${esc(d.evidence)}</div>`;
+}
+let popTimer = null, popKey = null;
+function showPop(c, html, color, px, py){
+  let pop = c.parentElement.querySelector(".detpop");
+  if (!pop) { pop = document.createElement("div"); pop.className = "detpop"; c.parentElement.appendChild(pop); }
+  pop.style.setProperty("--cc", color); pop.innerHTML = html; pop.style.display = "block";
+  const w = c.clientWidth; pop.style.left = Math.min(px + 14, w - pop.offsetWidth - 4) + "px"; pop.style.top = Math.max(py - 10, 0) + "px";
+}
+function hidePop(c){ const pop = c.parentElement.querySelector(".detpop"); if (pop) pop.style.display = "none"; clearTimeout(popTimer); popKey = null; }
+
+// ---------- hover sync: the waterfall row under the mouse drives every spectrum ----------
+function setHover(ta, tb){
+  HOV = [ta, tb]; drawHoverLines();
+  clearTimeout(hovTimer);
+  hovTimer = setTimeout(async () => {
+    const bands = bandsShown();
+    const res = await Promise.all(bands.map(b => j(`/api/spectrum_at?band=${b}&t0=${ta.toFixed(1)}&t1=${tb.toFixed(1)}`).catch(() => null)));
+    if (!HOV || HOV[0] !== ta) return;
+    bands.forEach((b, i) => { HOVSPEC[b] = res[i] && res[i].mean_avg ? res[i] : {empty: true, t0: ta, t1: tb}; drawSpec(b); });
+  }, 110);
+}
+function clearHover(){
+  if (!HOV && !Object.keys(HOVSPEC).length) return;
+  HOV = null; HOVSPEC = {}; clearTimeout(hovTimer); drawHoverLines(); for (const b of bandsShown()) drawSpec(b);
+}
+function drawHoverLines(){
+  for (const b of bandsShown()) {
+    const c = $("#wf-" + b); if (!c || c.closest("[hidden]")) continue;
+    let ln = c.parentElement.querySelector(".hline");
+    if (!ln) { ln = document.createElement("div"); ln.className = "hline"; c.parentElement.appendChild(ln); }
+    const m = c._tmap;
+    if (!HOV || !m) { ln.style.display = "none"; continue; }
+    const t = (HOV[0] + HOV[1]) / 2, y = m.y0 + (m.t1 - t) / (m.t1 - m.t0) * (m.y1 - m.y0);
+    if (y < m.y0 || y > m.y1) { ln.style.display = "none"; continue; }
+    ln.style.display = "block"; ln.style.top = y + "px"; ln.style.left = m.x0 + "px"; ln.style.width = (m.x1 - m.x0) + "px";
+  }
+}
+function updateTwinBar(){
+  if (typeof updateShuttles === "function") try { updateShuttles(); } catch(e) {}
+  const b = $("#twinbar"); b.hidden = !TWIN;
+  if (TWIN) b.textContent = `⏱ ${winLabel()} ✕`;
+  $("#range").hidden = !!TWIN;      // the zoom chip stands in for the range buttons; its ✕ goes back to live
+}
+$("#twinbar").onclick = () => { TWIN = null; clearHover(); refreshHistory(); refreshAir(); };
+function updateTimeChip(c){ updateTwinBar(); }
+
+// ---------- what's on the air ----------
+let CLS = {}, RAW = null, BLE = null, HILITE = null, AIRF = null;
+const esc = t => String(t ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const fmtF = (lo, hi) => (hi - lo) < 3 ? `${((lo+hi)/2).toFixed(1)} MHz` : `${lo.toFixed(0)}–${hi.toFixed(0)} MHz`;
+function drawHilite(g, name, B, x0, x1, y0, y1){
+  if (!HILITE || HILITE.band !== name) return;
+  const xa = fX(B, HILITE.lo, x0, x1), xb = fX(B, HILITE.hi, x0, x1);
+  g.save(); g.strokeStyle = HILITE.color; g.lineWidth = 2.5; g.setLineDash([5,3]);
+  g.strokeRect(xa, y0+1, Math.max(3, xb-xa), y1-y0-2); g.restore();
+}
+// Small tags for narrow detections on a band's spectrum.
+function drawDetTags(g, name, B, x0, x1, y0, y1){
+  const C = CLS[name]; if (!C) return;
+  g.save(); g.font = "600 10px system-ui"; g.textAlign = "center";
+  let lastX = -1e9;
+  for (const d of C.detections) {
+    if (d.hi - d.lo > 3 || d.kind === "spur") continue;
+    if (d.center < B.f_lo || d.center > B.f_lo + spanOf(B)) continue;
+    const x = fX(B, d.center, x0, x1); if (x - lastX < 28) continue; lastX = x;
+    const t = {ble_adv: "BLE", zigbee: "ZB?", cw: "CW", dect: "DECT", unknown_burst: "?"}[d.kind] || "";
+    if (!t) continue;
+    const tw = g.measureText(t).width + 8, y = y1 - 30;
+    g.fillStyle = d.color; g.beginPath(); g.roundRect ? g.roundRect(x - tw/2, y, tw, 14, 7) : g.rect(x - tw/2, y, tw, 14); g.fill();
+    g.fillStyle = "#fff"; g.fillText(t, x, y + 10);
+  }
+  g.restore();
+}
+function renderAir(){
+  // ---- detections (all shown bands) ----
+  const shown = bandsShown(), rank = {radio: -1, high: 0, likely: 1, possible: 2}, merged = new Map();
+  for (const b of shown) {
+    const Tl = TL[b], B0 = bandOf(b); if (!Tl || !B0) continue;
+    const V = viewOf(b, B0);
+    for (const d of Tl.boxes || []) {
+      if (d.hi < V.win[0] || d.lo > V.win[1]) continue;            // outside the waterfall's frequency zoom
+      const k = b + "|" + boxKey(d), e = merged.get(k);
+      if (!e) { merged.set(k, {...d, band: b}); continue; }
+      e.t0 = Math.min(e.t0, d.t0); e.t1 = Math.max(e.t1, d.t1); e.chunks = (e.chunks || 1) + (d.chunks || 1);
+      if (rank[d.confidence] < rank[e.confidence]) e.confidence = d.confidence;
+      if (d.t1 >= e.t1) e.evidence = d.evidence;
+    }
+  }
+  let all = [...merged.values()].sort((a, b) => rank[a.confidence] - rank[b.confidence] || (b.t1 - b.t0) - (a.t1 - a.t0) || a.lo - b.lo);
+  document.querySelectorAll(".airwin").forEach(e => e.textContent = "· " + winLabel());
+  for (const band of shown) renderDetList(band, all.filter(d => d.band === band));
+  renderAirRest();
+}
+function renderDetList(band, dets){
+  if (AIRF && AIRF.band === band) dets = dets.filter(d => d.lo <= AIRF.f + 0.5 && d.hi >= AIRF.f - 0.5);
+  const el = $("#dets-" + band); if (!el) return;
+  el.innerHTML = dets.length ? dets.map((d, i) => `<div class="det" data-i="${i}"><i style="background:${d.color}"></i>
+      <span><b>${esc(d.label)}</b> <span class="mutedc">· ${fmtF(d.lo, d.hi)}${d.band !== "wifi" ? " · " + esc(bandOf(d.band)?.label || d.band) : ""}</span></span>
+      <span class="conf ${d.confidence}" title="${d.confidence === "radio" ? "Confirmed by the ESP32-C5's own Wi-Fi receiver (decoded, checksum-verified beacons)" : ""}">${d.confidence === "radio" ? "radio ✓" : d.confidence}</span><small>seen ${fmtT(d.t0)}–${fmtT(d.t1)} · ${esc(d.evidence)}</small></div>`).join("")
+    : `<span class="mutedc">${AIRF && AIRF.band === band ? "nothing identified at this frequency" : TL[band] ? "nothing identified in this window" : "analysing…"}</span>`;
+  el.querySelectorAll(".det").forEach(row => {
+    const d = dets[+row.dataset.i];
+    row.classList.toggle("on", !!(PIN && PIN.key === boxKey(d)));
+    row.onmouseenter = () => { HILITE = {band: d.band, lo: d.lo, hi: d.hi, color: d.color}; redrawBand(d.band); };
+    row.onmouseleave = () => { HILITE = PIN ? PIN.hl : null; redrawBand(d.band); };
+    row.onclick = () => {
+      const key = boxKey(d);
+      if (PIN && PIN.key === key) { PIN = null; HILITE = null; renderAir(); redrawBand(d.band); hidePop($("#wf-" + d.band)); return; }
+      PIN = {key, band: d.band, hl: {band: d.band, lo: d.lo, hi: d.hi, color: d.color}}; HILITE = PIN.hl;
+      renderAir(); redrawBand(d.band);
+      const c = $("#wf-" + d.band); if (!c) return;
+      const r = c.getBoundingClientRect(), visible = r.top >= 0 && r.bottom <= window.innerHeight;
+      if (!(wfStuck(d.band) || visible)) c.scrollIntoView({behavior: "smooth", block: "center"});
+      // details popup at the signal's position on the waterfall
+      const B = viewOf(d.band, bandOf(d.band)), x = fX(B, (d.lo + d.hi) / 2, PAD.l, c.clientWidth - PAD.r);
+      setTimeout(() => showPop(c, detDetailsHTML(d) + `<div class="mutedc" style="margin-top:4px">Click the signal in the list again to unpin.</div>`, d.color, x, 30), 500);
+    };
+  });
+}
+function renderAirRest(){
+  // ---- raw-capture confirmations ----
+  const R = RAW;
+  if (R) {
+    const WV = bandOf("wifi") ? viewOf("wifi", bandOf("wifi")).win : [2398, 2486];
+    const inWin = c => (2407 + 5*c + 10 >= WV[0] && 2407 + 5*c - 10 <= WV[1]) && (!AIRF || AIRF.band !== "wifi" || Math.abs(2407 + 5*c - AIRF.f) <= 10);
+    const ofdm = Object.values(R.ofdm || {}).filter(o => inWin(o.channel)).sort((a,b) => a.channel - b.channel);
+    const ble = Object.values(R.ble || {}).filter(b => { const f = {37: 2402, 38: 2426, 39: 2480}[b.channel]; return f >= WV[0] - 1 && f <= WV[1] + 1; }).sort((a,b) => a.channel - b.channel);
+    const bleNear = [2402, 2426, 2480].some(f => f >= WV[0] - 1 && f <= WV[1] + 1) && (!AIRF || [2402, 2426, 2480].some(f => Math.abs(f - AIRF.f) <= 1.5));
+    let h = `<table class="tbl"><tr><th>Wi-Fi ch</th><th>OFDM test</th><th>tries</th></tr>` +
+      (ofdm.length ? ofdm.map(o => `<tr><td>${o.channel}</td><td class="${o.verdict.startsWith("OFDM confirmed") ? "ok" : "mutedc"}">${esc(o.verdict)}${o.ax ? " · 802.11ax seen" : ""}</td><td>${o.attempts}</td></tr>`).join("")
+                   : `<tr><td colspan="3" class="mutedc">no captures yet</td></tr>`) + `</table>`;
+    if (bleNear) {
+      h += `<table class="tbl" style="margin-top:8px"><tr><th>BLE adv ch</th><th>decoded packets</th><th>tries</th></tr>` +
+        ble.map(b => `<tr><td>${b.channel}</td><td class="${b.packets ? "ok" : "mutedc"}">${b.packets ? b.packets + " (CRC-valid)" : "none caught yet"}</td><td>${b.attempts}</td></tr>`).join("") + `</table>`;
+      const pk = (R.packets || []).slice(0, 8);
+      if (pk.length) h += `<table class="tbl" style="margin-top:8px"><tr><th>time</th><th>ch</th><th>decoded advertiser</th></tr>` +
+        pk.map(p => `<tr><td>${fmtT(p.ts)}</td><td>${p.ch}</td><td>${esc(p.name || p.kind || p.vendor || p.pdu)}${p.name && (p.kind || p.vendor) ? ` <span class="mutedc">(${esc(p.kind || p.vendor)})</span>` : ""}<br><span class="mutedc">${esc(p.pdu)} · ${esc(p.addr)}${p.also_seen_by_scanner ? " · also heard by the BLE scanner" : ""}</span></td></tr>`).join("") + `</table>`;
+    }
+    $("#raw").innerHTML = h;
+    renderDecoded(R.decoded || null);
+  }
+  // ---- BLE devices ----
+  const B = BLE;
+  if (B) {
+    const bleNear = !AIRF || AIRF.band === "wifi";
+    $("#ble").innerHTML = !bleNear ? `<span class="mutedc">Bluetooth uses 2402–2480 MHz</span>` :
+      `<p style="margin:0 0 6px;font-size:13px"><b>${B.total}</b> addresses · ${B.named} named · ~${B.reports_per_min.toLocaleString()} adverts/min</p>` +
+      `<table class="tbl"><tr><th>#</th><th>what</th><th>best</th></tr>` +
+      B.groups.slice(0, 14).map(g => `<tr><td>${g.n}</td><td>${esc(g.kind)} <span class="mutedc">· ${esc(g.vendor)}</span>${g.names.length ? `<br><span class="mutedc">${esc(g.names.join(", "))}</span>` : ""}</td><td>${g.best_rssi} dBm</td></tr>`).join("") +
+      `</table><p class="mutedc" style="font-size:11.5px;margin:6px 0 0">${esc(B.note)}</p>`;
+  }
+  const af = $("#airfocus");
+  if (AIRF) { af.style.display = "block"; af.innerHTML = `Showing what's at <b>${AIRF.f.toFixed(1)} MHz</b>${AIRF.band !== "wifi" ? " (" + esc(bandOf(AIRF.band)?.label || AIRF.band) + ")" : ""}<button id="airclear">Show everything</button>`;
+    $("#airclear").onclick = () => { AIRF = null; renderAir(); }; }
+  else af.style.display = "none";
+}
+// ---------- decoded packets (802.11 headers, 802.15.4, DECT, cellular) ----------
+const FMT_COL = {"802.11ax (HE)": "#16a34a", "802.11ac (VHT)": "#0d9488", "802.11n (HT)": "#2563eb", "802.11a/g (legacy OFDM)": "#f59e0b",
+                 "802.11a (legacy OFDM)": "#f59e0b", "802.11b (DSSS)": "#a855f7"};
+function invLine(inv){
+  const e = Object.entries(inv || {}).sort((a, b) => b[1] - a[1]);
+  return e.length ? `<div class="inv">Bursts seen in captures: ${e.map(([k, n]) => `${esc(k)} <b>${n}</b>`).join(" · ")}</div>` : "";
+}
+function wifiDecodedHtml(W, five){
+  const n = W.packets; let h = "";
+  if (!W.captures) return `<span class="mutedc">no ${five ? "5 GHz " : ""}Wi-Fi captures decoded yet</span>`;
+  {
+    const f = Object.entries(W.formats).sort((a, b) => b[1] - a[1]);
+    h += `<p class="decsum"><b>${n}</b> packet headers decoded from ${W.captures} captures${W.last ? ` · last ${fmtT(W.last)}` : ""}</p>`;
+    if (n) h += `<div class="bar100">${f.map(([k, c]) => `<i style="width:${100 * c / n}%;background:${FMT_COL[k] || "#94a3b8"}" title="${esc(k)}: ${c}"></i>`).join("")}</div>
+      <div class="declegend">${f.map(([k, c]) => `<span><b style="background:${FMT_COL[k] || "#94a3b8"}"></b>${esc(k)} ${Math.round(100 * c / n)}%</span>`).join("")}</div>`;
+    const rates = Object.entries(W.rates).sort((a, b) => b[1] - a[1]).slice(0, 8);
+    if (rates.length) h += `<div class="inv" style="margin-top:0">Rates: ${rates.map(([k, c]) => `${esc(k)} <b>${c}</b>`).join(" · ")}</div>`;
+    if (W.colors.length) h += `<div style="margin-top:6px;font-size:12.5px">11ax BSS colours (each network's own tag): ${W.colors.map(c => `<span class="colorchip" title="channels ${c.channels.join(", ")} · ${c.uplink} uplink">#${c.color} × ${c.count}</span>`).join("")}</div>`;
+    const ss = W.ssids;
+    if (ss.length) h += `<table class="tbl" style="margin-top:8px"><tr><th>network (SSID)</th><th>AP</th><th>#</th></tr>` +
+      ss.slice(0, 8).map(e => `<tr><td>${esc(e.ssid)}<br><span class="mutedc">ch ${e.channel} · ${esc(e.bssid || "")}</span></td><td>${esc(e.ap || "–")}</td><td>${e.count}</td></tr>`).join("") + `</table>`;
+    const macs = W.macs.filter(m => m.count > 0).slice(0, 10);
+    if (macs.length) h += `<table class="tbl" style="margin-top:8px"><tr><th>address heard (checksum-valid frames)</th><th>#</th></tr>` +
+      macs.map(m => `<tr><td><span style="font-family:ui-monospace,monospace">${esc(m.mac)}</span>${m.label ? ` · <b>${esc(m.label)}</b>` : ""}<br><span class="mutedc">${m.roles.map(r => ({bssid: "network ID", ta: "sender", ra: "receiver"})[r]).join(", ")} · ch ${m.channels.join("/")}</span></td><td>${m.count}</td></tr>`).join("") + `</table>`;
+    const fr = Object.entries(W.frames).sort((a, b) => b[1] - a[1]);
+    if (fr.length) h += `<div class="inv">Frame types: ${fr.map(([k, c]) => `${esc(k)} <b>${c}</b>`).join(" · ")}</div>`;
+    if (W.strong_gain_captures) h += `<div class="inv">Every other capture runs at lower gain so very strong packets ${five ? "(the Basement AP is very close)" : "(often this Pi)"} still decode.</div>`;
+    if (five) { const bc = Object.entries(W.by_channel).sort((a, b) => b[1] - a[1]);
+      if (bc.length) h += `<div class="inv">Headers by channel: ${bc.map(([k, c]) => `ch ${k} <b>${c}</b>`).join(" · ")}</div>`; }
+  }
+  return h;
+}
+function renderDecoded(D){
+  if (!D) return;
+  const W = D.wifi, Z = D.ieee154;
+  let h = wifiDecodedHtml(W, false);
+  if ($("#dec-wifi5")) $("#dec-wifi5").innerHTML = wifiDecodedHtml(D.wifi5 || {captures: 0}, true) + invLine((D.inventory || {})["5"]) +
+    `<div class="inv">Each capture is 0.8 ms of one 20 MHz channel at 20 MS/s; wide (40/80/160 MHz) packets are caught on their primary channel, whose header announces the full width.</div>`;
+  // 802.15.4
+  h += `<h4 style="margin:12px 0 4px;font-size:12.5px">Zigbee / Thread / Matter (802.15.4)</h4>`;
+  h += Z.pans.length ? `<table class="tbl"><tr><th>network (PAN)</th><th>ch</th><th>#</th></tr>` + Z.pans.map(p => `<tr><td>${esc(p.pan)} · ${esc(p.stack || "802.15.4")}<br><span class="mutedc">${p.addrs.slice(0, 4).map(esc).join(", ")}${p.addrs.length > 4 ? " …" : ""}</span></td><td>${p.channel}</td><td>${p.count}</td></tr>`).join("") + `</table>`
+    : `<span class="mutedc" style="font-size:12.5px">no frames with a valid checksum yet in ${Z.captures} captures (sensors only talk every so often)</span>`;
+  h += invLine((D.inventory || {})["2.4"]);
+  $("#dec-wifi").innerHTML = h;
+  // DECT
+  const Dd = D.dect;
+  if ($("#dec-dect")) {
+    let x = !Dd.captures ? `<span class="mutedc">no DECT captures yet (they run every few minutes when the DECT band is swept)</span>`
+      : Dd.rfpis.length || Dd.packets.length
+        ? `<table class="tbl"><tr><th>DECT base station (RFPI)</th><th>carriers</th><th>#</th></tr>` + Dd.rfpis.map(r => `<tr><td style="font-family:ui-monospace,monospace">${esc(r.rfpi)} <span class="mutedc">${r.region}</span></td><td>${r.carriers.join(", ")}</td><td>${r.count}</td></tr>`).join("") + `</table>` +
+          `<div class="inv">${Dd.packets.length} DECT bursts with a valid header checksum (base stations and handsets)</div>`
+        : `<p class="decsum">No DECT in ${Dd.captures} captures: no base-station or handset sync words found on any of the 15 carriers.</p>`;
+    if (Dd.overload) x += `<div class="inv">${Dd.overload} capture(s) showed receiver overload from a strong 2.4 GHz transmitter nearby (not real DECT activity).</div>`;
+    $("#dec-dect").innerHTML = x + invLine((D.inventory || {}).dect);
+  }
+  const C = D.cell;
+  if ($("#dec-n41")) {
+    let x = !C.captures ? `<span class="mutedc">no n41 captures yet</span>`
+      : `<p class="decsum">${C.nr ? `<b>5G NR confirmed</b> (30 kHz subcarriers) in ${C.nr} capture(s). ` : ""}${C.lte ? `<b>LTE / 15 kHz OFDM</b> in ${C.lte} capture(s). ` : ""}${!C.nr && !C.lte ? `No LTE/5G structure found yet in ${C.captures} captures.` : ""}</p>` +
+        `<table class="tbl"><tr><th>slice (16 MHz)</th><th>result</th><th>tries</th></tr>` + C.by_lo.map(e => `<tr><td>${e.lo - 8}–${e.lo + 8} MHz</td><td class="${e.nr || e.lte ? "ok" : "mutedc"}">${e.nr ? "5G NR" : e.lte ? "LTE / NR 15 kHz" : esc(e.last_verdict || "–")}</td><td>${e.tries}</td></tr>`).join("") + `</table>`;
+    if (C.overload) x += `<div class="inv">${C.overload} capture(s) showed receiver overload from a strong 2.4 GHz transmitter nearby (not a cellular signal).</div>`;
+    $("#dec-n41").innerHTML = x + invLine((D.inventory || {}).n41);
+  }
+}
+let MODEM = null;
+function renderModem(){
+  const M = MODEM; if (!M) return;
+  const ago = t => { const s = Date.now() / 1000 - t; return s < 90 ? Math.round(s) + " s ago" : s < 5400 ? Math.round(s / 60) + " min ago" : (s / 3600).toFixed(1) + " h ago"; };
+  for (const [band, el] of [["2.4", "#net-wifi"], ["5", "#net-wifi5"]]) {
+    const box = $(el); if (!box) continue;
+    const ns = M.networks.filter(n => n.band === band);
+    if (!ns.length) { box.innerHTML = `<span class="mutedc">${M.last_survey ? "no networks heard in this window" : "waiting for the first radio survey (the C5 runs one every couple of minutes)"}</span>`; continue; }
+    const mine = ns.filter(n => n.ap), other = ns.filter(n => !n.ap);
+    const row = n => `<tr><td class="ssid"><b>${n.ssid ? esc(n.ssid) : '<span class="mutedc">(hidden)</span>'}</b><br><span class="mutedc" style="font-family:ui-monospace,monospace;font-size:11px">${esc(n.bssid)}</span></td>
+      <td>${n.ap ? `<span class="ap">${esc(n.ap)}</span>` : '<span class="mutedc">not yours</span>'}</td>
+      <td class="chw">ch ${n.channel}${n.width ? ` · ${n.width} MHz` : ""}${n.block && n.block[0] !== n.block[1] ? `<br><span class="mutedc">${n.block[0]}–${n.block[1]}</span>` : ""}${band === "5" && DFS5.has(n.channel) ? ' <span class="mutedc">DFS</span>' : ""}</td>
+      <td class="chw">${n.rssi} dBm</td><td>${n.color >= 0 && n.color != null ? "#" + n.color : "–"}</td>
+      <td title="${(n.client_list || []).map(c => c.addr + (c.label ? " · " + c.label : "") + " · " + c.rssi + " dBm").join("\n")}">${n.clients || 0}</td>
+      <td class="mutedc" style="white-space:nowrap">${ago(n.last)}</td></tr>`;
+    box.innerHTML = `<table class="tbl nettbl"><tr><th>network</th><th>AP</th><th>channel</th><th>signal</th><th>BSS colour</th><th>clients</th><th>heard</th></tr>` +
+      [...mine, ...other].slice(0, 40).map(row).join("") + `</table>` +
+      `<div class="inv">${mine.length} of yours, ${other.length} others${M.last_survey ? ` · last survey ${ago(M.last_survey)}` : ""} · widths come from each AP's own beacon, so they're exact</div>`;
+    if (band === "5" || band === "2.4") {
+      const L = M.labels, chs = Object.values(L.by_channel).filter(e => band === "5" ? e.channel > 14 : e.channel <= 14);
+      if (chs.length) {
+        const un = {}, ma = chs.reduce((a, e) => a + e.matched, 0), bu = chs.reduce((a, e) => a + e.bursts, 0);
+        chs.forEach(e => Object.entries(e.unclaimed).forEach(([k, v]) => un[k] = (un[k] || 0) + v));
+        box.innerHTML += `<div class="inv"><b>Labelled bursts</b> (raw I/Q captured while the radio decoded): ${bu} bursts on ch ${chs.map(e => e.channel).join(", ")}, ${ma} matched to a decoded frame and its sender` +
+          (Object.keys(un).length ? ` · left over: ${Object.entries(un).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${esc(k)} <b>${v}</b>`).join(" · ")}` : "") +
+          (L.sources.length ? `<br>Senders matched: ${L.sources.slice(0, 8).map(s => `${esc(s.name)} <b>${s.bursts}</b>`).join(" · ")}` : "") + `</div>`;
+      }
+    }
+  }
+}
+function renderZigbee(){
+  const box = $("#net-zigbee"), Z = MODEM && MODEM.zigbee; if (!box || !Z || Z.error) return;
+  const ago = t => { if (!t) return "–"; const s = Date.now() / 1000 - t; return s < 90 ? Math.round(s) + " s ago" : s < 5400 ? Math.round(s / 60) + " min ago" : (s / 3600).toFixed(1) + " h ago"; };
+  const head = `<h4 style="margin:14px 0 4px">Zigbee / Thread heard by the radio <span class="mutedc" style="font-weight:400;font-size:12px">· the C5's own 802.15.4 receiver, listen-only, last 6 h</span></h4>`;
+  if (!Z.last_survey) { box.innerHTML = head + `<span class="mutedc">waiting for the first 802.15.4 survey (every 5 min)</span>`; return; }
+  const ns = Z.networks.filter(n => n.frames >= 2 || n.pan !== "?");
+  const ed = Z.channels.map(c => `<span title="${c.frames} frames, ${c.acks} ACKs in ${(c.dwell_ms / 1000).toFixed(1)} s listening; energy ${c.ed_med} dBm median, ${c.ed_max} max" style="display:inline-block;min-width:34px;text-align:center;margin:1px;padding:1px 3px;border-radius:4px;font-size:11px;background:${c.frames ? "#16a34a33" : "transparent"};border:1px solid var(--line,#ccc)">${c.channel}<br><b>${c.frames || "·"}</b></span>`).join("");
+  const row = n => `<tr><td><b>${esc(n.stack)}</b></td><td style="font-family:ui-monospace,monospace">${esc(n.pan)}</td><td class="chw">ch ${n.channel} · ${2405 + 5 * (n.channel - 11)} MHz</td>
+    <td class="chw">${n.rssi_max} dBm <span class="mutedc">(avg ${n.rssi_avg})</span></td><td>${n.lqi_avg}</td>
+    <td title="${(n.addresses || []).join("\n")}">${n.devices}</td><td>${n.frames} <span class="mutedc">${Object.entries(n.types).map(([k, v]) => k + " " + v).join(", ")}</span></td><td class="mutedc" style="white-space:nowrap">${ago(n.last)}</td></tr>`;
+  box.innerHTML = head + (ns.length ? `<table class="tbl nettbl"><tr><th>stack</th><th>PAN</th><th>channel</th><th>signal</th><th>LQI</th><th>addresses</th><th>frames</th><th>heard</th></tr>` + ns.slice(0, 20).map(row).join("") + `</table>`
+      : `<span class="mutedc">no 802.15.4 frames decoded in the last 6 h</span>`) +
+    `<div class="inv">Frames per 802.15.4 channel (11–26): ${ed}<br>Last survey ${ago(Z.last_survey)} · only frames with a valid checksum count · traffic is encrypted, so this shows networks and devices, not what they say</div>`;
+}
+async function refreshModem(){ try { MODEM = await j(`/api/modem?${winQ()}`); renderModem(); renderZigbee(); } catch(e) {} }
+async function refreshAir(){
+  refreshModem(); if (!iqTimer) refreshIQ();
+  try {
+    const bands = bandsShown();
+    const [cls, raw, ble] = await Promise.all([
+      // live classification only feeds the small tags on the live spectrum
+      Promise.all(bands.map(b => j(`/api/classify?band=${b}&seconds=${b === "wifi" || b === "focus" ? 120 : 300}`).catch(() => null))),
+      j(`/api/rawcap?${winQ()}`).catch(() => null), j(`/api/ble?${winQ()}`).catch(() => null)]);
+    bands.forEach((b, i) => { if (cls[i]) CLS[b] = cls[i]; });
+    if (CTX === "n41") renderChips();
+    RAW = raw; BLE = ble; renderAir();
+    for (const b of bands) drawSpec(b);
+  } catch(e) { console.error(e); }
+}
+
+// ---------- the Pi's own Wi-Fi link ----------
+let PILINK = {now: null, before: null, events: []};
+const piDesc = e => !e ? "unknown" : e.state === "connected" ? `ch ${e.channel}${e.ap ? " · "+e.ap : ""}` : e.state === "off" ? "radio off" : e.state;
+const piInk = () => isDark() ? "rgba(235,238,242,.95)" : "rgba(20,24,30,.9)";
+function renderPiLink(){
+  const n = PILINK.now, el = $("#pilink");
+  if (!n) { el.textContent = "Pi Wi-Fi: unknown"; return; }
+  el.innerHTML = n.state === "connected"
+    ? `Pi Wi-Fi: <b>ch ${n.channel}</b>${n.ap ? " · "+n.ap : ""}${n.signal != null ? " · "+Math.round(n.signal)+" dBm" : ""}`
+    : `Pi Wi-Fi: <b>${n.state === "off" ? "radio off" : n.state}</b>`;
+}
+// Change events (excluding the very first state if it predates the range) drawn as labelled rules.
+// orient "h": horizontal rules across a waterfall (T maps time->y); "v": vertical rules on the trend (T maps time->x).
+function drawPiEvents(g, t0, t1, T, x0, x1, y0, y1, orient){
+  let lastEnd = -1e9;
+  g.save(); g.font = "600 11px system-ui";
+  for (const e of PILINK.events) {
+    if (e.ts < t0 || e.ts > t1) continue;
+    const pos = T(e.ts), label = "Pi → " + piDesc(e);
+    g.strokeStyle = piInk(); g.lineWidth = 1.5; g.setLineDash([2,3]); g.beginPath();
+    orient === "h" ? (g.moveTo(x0, pos), g.lineTo(x1, pos)) : (g.moveTo(pos, y0), g.lineTo(pos, y1)); g.stroke(); g.setLineDash([]);
+    const tw = g.measureText(label).width + 10;
+    if (pos - lastEnd < (orient === "h" ? 16 : 6)) continue;   // skip a label that would overlap the previous one
+    lastEnd = orient === "h" ? pos : Math.min(pos + 4, x1 - tw) + tw;
+    const bx = orient === "h" ? x1 - tw - 4 : Math.min(pos + 4, x1 - tw), by = orient === "h" ? pos - 8 : y0 + 4;
+    g.fillStyle = piInk(); g.beginPath(); g.roundRect ? g.roundRect(bx, by, tw, 16, 8) : g.rect(bx, by, tw, 16); g.fill();
+    g.fillStyle = isDark() ? "#111" : "#fff"; g.textAlign = "left"; g.fillText(label, bx + 5, by + 12);
+  }
+  g.restore();
+}
+// ---------- event tags ----------
+let EVENTS = [], EVRECENT = [], EVEDIT = null;
+const EV_C = "#7c3aed";
+function drawEvents(c, g, t0, t1, T, x0, x1, y0, y1, orient){
+  const hits = []; let last = null;
+  g.save(); g.font = "600 11px system-ui";
+  const evs = EVENTS.filter(e => e.ts >= t0 && e.ts <= t1);
+  if (orient === "h") evs.reverse();                       // newest at top
+  for (const ev of evs) {
+    const pos = T(ev.ts), on = EVEDIT && EVEDIT.id === ev.id;
+    g.strokeStyle = EV_C; g.lineWidth = on ? 3 : 1.75; g.beginPath();
+    orient === "h" ? (g.moveTo(x0, pos), g.lineTo(x1, pos)) : (g.moveTo(pos, y0), g.lineTo(pos, y1)); g.stroke();
+    const full = "⚑ " + ev.text, maxw = orient === "h" ? (x1 - x0) * 0.5 : 240; let label = full;
+    while (g.measureText(label).width > maxw && label.length > 6) label = label.slice(0, -2);
+    if (label !== full) label = label.trimEnd() + "…";
+    const tw = g.measureText(label).width + 10, hit = {ev, pos};
+    const bx = orient === "h" ? x0 + 4 : Math.min(pos + 4, x1 - tw), by = orient === "h" ? Math.max(y0, pos - 8) : y1 - 20;
+    if (!last || (orient === "h" ? by - last >= 17 : bx >= last)) {
+      g.fillStyle = EV_C; g.beginPath(); g.roundRect ? g.roundRect(bx, by, tw, 16, 8) : g.rect(bx, by, tw, 16); g.fill();
+      g.fillStyle = "#fff"; g.textAlign = "left"; g.fillText(label, bx + 5, by + 12);
+      Object.assign(hit, {xa: bx, xb: bx + tw, ya: by, yb: by + 16});
+      last = orient === "h" ? by : bx + tw + 4;
+    }
+    hits.push(hit);
+  }
+  g.restore();
+  c._ev = {hits, orient, x0, x1, y0, y1};
+}
+function evAt(c, mx, my){
+  const E = c._ev; if (!E) return null;
+  for (const h of E.hits) if (h.xa != null && mx >= h.xa && mx <= h.xb && my >= h.ya && my <= h.yb) return h.ev;
+  if (mx < E.x0 || mx > E.x1 || my < E.y0 || my > E.y1) return null;
+  for (const h of E.hits) if (Math.abs((E.orient === "h" ? my : mx) - h.pos) <= 3) return h.ev;
+  return null;
+}
+// Adds event behaviour on top of a chart's own handlers: hover shows the tag, click edits it, right-click tags a new moment.
+function evHook(c, tAt){
+  const tip = tipOf(c), mv = c.onmousemove, pd = c.onpointerdown;
+  c.onmousemove = e => {
+    if (DRAG || TDRAG) return mv && mv(e);
+    const r = c.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, ev = evAt(c, x, y);
+    if (ev) {
+      tip.style.display = "block"; tip.style.left = Math.min(x + 12, c.clientWidth - 300) + "px"; tip.style.top = Math.max(y - 30, 0) + "px";
+      tip.textContent = `⚑ ${ev.text} · ${fmtD(ev.ts)}${ev.source && ev.source !== "web" ? " · from " + ev.source : ""} · click to edit`;
+      c.style.cursor = "pointer"; return;
+    }
+    if (c.style.cursor === "pointer") c.style.cursor = "";
+    mv && mv(e);
+  };
+  c.onpointerdown = e => {
+    const r = c.getBoundingClientRect(), ev = e.button === 0 && evAt(c, e.clientX - r.left, e.clientY - r.top);
+    if (ev) { e.preventDefault(); e._evOpened = true; tip.style.display = "none"; openEvent(ev, e.clientX, e.clientY); return; }
+    pd && pd(e);
+  };
+  c.oncontextmenu = e => {
+    const r = c.getBoundingClientRect(), t = tAt(e.clientX - r.left, e.clientY - r.top);
+    if (t == null) return;
+    e.preventDefault(); tip.style.display = "none"; openEvent({ts: t}, e.clientX, e.clientY);
+  };
+}
+const hhmmss = t => { const d = new Date(t * 1000); return [d.getHours(), d.getMinutes(), d.getSeconds()].map(v => String(v).padStart(2, "0")).join(":"); };
+function openEvent(ev, cx, cy){
+  EVEDIT = {...ev}; const pop = $("#evpop");
+  $("#evp-title").textContent = ev.id ? "Edit event" : "Tag an event";
+  $("#evp-time").value = hhmmss(ev.ts);
+  $("#evp-date").textContent = new Date(ev.ts * 1000).toLocaleDateString([], {weekday: "short", month: "short", day: "numeric"});
+  $("#evp-text").value = ev.text || "";
+  $("#evp-recent").innerHTML = EVRECENT.map(t => `<option value="${esc(t)}">`).join("");
+  $("#evp-del").hidden = !ev.id;
+  pop.hidden = false;
+  const w = pop.offsetWidth, h = pop.offsetHeight;
+  pop.style.left = Math.max(8, Math.min(cx - 20, innerWidth - w - 8)) + "px";
+  pop.style.top = (cy + h + 16 < innerHeight ? cy + 12 : Math.max(8, cy - h - 12)) + "px";
+  setTimeout(() => $("#evp-text").focus(), 0);
+  redrawEvents();
+}
+function closeEvent(){ $("#evpop").hidden = true; EVEDIT = null; redrawEvents(); }
+function redrawEvents(){ for (const b of bandsShown()) drawWF(b); drawTrend(); renderEventList(); }
+async function evPost(path, body){
+  const r = await fetch(path, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+  const res = await r.json(); if (!r.ok || res.error) throw new Error(res.error || r.status); return res;
+}
+async function loadEvents(){
+  try { const r = await j(`/api/events?${winQ()}`); EVENTS = r.events; EVRECENT = r.recent; } catch(e) {}
+}
+async function saveEvent(){
+  if (!EVEDIT) return;
+  const text = $("#evp-text").value.trim(); if (!text) { $("#evp-text").focus(); return; }
+  const d = new Date(EVEDIT.ts * 1000), [hh, mm, ss] = ($("#evp-time").value || hhmmss(EVEDIT.ts)).split(":").map(Number);
+  d.setHours(hh, mm, ss || 0, 0);
+  try {
+    const saved = await evPost("/api/events", {...(EVEDIT.id ? {id: EVEDIT.id} : {source: "web"}), ts: d.getTime() / 1000, text});
+    const i = EVENTS.findIndex(e => e.id === saved.id); i >= 0 ? EVENTS[i] = saved : EVENTS.push(saved);
+    EVENTS.sort((a, b) => a.ts - b.ts); EVRECENT = [text, ...EVRECENT.filter(t => t !== text)];
+    closeEvent();
+  } catch(e) { $("#evp-title").textContent = "Couldn't save: " + e.message; }
+}
+$("#evp-save").onclick = saveEvent;
+$("#evp-cancel").onclick = closeEvent;
+$("#evp-del").onclick = async () => {
+  if (!EVEDIT || !EVEDIT.id) return;
+  try { await evPost("/api/events/delete", {id: EVEDIT.id}); EVENTS = EVENTS.filter(e => e.id !== EVEDIT.id); closeEvent(); }
+  catch(e) { $("#evp-title").textContent = "Couldn't delete: " + e.message; }
+};
+$("#evpop").addEventListener("keydown", e => {
+  if (e.key === "Enter") { e.preventDefault(); saveEvent(); }
+  if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeEvent(); }
+});
+document.addEventListener("pointerdown", e => { if (!$("#evpop").hidden && !e._evOpened && !e.target.closest("#evpop") && e.target.id !== "evadd") closeEvent(); });
+$("#evadd").onclick = e => { const r = e.currentTarget.getBoundingClientRect(); openEvent({ts: Date.now() / 1000}, r.left, r.bottom); };
+function renderEventList(){
+  const el = $("#evlist"); if (!el) return;
+  const t0 = TWIN ? TWIN[0] : Date.now() / 1000 - RANGE, t1 = TWIN ? TWIN[1] : Infinity;
+  const evs = EVENTS.filter(e => e.ts >= t0 && e.ts <= t1).slice().reverse();
+  el.innerHTML = evs.length ? evs.map(e => `<div class="evrow" data-id="${e.id}"><span class="evt">${esc(fmtD(e.ts))}:${String(new Date(e.ts*1000).getSeconds()).padStart(2,"0")}</span><span class="evx"><i>⚑</i> ${esc(e.text)}</span>${e.source && e.source !== "web" ? `<span class="evs">${esc(e.source)}</span>` : ""}</div>`).join("")
+    : `<span class="mutedc">No events tagged in this window. Use <b>⚑ Event</b> in the bar for “now”, or click a waterfall's time axis for an earlier moment.</span>`;
+  el.querySelectorAll(".evrow").forEach(row => {
+    const ev = EVENTS.find(e => e.id === +row.dataset.id);
+    row.onmouseenter = () => setHover(ev.ts - 15, ev.ts + 15);     // replay the spectrum around that moment
+    row.onmouseleave = () => clearHover();
+    row.onclick = e => openEvent(ev, e.clientX, e.clientY);
+  });
+}
+
+// Current Pi channel on the Wi-Fi live spectrum: a "Pi" tag at the channel centre.
+function drawPiNow(g, B, x0, x1, y0, y1){
+  const n = PILINK.now; if (!n || n.state !== "connected" || !n.freq || n.freq > 2500) return;
+  if (n.freq < B.f_lo || n.freq > B.f_lo + spanOf(B)) return;
+  const x = fX(B, n.freq, x0, x1), xa = fX(B, n.freq-10, x0, x1), xb = fX(B, n.freq+10, x0, x1);
+  g.save(); g.beginPath(); g.rect(x0, y0, x1-x0, y1-y0); g.clip();
+  g.strokeStyle = piInk(); g.lineWidth = 1.5; g.setLineDash([2,3]);
+  g.beginPath(); g.moveTo(xa, y1-2); g.lineTo(xb, y1-2); g.stroke(); g.setLineDash([]);
+  const label = `Pi · ch ${n.channel}`; g.font = "600 11px system-ui"; const tw = g.measureText(label).width + 10;
+  g.fillStyle = piInk(); g.beginPath(); g.roundRect ? g.roundRect(x - tw/2, y1-22, tw, 16, 8) : g.rect(x - tw/2, y1-22, tw, 16); g.fill();
+  g.fillStyle = isDark() ? "#111" : "#fff"; g.textAlign = "center"; g.fillText(label, x, y1-10);
+  g.restore();
+}
+
+// ---------- noise floor trend ----------
+let TR = null;
+const trendKeys = () => [...(focusOn() ? ["900"] : []), ...enabledList().map(String), ...(BANDS_ON.has("wifi5") ? enabled5().map(code5) : []), ...(BANDS_ON.has("dect") ? ["102", "101"] : []), ...(BANDS_ON.has("n41") ? ["141"] : [])];
+const trendKeysFor = band => band === "wifi" ? enabledList().map(String) : band === "wifi5" ? enabled5().map(code5)
+  : band === "dect" ? ["102", "101"]
+  : band === "n41" ? ["141"] : band === "focus" ? ["900"] : [];
+function drawTrend(){ for (const b of bandsShown()) drawTrendFor(b); }
+function drawTrendFor(band){
+  const c = $("#trend-" + band); if (!c || c.closest("[hidden]")) return;
+  const [g,w,h] = setupCanvas(c), keys = trendKeysFor(band);
+  $("#trlegend-" + band).innerHTML = keys.map(k => `<span><i style="background:${colorOf(k)}${+k>100?";height:2px;border-top:1px dashed "+colorOf(k):""}"></i>${keyLabel(k)}</span>`).join("") +
+    (keys.length ? `<span style="opacity:.8">solid = floor · faint = average level${keys.some(k=>+k>100)?" · DECT/cell dashed":""}</span>` : `<span>Nothing selected</span>`);
+  drawCards(band, keys);
+  if (!TR) return;
+  const x0 = PAD.l, x1 = w-PAD.r, y0 = PAD.t, y1 = h-PAD.b;
+  const S = TR.series, have = keys.filter(k=>S[k] && S[k].length);
+  const vals = have.flatMap(k => S[k].flatMap(p=>[p[1],p[2]]));
+  const tip = tipOf(c);
+  if (!vals.length) { g.fillStyle = css("--muted"); g.textAlign="center"; g.font="12px system-ui";
+    g.fillText(keys.length ? "no data yet for this selection" : "select channels above", (x0+x1)/2, (y0+y1)/2); c.onmousemove=null; return; }
+  const lo = Math.floor(Math.min(...vals)/5)*5 - 2, hi = Math.ceil(Math.max(...vals)/5)*5 + 2;
+  const X = t => x0 + (t-TR.t0)/(TR.t1-TR.t0)*(x1-x0), Y = v => y1 - (v-lo)/(hi-lo)*(y1-y0);
+  g.strokeStyle = css("--grid"); g.lineWidth = 1; g.fillStyle = css("--muted"); g.font = "11px system-ui"; g.textAlign = "right";
+  { const o = dbmOff(band) || 0;
+    for (let dv = Math.ceil((lo + o) / 5) * 5; dv <= hi + o; dv += 5) { const v = dv - o; g.beginPath(); g.moveTo(x0, Y(v)); g.lineTo(x1, Y(v)); g.stroke(); g.fillText(dv, x0-6, Y(v)+4); } }
+  g.textAlign = "center";
+  for (let k=0;k<=4;k++){ const t = TR.t0 + k*(TR.t1-TR.t0)/4; g.fillText(RANGE>86400? fmtD(t):fmtT(t), Math.min(Math.max(X(t), x0+30), x1-30), h-6); }
+  quietOverlay(g, TR.t0, TR.t1, X, x0, x1, y0, y1, false);
+  drawPiEvents(g, TR.t0, TR.t1, X, x0, x1, y0, y1, "v");
+  drawEvents(c, g, TR.t0, TR.t1, X, x0, x1, y0, y1, "v");
+  for (const k of have) {
+    const pts = S[k], dd = pts.slice(1).map((p,i)=>p[0]-pts[i][0]).sort((a,b)=>a-b);
+    const gap = Math.max((dd[dd.length>>1]||0)*3, (TR.t1-TR.t0)/50);
+    for (const [idx, alpha, lw] of [[2, .35, 1], [1, 1, 2]]) {
+      g.strokeStyle = colorOf(k); g.globalAlpha = alpha; g.lineWidth = lw; g.setLineDash(+k > 100 && +k < 1000 ? [6,3] : []); g.beginPath(); let prev = null;
+      for (const p of pts) { (prev===null || p[0]-prev > gap) ? g.moveTo(X(p[0]), Y(p[idx])) : g.lineTo(X(p[0]), Y(p[idx])); prev = p[0]; }
+      g.stroke(); g.globalAlpha = 1; g.setLineDash([]);
+    }
+  }
+  c.onmousemove = e => {
+    const r = c.getBoundingClientRect(), mx = e.clientX - r.left, t = TR.t0 + (mx-x0)/(x1-x0)*(TR.t1-TR.t0);
+    if (mx<x0||mx>x1) { tip.style.display="none"; return; }
+    const parts = have.map(k => { const s=S[k]; let best=s[0]; for (const p of s) if (Math.abs(p[0]-t)<Math.abs(best[0]-t)) best=p; return `${keyLabel(k)} ${lv(band, best[1]).toFixed(1)}`; });
+    tip.style.display="block"; tip.style.left = Math.min(mx+12, w-340)+"px"; tip.style.top="6px";
+    tip.textContent = `${fmtD(t)} · floor ${parts.join(" · ")} ${unit(band)}`;
+  };
+  c.onmouseleave = () => tip.style.display="none";
+  evHook(c, (mx, my) => mx >= x0 && mx <= x1 && my >= y0 && my <= y1 ? TR.t0 + (mx - x0) / (x1 - x0) * (TR.t1 - TR.t0) : null);
+}
+function drawCards(band, keys){
+  const S = TR ? TR.series : {};
+  $("#cards-" + band).innerHTML = keys.map(k => {
+    const s = S[k] || [], dot = `<i style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${colorOf(k)};margin-right:6px"></i>`;
+    const name = +k > 100 ? keyLabel(k) : `Channel ${k}`;
+    if (!s.length) return `<div class="card"><b>${dot}${name}</b><span>–</span></div>`;
+    const cur = s.at(-1)[1], med = s.map(p=>p[1]).sort((a,b)=>a-b)[s.length>>1], d = cur - med;
+    return `<div class="card"><b>${dot}${name} floor</b><span>${lv(band, cur).toFixed(1)} ${unit(band)}</span><small>${d>=0?"+":""}${d.toFixed(1)} vs range median</small></div>`;
+  }).join("");
+}
+
+// ---------- toggles: band pills + channel pills for the band in view ----------
+let CTX = "wifi";
+function n41Carriers(){
+  const user = N41C.map((c, i) => ({...c, src: "user", color: n41Color(c.id, i)}));
+  // carriers the classifier found in the current window (rounded so they keep the same id)
+  const det = ((CLS.n41 || {}).detections || []).filter(d => d.kind === "cell").map((d, i) => {
+    const lo = Math.round(d.lo), hi = Math.round(d.hi), id = `det${lo}-${hi}`;
+    return {id, lo, hi, label: `${hi - lo} MHz @${Math.round((lo + hi) / 2)}`, src: "detected", color: n41Color(id, i + N41C.length)};
+  });
+  return [...user, ...det.filter(d => !user.some(u => Math.abs(u.lo - d.lo) < 3 && Math.abs(u.hi - d.hi) < 3))];
+}
+function renderChips(){
+  const chip = (k, label, cls, title) => `<button class="chip ${cls}" data-ch="${k}" aria-pressed="${ENABLED.has(k)}" style="--cc:${colorOf(k)};${ENABLED.has(k)?`color:${inkOf(k)}`:""}" title="${title}">${label}</button>`;
+  $("#bands").innerHTML = BANDS.map(b => `<button class="chip band" data-band="${b.id}" aria-pressed="${BANDS_ON.has(b.id)}" aria-current="${CTX === b.id && BANDS_ON.has(b.id)}" style="--cc:${b.color};${BANDS_ON.has(b.id) ? "color:#fff" : ""}" title="${b.title} · click to ${BANDS_ON.has(b.id) ? "hide" : "show"}">${b.label}</button>`).join("");
+  let h = "", pre = "";
+  if (CTX === "dect") {
+    h = `<span class="ctxlbl">DECT</span>` + chip("dect_us", "US", "extra", "Highlight the US DECT 6.0 band (1920–1930 MHz)") + chip("dect_eu", "EU", "extra", "Highlight the EU DECT band (1880–1900 MHz)") +
+      `<span class="chipsep" aria-hidden="true"></span><span class="ctxlbl">EU</span>` +
+      DECT_CH.filter(c => c.region === "dect_eu").sort((a, b) => a.lab - b.lab).map(c => chip(c.k, c.lab, "", `EU DECT channel ${c.lab} · ${c.f.toFixed(3)} MHz`)).join("") +
+      `<span class="chipsep" aria-hidden="true"></span><span class="ctxlbl">US</span>` +
+      DECT_CH.filter(c => c.region === "dect_us").map(c => chip(c.k, c.lab, "", `US DECT 6.0 carrier ${c.lab} of 5 · ${c.f.toFixed(3)} MHz`)).join("");
+    pre = `<button data-p="dect_all" title="Every DECT channel">All</button><button data-p="dect_none">None</button>`;
+  } else if (CTX === "wifi5") {
+    for (const [n, a, b] of UNII5) {
+      h += `<span class="ctxlbl">${n.replace("UNII-", "U")}</span>` + CH5.filter(c => c >= a && c <= b).map(c => chip(k5(c), c, DFS5.has(c) ? "dfs" : "",
+        `5 GHz channel ${c} · ${FC5(c)} MHz · ${n}${DFS5.has(c) ? " · DFS (shared with radar)" : ""}`)).join("") + `<span class="chipsep" aria-hidden="true"></span>`;
+    }
+    pre = `<button data-p="w5_seen" title="Channels the classifier found busy">Busy</button><button data-p="w5_aps" title="Your UniFi APs' 5 GHz primaries: 36, 108, 149">APs</button><button data-p="w5_none">None</button>`;
+  } else if (CTX === "n41") {
+    const cs = n41Carriers();
+    h = `<span class="ctxlbl">n41</span>` + (cs.length ? cs.map(c => chip("c:" + c.id, esc(c.label), c.src === "detected" ? "extra" : "", `${c.src === "detected" ? "Detected by the classifier" : "Your carrier"} · ${c.lo.toFixed(1)}–${c.hi.toFixed(1)} MHz${c.src === "user" ? " · right-click to remove" : ""}`)).join("")
+      : `<span class="mutedc" style="font-size:12px;white-space:nowrap">no carriers known yet</span>`);
+    pre = `<button data-p="n41_add" title="Add a carrier from your phone's ARFCN or a frequency">+ Carrier</button>` + (cs.length ? `<button data-p="n41_none">None</button>` : "");
+  } else {
+    h = ALL_CH.map(ch => chip(ch, ch, ch>=12 ? "eu" : "", `Wi-Fi channel ${ch} · ${chSpan(ch).lo}–${chSpan(ch).hi} MHz${chSpan(ch).valid?"":" (secondary outside 1–13)"}${ch>=12?" · EU / rest of world":""}`)).join("");
+    pre = `<button data-p="us" title="US: 1, 6, 11">US</button><button data-p="eu" title="EU: 1, 5, 9, 13">EU</button><button data-p="all" title="All Wi-Fi channels">All</button><button data-p="none">None</button>`;
+  }
+  $("#chans").innerHTML = h; $("#presets").innerHTML = pre;
+  $("#widthbtn").hidden = CTX !== "wifi" && CTX !== "wifi5";
+  $("#widthbtn").textContent = CTX === "wifi5" ? W5 + " MHz" : {"20": "20 MHz", "40+": "40+ MHz", "40-": "40− MHz"}[WIDTH];
+  $("#widthbtn").title = CTX === "wifi5" ? "Channel width to highlight around each selected 5 GHz channel" : $("#widthbtn").title;
+  const by = $("#w5-by"); if (by && META) { const a = (META.assign || {}).wifi5, r = (META.receivers || {})[a]; by.textContent = r ? "swept by the " + r.name : "not assigned to a receiver · hardware panel"; }
+  for (const p of ["wifi", ...PANELS]) $("#panel-"+p).hidden = !panelShown(p);
+}
+function updateWidthLegend(){
+  const t = WIDTH === "20" ? "Selected channels (20 MHz each)" : `Selected channels at 40 MHz, secondary ${WIDTH === "40+" ? "above (+)" : "below (−)"} · dashed = secondary outside 1–13 · noise-floor numbers stay per 20 MHz channel`;
+  $("#widthlegend").innerHTML = `<i style="background:var(--chline);height:8px"></i>${t}`;
+  if (CTX !== "wifi5") $("#widthbtn").textContent = {"20": "20 MHz", "40+": "40+ MHz", "40-": "40− MHz"}[WIDTH];
+}
+const panelShown = p => BANDS_ON.has(p);
+const focusOn = () => !!(META && META.scan && META.scan.mode === "focus" && bandOf("focus"));
+function bandsShown(){ return [...(focusOn() ? ["focus"] : []), ...(BANDS_ON.has("wifi") ? ["wifi"] : []), ...PANELS.filter(panelShown)]; }
+function redrawAll(){ renderChips(); updateWidthLegend(); for (const b of bandsShown()) { drawSpec(b); drawWF(b); } drawTrend(); }
+// Which band is the viewer looking at? The band block with the most visible area below the bar (or the full-screen one).
+function computeCtx(){
+  if (FS) return FS === "focus" ? "wifi" : FS;
+  const top = $(".chanbar").getBoundingClientRect().bottom, bot = innerHeight;
+  let best = null, area = 0;
+  for (const b of ["wifi", "wifi5", "dect", "n41"]) {
+    const el = $("#panel-" + b); if (!el || el.hidden) continue;
+    const r = el.getBoundingClientRect(), v = Math.max(0, Math.min(r.bottom, bot) - Math.max(r.top, top));
+    if (v > area) { area = v; best = b; }
+  }
+  return best || [...BANDS_ON][0] || "wifi";
+}
+let ctxRaf = 0;
+function syncCtx(){ cancelAnimationFrame(ctxRaf); ctxRaf = requestAnimationFrame(() => { const c = computeCtx(); if (c !== CTX) { CTX = c; renderChips(); } }); }
+window.addEventListener("scroll", syncCtx, {passive: true}); window.addEventListener("resize", syncCtx);
+$("#bands").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return;
+  const id = b.dataset.band, on = !BANDS_ON.has(id);
+  if (!on && BANDS_ON.size === 1) return;                    // keep at least one band on screen
+  on ? BANDS_ON.add(id) : BANDS_ON.delete(id); saveBands();
+  if (on) CTX = id;
+  redrawAll();
+  if (on) {
+    const panel = $("#panel-" + id).querySelector("section");
+    panel.style.setProperty("--cc", BANDS.find(x => x.id === id).color); panel.classList.remove("flash"); void panel.offsetWidth; panel.classList.add("flash");
+    panel.scrollIntoView({behavior: "smooth", block: "start"});
+    refreshLive(); refreshHistory(); refreshAir();
+  } else syncCtx();
+});
+$("#chans").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return;
+  const v = b.dataset.ch, k = /^\d+$/.test(v) ? +v : v;
+  ENABLED.has(k) ? ENABLED.delete(k) : ENABLED.add(k); saveCh(); redrawAll(); });
+$("#chans").addEventListener("contextmenu", e => { const b = e.target.closest("button"); if (!b || !/^c:/.test(b.dataset.ch)) return;
+  const id = b.dataset.ch.slice(2); if (!N41C.some(c => c.id === id)) return;
+  e.preventDefault(); N41C = N41C.filter(c => c.id !== id); ENABLED.delete(b.dataset.ch); saveN41(); saveCh(); redrawAll(); });
+$("#presets").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return;
+  const p = b.dataset.p, isWifi = k => typeof k === "number";
+  if (p === "dect_all") DECT_CH.forEach(c => ENABLED.add(c.k));
+  else if (p === "dect_none") { DECT_CH.forEach(c => ENABLED.delete(c.k)); ENABLED.delete("dect_us"); ENABLED.delete("dect_eu"); }
+  else if (p === "n41_none") [...ENABLED].filter(k => /^c:/.test(k)).forEach(k => ENABLED.delete(k));
+  else if (p === "w5_none") CH5.forEach(c => ENABLED.delete(k5(c)));
+  else if (p === "w5_aps") [36, 108, 149].forEach(c => ENABLED.add(k5(c)));
+  else if (p === "w5_seen") { CH5.forEach(c => ENABLED.delete(k5(c)));
+    ((CLS.wifi5 || {}).detections || []).filter(d => d.kind === "wifi" && d.channel && !/not seen/.test(d.label)).forEach(d => ENABLED.add(k5(d.channel))); }
+  else if (p === "n41_add") { openN41(b); return; }
+  else if (PRESETS[p]) ENABLED = new Set([...[...ENABLED].filter(k => !isWifi(k)), ...PRESETS[p]]);
+  saveCh(); redrawAll(); });
+$("#widthbtn").addEventListener("click", () => {
+  if (CTX === "wifi5") { W5 = {"20": "40", "40": "80", "80": "160", "160": "20"}[W5]; try { localStorage.setItem("airscan.w5", W5); } catch(e) {} redrawAll(); return; }
+  WIDTH = {"20": "40+", "40+": "40-", "40-": "20"}[WIDTH]; try { localStorage.setItem("airscan.width", WIDTH); } catch(e) {} redrawAll(); });
+$("#kindbtn").addEventListener("click", () => { KIND = KIND === "max" ? "mean" : "max"; $("#kindbtn").textContent = KIND === "max" ? "Peak" : "Avg"; refreshHistory(); });
+// ---- add an n41 carrier from an ARFCN / EARFCN / MHz ----
+function parseCarrier(txt){
+  const v = parseFloat(String(txt).replace(/[^0-9.]/g, "")); if (!isFinite(v)) return null;
+  if (v >= 499200 && v <= 537999) return {f: v * 0.005, how: `NR-ARFCN ${v} → ${(v * 0.005).toFixed(2)} MHz`};
+  if (v >= 39650 && v <= 41589) return {f: 2496 + 0.1 * (v - 39650), how: `LTE EARFCN ${v} → ${(2496 + 0.1 * (v - 39650)).toFixed(1)} MHz`};
+  if (v >= 2496 && v <= 2690) return {f: v, how: `${v} MHz`};
+  return null;
+}
+function openN41(anchor){
+  const pop = $("#n41pop"); pop.hidden = false; const r = anchor.getBoundingClientRect();
+  pop.style.left = Math.max(8, Math.min(r.left - 120, innerWidth - pop.offsetWidth - 8)) + "px"; pop.style.top = (r.bottom + 6) + "px";
+  $("#n41-in").value = ""; $("#n41-name").value = ""; setTimeout(() => $("#n41-in").focus(), 0);
+}
+$("#n41-in").addEventListener("input", () => { const c = parseCarrier($("#n41-in").value);
+  $("#n41-hint").textContent = c ? c.how + " · centre of a " + $("#n41-w").value + " MHz carrier" : "Enter NR-ARFCN (e.g. 520110), LTE EARFCN (e.g. 40072) or a centre frequency in MHz (2496–2690)."; });
+$("#n41-cancel").onclick = () => { $("#n41pop").hidden = true; };
+$("#n41-add").onclick = () => {
+  const c = parseCarrier($("#n41-in").value), w = +$("#n41-w").value; if (!c) { $("#n41-in").focus(); return; }
+  const lo = Math.max(2496, c.f - w / 2), hi = Math.min(2690, c.f + w / 2), id = "u" + Date.now().toString(36);
+  N41C.push({id, lo, hi, label: $("#n41-name").value.trim() || `${w} MHz @${c.f.toFixed(1)}`}); ENABLED.add("c:" + id);
+  saveN41(); saveCh(); $("#n41pop").hidden = true; redrawAll();
+};
+$("#n41pop").addEventListener("keydown", e => { if (e.key === "Enter") $("#n41-add").click(); if (e.key === "Escape") $("#n41pop").hidden = true; });
+
+renderChips(); updateWidthLegend();
+function syncBarH(){ document.documentElement.style.setProperty("--barh", ($(".chanbar").offsetHeight - 1) + "px"); }
+syncBarH(); window.addEventListener("resize", syncBarH);
+new ResizeObserver(syncBarH).observe($(".chanbar"));
+// Each band's waterfall sticks under the bar while its "what's on the air" list scrolls beneath it.
+function wfStuck(band){ const sec = $("#wfsec-" + band); if (!sec || sec.closest("[hidden]") || getComputedStyle(sec).position !== "sticky") return false;
+  return Math.abs(sec.getBoundingClientRect().top - (parseFloat(getComputedStyle(sec).top) || 0)) < 2 && window.scrollY > 0
+    && sec.parentElement.getBoundingClientRect().top < sec.getBoundingClientRect().top - 1; }
+function syncStuck(){
+  for (const sec of document.querySelectorAll(".wfstick")) {
+    const b = sec.dataset.band, was = sec.classList.contains("stuck"), now = wfStuck(b);
+    if (was !== now) { sec.classList.toggle("stuck", now); if (now) drawSpec(b, $("#spec-" + b + "-mini")); }
+  }
+}
+window.addEventListener("scroll", syncStuck, {passive: true});
+// Waterfalls sit compressed; resting the mouse on one expands it to full height (collapses again shortly after leaving).
+for (const c of document.querySelectorAll("canvas[data-full]")) {
+  const band = c.id.slice(3), small = +c.dataset.h, full = +c.dataset.full, box = c.parentElement;
+  let tEnter = 0, tLeave = 0, dragging = false;
+  const setH = h => { if (FS || +c.dataset.h === h) return; c.style.height = h + "px";
+    setTimeout(() => { c.dataset.h = h; drawWF(band); syncStuck(); }, 160); };
+  box.addEventListener("pointerenter", e => { if (e.pointerType === "touch") return; clearTimeout(tLeave); tEnter = setTimeout(() => setH(full), 200); });
+  box.addEventListener("pointerleave", () => { clearTimeout(tEnter); if (dragging) return; tLeave = setTimeout(() => setH(small), 450); });
+  box.addEventListener("pointerdown", () => { dragging = true; });
+  window.addEventListener("pointerup", e => { if (!dragging) return; dragging = false;
+    if (!box.contains(document.elementFromPoint(e.clientX, e.clientY))) { clearTimeout(tLeave); tLeave = setTimeout(() => setH(small), 450); } });
+  // no hover on touch screens: just show them full size
+  if (matchMedia("(hover: none)").matches) {             // touch: no hover, so size to the screen instead
+    const fit = () => { if (FS) return; const h = Math.round(Math.max(small, Math.min(full, innerHeight - 130)));
+      if (+c.dataset.h !== h) { c.dataset.h = h; drawWF(band); } };
+    c.dataset.h = Math.round(Math.max(small, Math.min(full, innerHeight - 130)));
+    addEventListener("orientationchange", () => setTimeout(fit, 300)); addEventListener("resize", fit);
+  }
+}
+// Divider under the bar once it sticks to the top while scrolling.
+new IntersectionObserver(([e]) => $(".chanbar").classList.toggle("stuck", e.intersectionRatio < 1),
+  {threshold:[1], rootMargin:"-1px 0px 0px 0px"}).observe($(".chanbar"));
+
+// ---------- full-screen band view ----------
+// ---------- "Capture I/Q": dwell sessions, their analysis and SigMF downloads ----------
+let IQ = null, IQOPEN = new Set(), IQRES = {}, iqTimer = null;
+const iqBandOf = (lo, hi) => { const c = (lo + hi) / 2; for (const b of ["wifi", "wifi5", "dect", "n41"]) { const B = bandOf(b); if (B && c >= B.f_lo && c <= B.f_lo + B.step * (B.n - 1)) return b; } return null; };
+async function refreshIQ(){
+  try { IQ = await j("/api/iq"); } catch(e) { return; }
+  const busy = IQ.request && ["queued", "capturing", "analysing"].includes(IQ.request.state) && Date.now() / 1000 - IQ.request.ts < 600;
+  for (const id of IQOPEN) if (!IQRES[id] && IQ.sessions.some(s => s.id === id)) { try { IQRES[id] = await j(`/api/iq/result?id=${id}`); } catch(e) {} }
+  renderIQ();
+  clearTimeout(iqTimer); iqTimer = setTimeout(refreshIQ, busy ? 2500 : 20000);
+}
+function iqImg(cv, im, opt){
+  if (!im) return;
+  const W = cv.clientWidth || 400, H = opt.h; cv.width = W * devicePixelRatio; cv.height = H * devicePixelRatio; cv.style.height = H + "px";
+  const g = cv.getContext("2d"); g.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
+  const q = Uint8Array.from(atob(im.b64), ch => ch.charCodeAt(0));
+  const off = document.createElement("canvas"); off.width = im.cols; off.height = im.rows;
+  const og = off.getContext("2d"), id = og.createImageData(im.cols, im.rows);
+  for (let i = 0; i < q.length; i++) { const [R, G, B] = ramp(q[i] / 255); id.data[4*i] = R; id.data[4*i+1] = G; id.data[4*i+2] = B; id.data[4*i+3] = 255; }
+  og.putImageData(id, 0, 0);
+  const L = 46, Bm = 16, w = W - L - 4, h = H - Bm;
+  g.fillStyle = css("--grid"); g.fillRect(0, 0, W, H);
+  g.imageSmoothingEnabled = false; g.drawImage(off, L, 0, w, h);
+  g.fillStyle = css("--muted"); g.font = "10px system-ui";
+  opt.axes(g, L, w, h, H);
+}
+function iqDetail(r){
+  if (r.error) return `<div class="iqv">${esc(r.error)}</div>`;
+  const fmin = r.fc - r.fs / 2e6, fmax = r.fc + r.fs / 2e6;
+  const conf = c => `<span class="conf ${c === "decoded" ? "radio" : c}">${c === "decoded" ? "decoded ✓" : c}</span>`;
+  const grp = (r.groups || []).map(g => `<tr><td><b>${esc(g.label)}</b> ${conf(g.conf)}<br><span class="mutedc">${esc(g.why)}${g.hopping ? ` · seen at ${g.hopping.length} frequencies: hopping?` : ""}</span></td>
+    <td>${g.center_mhz.toFixed(1)} MHz<br>${g.bw_khz >= 1000 ? (g.bw_khz / 1000).toFixed(2) + " MHz" : g.bw_khz + " kHz"} wide</td>
+    <td>${g.bursts} burst${g.bursts > 1 ? "s" : ""} in ${g.in_captures} capture${g.in_captures > 1 ? "s" : ""}<br>${g.dur_us[1]} µs typ. (${g.dur_us[0]}–${g.dur_us[2]})</td><td>${g.snr_db} dB SNR</td></tr>`).join("");
+  const D = r.decoded || {}, dl = [];
+  if (D.wifi) dl.push(`<b>Wi-Fi</b>: ${D.wifi.length} packet header(s): ${[...new Set(D.wifi.map(p => p.format || p.kind + (p.l_rate ? " " + p.l_rate + " Mb/s" : "")))].slice(0, 5).map(esc).join(", ")}`);
+  if (D.ieee154) dl.push(`<b>802.15.4</b>: ${D.ieee154.length} frame(s)${[...new Set(D.ieee154.map(p => p.pan || p.mac && p.mac.pan).filter(Boolean))].map(p => " PAN " + esc(p)).join(",")}`);
+  if (D.ble) dl.push(`<b>BLE advertising</b>: ${D.ble.length} packet(s) from ${new Set(D.ble.map(p => p.adv_addr || p.addr)).size} address(es)`);
+  if (D.dect) dl.push(`<b>DECT</b>: ${D.dect.length} burst(s)`);
+  return `<canvas class="iqsg"></canvas><div class="iqm">Spectrogram of the busiest capture (${r.img_spectrogram ? r.img_spectrogram.dur_us : "?"} µs) · dashed = your selection</div>
+    <canvas class="iqcaps"></canvas><div class="iqm">Each row = one capture (average spectrum), newest at the bottom</div>
+    ${grp ? `<table><tr><th>What</th><th>Where</th><th>Bursts</th><th>Level</th></tr>${grp}</table>` : `<div class="iqv mutedc">No bursts above the noise in the selection.</div>`}
+    ${dl.length ? `<div class="iqv">Decoded: ${dl.join(" · ")}</div>` : `<div class="iqm">No packets decoded (the decoders cover Wi-Fi, BLE advertising, 802.15.4 and DECT).</div>`}
+    <div class="iqm">LO ${r.fc} MHz · ${r.fs / 1e6} MS/s · ${r.active_captures} active of ${r.meta && r.meta.tried || r.captures} captures, ${r.cap_us} µs each · gain ${r.meta ? r.meta.gain : "?"} · analysed in ${r.analyse_s} s</div>
+    <div class="iqdl">Samples (SigMF, int8 I/Q, opens in inspectrum / URH / GNU Radio / SDR++): <a href="/api/iq/file?id=${r.id}&ext=sigmf-meta" download>.sigmf-meta</a><a href="/api/iq/file?id=${r.id}&ext=sigmf-data" download>.sigmf-data</a></div>`;
+}
+function renderIQ(){
+  if (!IQ) return;
+  const req = IQ.request, live = req && ["queued", "capturing", "analysing"].includes(req.state) && Date.now() / 1000 - req.ts < 600;
+  for (const box of document.querySelectorAll(".iqbox")) {
+    const band = box.dataset.band;
+    const mine = s => band === "focus" ? (bandOf("focus") && s.lo >= bandOf("focus").f_lo - 1 && s.hi <= bandOf("focus").f_lo + bandOf("focus").step * bandOf("focus").n + 1) : iqBandOf(s.lo, s.hi) === band;
+    let h = "";
+    if (live && mine(req)) {
+      const st = req.state === "queued" ? "waiting for the receiver…" : req.state === "capturing" ? `capturing: ${req.got || 0} with activity of ${req.tried || 0} tried (want ${req.n}, up to ${req.seconds} s)` : "analysing on the Pi…";
+      h += `<div class="iqs iqrun"><div class="iqh"><span class="iqt">I/Q ${req.lo.toFixed(2)}–${req.hi.toFixed(2)} MHz</span><span class="iqm">${st}</span></div></div>`;
+    } else if (req && req.state === "failed" && mine(req) && Date.now() / 1000 - req.ts < 600) h += `<div class="iqs"><div class="iqv">I/Q capture failed: ${esc(req.error || "")}</div></div>`;
+    const ss = IQ.sessions.filter(mine).slice(0, 6);
+    for (const s of ss) {
+      const open = IQOPEN.has(s.id), v = s.verdict;
+      h += `<div class="iqs" data-id="${s.id}"><div class="iqh"><span class="iqt">${open ? "▾" : "▸"} I/Q ${s.lo.toFixed(2)}–${s.hi.toFixed(2)} MHz</span>
+        <span class="iqm">${fmtD(s.ts)} · ${s.active_captures ?? 0}/${s.captures ?? 0} captures with activity</span></div>
+        <div class="iqv">${s.error ? esc(s.error) : v ? `<b>${esc(v.label)}</b> <span class="conf ${v.conf === "decoded" ? "radio" : v.conf}">${v.conf === "decoded" ? "decoded ✓" : v.conf}</span> <span class="mutedc">${esc(v.why)}</span>` : '<span class="mutedc">nothing above the noise</span>'}</div>
+        ${open ? (IQRES[s.id] ? iqDetail(IQRES[s.id]) : '<div class="iqm">loading…</div>') : ""}</div>`;
+    }
+    if (h) h = `<h3 style="margin:0 0 6px">I/Q captures <span class="mutedc" style="font-weight:400;font-size:12px">· select a range on a spectrum or waterfall → Capture I/Q</span></h3>` + h;
+    box.innerHTML = h;
+    for (const el of box.querySelectorAll(".iqs[data-id]")) {
+      el.querySelector(".iqh").onclick = async () => { const id = el.dataset.id; if (IQOPEN.has(id)) IQOPEN.delete(id); else { IQOPEN.add(id); if (!IQRES[id]) try { IQRES[id] = await j(`/api/iq/result?id=${id}`); } catch(e) {} } renderIQ(); };
+      const r = IQRES[el.dataset.id]; if (!r || !IQOPEN.has(r.id) || r.error) continue;
+      const fmin = r.fc - r.fs / 2e6, fmax = r.fc + r.fs / 2e6;
+      const sgc = el.querySelector(".iqsg"), sg = r.img_spectrogram;
+      if (sgc && sg) iqImg(sgc, sg, {h: 170, axes: (g, L, w, h) => {
+        const Y = f => (fmax - f) / (fmax - fmin) * h;
+        g.textAlign = "right"; for (const f of [fmax, r.fc, fmin]) g.fillText(f.toFixed(1), L - 3, Math.min(Math.max(Y(f) + 3, 9), h));
+        g.strokeStyle = "#fff"; g.setLineDash([4, 3]); for (const f of [r.lo, r.hi]) { g.beginPath(); g.moveTo(L, Y(f)); g.lineTo(L + w, Y(f)); g.stroke(); } g.setLineDash([]);
+        g.textAlign = "left"; g.fillStyle = css("--muted"); g.fillText("0 µs", L, h + 12); g.textAlign = "right"; g.fillText(sg.dur_us + " µs", L + w, h + 12); g.textAlign = "center"; g.fillText("MHz ↕ · time →", L + w / 2, h + 12); }});
+      const cc = el.querySelector(".iqcaps"), ci = r.img_captures;
+      if (cc && ci) iqImg(cc, ci, {h: Math.min(150, Math.max(60, ci.rows * 5)), axes: (g, L, w, h) => {
+        const X = f => L + (f - fmin) / (fmax - fmin) * w;
+        g.strokeStyle = "#fff"; g.setLineDash([4, 3]); for (const f of [r.lo, r.hi]) { g.beginPath(); g.moveTo(X(f), 0); g.lineTo(X(f), h); g.stroke(); } g.setLineDash([]);
+        g.textAlign = "left"; g.fillText(fmin.toFixed(1), L, h + 12); g.textAlign = "right"; g.fillText(fmax.toFixed(1) + " MHz", L + w, h + 12);
+        g.textAlign = "right"; g.fillText("#1", L - 3, 10); g.fillText("#" + ci.rows, L - 3, h - 2); }});
+    }
+  }
+}
+
+// ---------- time shuttle (full screen): step / scrub the waterfall back through history ----------
+const KEEP_S = 14 * 86400;                           // the database keeps 14 days
+const nowS = () => Date.now() / 1000;
+const curWin = () => TWIN ? TWIN.slice() : [nowS() - RANGE, nowS()];
+let shTimer = null;
+// Smooth scrolling: the full-screen band is fetched with a screen of extra history on each side, so dragging / the wheel
+// can move the picture immediately (PAN, seconds); the new window is fetched once the movement stops.
+let PAN = 0, PDRAG = null, panTimer = null, PCOMMIT = false;
+function wfSpan(name){ const W = WFD[name], v = W && (W.view || [W.t0, W.t1]); return v ? v[1] - v[0] : RANGE; }
+function wfView(name){
+  const W = WFD[name]; if (!W) return W;
+  const v = W.view || [W.t0, W.t1], p = name === FS ? PAN : 0;
+  return p || W.view ? Object.assign({}, W, {t0: v[0] + p, t1: v[1] + p}) : W;
+}
+function panTo(p){
+  if (!FS || !WFD[FS]) return;
+  const W = WFD[FS], v = W.view || [W.t0, W.t1];
+  PAN = Math.min(p, nowS() - v[1]);                     // not past now
+  PAN = Math.max(PAN, nowS() - KEEP_S - v[0]);
+  drawWF(FS);
+  const [a, b] = [v[0] + PAN, v[1] + PAN];
+  for (const el of document.querySelectorAll(".shuttle .shlab")) el.textContent = `${fmtClock(b)} · ${((nowS() - b) / 3600).toFixed(1)} h ago`;
+}
+function commitPan(){
+  if (!FS || !WFD[FS] || !PAN) return;
+  const W = WFD[FS], v = W.view || [W.t0, W.t1];
+  PCOMMIT = true; shuttleTo(v[1] + PAN, v[1] - v[0]);
+}
+function panBy(dt){ panTo(PAN + dt); clearTimeout(panTimer); panTimer = setTimeout(commitPan, 250); }
+function shuttleTo(t1, span){
+  const now = nowS(); span = span || (curWin()[1] - curWin()[0]);
+  t1 = Math.min(t1, now); t1 = Math.max(t1, now - KEEP_S + span);
+  if (now - t1 < Math.max(5, span * 0.01)) TWIN = (Math.abs(span - RANGE) < 1) ? null : [now - span, now];   // back at "now": live
+  else TWIN = [t1 - span, t1];
+  updateShuttles(); updateTwinBar();
+  clearTimeout(shTimer);                             // several quick steps → one fetch
+  shTimer = setTimeout(() => { clearHover(); refreshHistory(); refreshAir(); }, 220);
+}
+const shuttleBy = frac => {
+  if (FS && WFD[FS] && Math.abs(frac) <= 1) { panBy(frac * wfSpan(FS)); return; }     // move now, fetch when it settles
+  const [a, b] = curWin(); shuttleTo(b + frac * (b - a), b - a); };
+const isLive = () => !TWIN || nowS() - TWIN[1] < 30;
+function sliderSpan(){ const span = curWin()[1] - curWin()[0]; return Math.min(KEEP_S, Math.max(86400, span * 48)); }
+function updateShuttles(){
+  const [a, b] = curWin(), now = nowS(), back = now - b, ss = sliderSpan();
+  for (const el of document.querySelectorAll(".shuttle")) {
+    const r = el.querySelector("input");
+    if (document.activeElement !== r) { r.max = Math.round(ss); r.value = Math.round(ss - Math.min(ss, back)); }
+    el.querySelector(".live").setAttribute("aria-pressed", isLive());
+    const ago = back < 60 ? "now" : back < 5400 ? `${Math.round(back / 60)} min ago` : back < 172800 ? `${(back / 3600).toFixed(1)} h ago` : `${(back / 86400).toFixed(1)} d ago`;
+    el.querySelector(".shlab").textContent = isLive() ? "live" : `${fmtClock(b)} · ${ago}`;
+    el.title = `Showing ${fmtClock(a)} – ${fmtClock(b)}. Wheel or arrow keys scroll in time; drag on the waterfall to zoom into a time span.`;
+  }
+}
+for (const c of document.querySelectorAll('canvas[id^="wf-"]')) {
+  const bar = document.createElement("div"); bar.className = "shuttle";
+  bar.innerHTML = `<button data-f="oldest" class="shx" title="Oldest data (14 days back)">⏮</button><button data-f="-1" title="Back one screen (PgUp)">⏪</button><button data-f="-0.25" title="Back a quarter screen (←)">◀</button>
+    <input type="range" min="0" max="86400" step="1" aria-label="Scroll the waterfall back in time"><span class="shlab"></span>
+    <button data-f="0.25" title="Forward a quarter screen (→)">▶</button><button data-f="1" title="Forward one screen (PgDn)">⏩</button><button data-f="live" class="live" title="Back to live (End)">● Live</button>`;
+  c.closest(".chart").before(bar);
+  bar.addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return;
+    const f = b.dataset.f, span = curWin()[1] - curWin()[0];
+    if (f === "live") { TWIN = (Math.abs(span - RANGE) < 1) ? null : [nowS() - span, nowS()]; shuttleTo(nowS(), span); }
+    else if (f === "oldest") shuttleTo(nowS() - KEEP_S + span, span);
+    else shuttleBy(+f); });
+  const r = bar.querySelector("input");
+  r.addEventListener("input", () => { const ss = sliderSpan(); shuttleTo(nowS() - (ss - +r.value)); });
+  r.addEventListener("change", () => r.blur());
+  c.addEventListener("wheel", e => { if (!FS) return; e.preventDefault();
+    const d = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
+    panBy(-d / Math.max(200, c.clientHeight) * wfSpan(FS) * (e.shiftKey ? 3 : 1)); }, {passive: false});
+}
+document.addEventListener("keydown", e => {
+  if (!FS || e.target.closest("input,textarea,select") || e.metaKey || e.ctrlKey || e.altKey) return;
+  const k = {ArrowLeft: -0.25, ArrowRight: 0.25, PageUp: -1, PageDown: 1}[e.key];
+  if (k) { e.preventDefault(); shuttleBy(k); }
+  else if (e.key === "End") { e.preventDefault(); const span = curWin()[1] - curWin()[0]; shuttleTo(nowS(), span); }
+  else if (e.key === "Home") { e.preventDefault(); const span = curWin()[1] - curWin()[0]; shuttleTo(nowS() - KEEP_S + span, span); }
+});
+setInterval(updateShuttles, 5000);
+
+let FS = null;
+const FS_LABEL = `⛶<span class="fslab"> Full screen</span>`, FS_EXIT = `✕<span class="fslab"> Exit full screen</span>`;
+for (const blk of document.querySelectorAll(".bandblk")) {
+  const b = document.createElement("button"); b.className = "fsbtn"; b.innerHTML = FS_LABEL; b.setAttribute("aria-label", "Full screen");
+  b.title = "Spectrum and waterfall fill the window, with the signal list in a side column (Esc to exit)";
+  b.onclick = () => FS === blk.dataset.band ? exitFS() : enterFS(blk.dataset.band);
+  blk.querySelector("section").appendChild(b);
+}
+function fsCanvases(band){ return [$("#spec-" + band), $("#wf-" + band)]; }
+function enterFS(band){
+  if (FS) exitFS(true);
+  const blk = $("#panel-" + band); if (!blk || blk.hidden) return;
+  FS = band; document.body.classList.add("fsmode"); blk.classList.add("fs");
+  for (const c of fsCanvases(band)) if (c && c.dataset.h0 === undefined) c.dataset.h0 = c.dataset.h;
+  blk.querySelector(".fsbtn").innerHTML = FS_EXIT;
+  try { history.replaceState(null, "", "#full-" + band); } catch(e) {}
+  syncBarH(); fsLayout(); syncCtx();
+  PAN = 0; refreshHistory();                           // refetch with extra history around the window, for smooth scrolling
+}
+function exitFS(quiet){
+  if (!FS) return;
+  const band = FS, blk = $("#panel-" + band); FS = null;
+  blk.classList.remove("fs"); document.body.classList.remove("fsmode");
+  blk.querySelector(".fsbtn").innerHTML = FS_LABEL;
+  for (const c of fsCanvases(band)) if (c && c.dataset.h0 !== undefined) { c.dataset.h = c.dataset.h0; delete c.dataset.h0; }
+  if (!quiet) { try { history.replaceState(null, "", location.pathname + location.search); } catch(e) {}
+    redrawBand(band); syncStuck(); blk.scrollIntoView({block: "start"}); }
+  syncCtx();
+}
+function fsLayout(){
+  if (!FS) return;
+  const blk = $("#panel-" + FS), [spec, wf] = fsCanvases(FS);
+  const avail = window.innerHeight - blk.getBoundingClientRect().top;
+  if (matchMedia("(max-width:860px)").matches) {
+    // phones / narrow: one column; spectrum + waterfall fill the first screen, the signal list scrolls below
+    const land = innerWidth > innerHeight;
+    spec.dataset.h = land ? 110 : Math.round(Math.max(130, Math.min(220, avail * 0.28)));
+    drawSpec(FS);
+    const specSec = spec.closest("section"), wfSec = wf.closest("section");
+    const head = wfSec.offsetHeight - wf.offsetHeight;          // title + padding around the waterfall canvas
+    wf.dataset.h = Math.round(Math.max(150, avail - specSec.offsetHeight - head - 34));
+    drawWF(FS);
+    return;
+  }
+  spec.dataset.h = Math.round(Math.max(150, Math.min(320, avail * 0.3)));
+  wf.dataset.h = 120; drawSpec(FS); drawWF(FS);          // lay out with a small waterfall, then let it fill its grid row
+  const sec = wf.closest("section"), cs = getComputedStyle(sec);
+  const used = wf.parentElement.getBoundingClientRect().bottom - sec.getBoundingClientRect().top + parseFloat(cs.paddingBottom) + parseFloat(cs.borderBottomWidth);
+  wf.dataset.h = Math.max(160, Math.floor(120 + sec.getBoundingClientRect().height - used - 2));
+  drawWF(FS);
+}
+window.addEventListener("resize", () => { if (FS) fsLayout(); });
+document.addEventListener("keydown", e => { if (e.key === "Escape" && FS && !e.defaultPrevented && $("#sdrdlg").hidden) exitFS(); });
+function fsFromHash(){ const m = location.hash.match(/^#full-(\w+)$/); if (m && m[1] !== FS) enterFS(m[1]); }
+
+// ---------- ESP32 disconnected dialog ----------
+let SDRSEEN = null;   // the outage the viewer dismissed (its start time)
+const ago = s => s < 90 ? `${Math.round(s)} s` : s < 5400 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(1)} h`;
+function renderSdr(){
+  const sdr = META && META.sdr || {}, now = META ? META.now : Date.now() / 1000;
+  const bad = ["disconnected", "error", "stalled"].includes(sdr.state);
+  const dlg = $("#sdrdlg"), card = $("#sdrcard"), pill = {};   // (the header pill became the hardware bar)
+  if (!bad) {
+    pill.hidden = true;
+    if (!dlg.hidden && !card.classList.contains("okc") && SDRSEEN !== "ok") {
+      card.classList.add("okc"); $("#sdrdlg-t").textContent = "Scanner radio reconnected";
+      $("#sdrdlg-body").innerHTML = `<p>The ESP32 is delivering sweeps again${sdr.info ? ` (<code>${esc(sdr.info)}</code>)` : ""}. The gap shows as a blank band in the waterfall.</p>`;
+      $("#sdr-retry").hidden = true; $("#sdr-dismiss").textContent = "OK";
+      setTimeout(() => { if (card.classList.contains("okc")) dlg.hidden = true; }, 6000);
+    }
+    SDRSEEN = null; return;
+  }
+  const since = sdr.since || META.last_ts || now, key = sdr.state + ":" + Math.round(since);
+  pill.hidden = false;
+  pill.textContent = sdr.state === "stalled" ? "Scanner stalled" : "ESP32 offline";
+  card.classList.remove("okc"); $("#sdr-retry").hidden = false; $("#sdr-dismiss").textContent = "Dismiss";
+  const P = sdr.power || {}, rec = sdr.recover;
+  const when = t => `${new Date(t * 1000).toLocaleTimeString([], {hour12: false})} (${ago(now - t)} ago)`;
+  const title = {disconnected: "Scanner radio disconnected", error: "Scanner radio not responding", stalled: "Scanner stopped recording"}[sdr.state];
+  let h = "";
+  if (sdr.state === "disconnected") h += `<p>The ESP32 dropped off USB at <b>${when(since)}</b>. The Pi no longer sees it (<code>${esc(sdr.port || "/dev/ttyUSB0")}</code> is gone), so no new sweeps are coming in. History is still here to browse.</p>
+    <p><b>To fix:</b> reseat the USB cable at both ends, or try another cable or socket. Some USB-C cables are charge-only and carry no data. The scanner reconnects on its own within a few seconds of the ESP32 reappearing.</p>`;
+  else if (sdr.state === "error") h += `<p>The ESP32 is plugged in but not answering since <b>${when(since)}</b>. The scanner keeps retrying.</p>
+    <p>A power-cycle of the USB sockets usually clears this.</p>`;
+  else h += `<p>No new sweeps since <b>${when(since)}</b>. The capture service may have stopped or hung (try <code>sudo systemctl restart airscan-capture</code> on the Pi), or the ESP32 has stopped answering.</p>`;
+  if (sdr.err) h += `<p class="mutedc">Last error: <code>${esc(sdr.err)}</code></p>`;
+  if (P.undervolt_now || P.undervolt_since_boot) h += `<p class="warnline">⚠ The Pi ${P.undervolt_now ? "is reporting <b>undervoltage right now</b>" : "has reported undervoltage since it booted"}. A weak power supply can make USB devices drop out. Use a 5 V, 2.5 A or larger supply and a short, thick cable.</p>`;
+  if (rec && rec.ts) h += `<p class="mutedc">Last USB power-cycle: ${when(rec.ts)}${rec.auto ? ", automatic" : ""}${rec.ok ? "" : ", failed: " + esc(rec.msg || "")}${sdr.state === "disconnected" && rec.ok ? ". The ESP32 didn't come back, so it is likely the cable or connector." : ""}</p>`;
+  $("#sdrdlg-t").textContent = title; $("#sdrdlg-body").innerHTML = h;
+  if (SDRSEEN !== key && dlg.hidden && !dlg.dataset.closedFor) dlg.hidden = false;
+  if (dlg.dataset.closedFor && dlg.dataset.closedFor !== key) { delete dlg.dataset.closedFor; dlg.hidden = false; }
+  SDRSEEN = key;
+}
+$("#sdr-dismiss").onclick = () => { const d = $("#sdrdlg"); d.hidden = true; d.dataset.closedFor = SDRSEEN || "ok"; };
+$("#sdrdlg").addEventListener("click", e => { if (e.target.id === "sdrdlg") $("#sdr-dismiss").click(); });
+document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("#sdrdlg").hidden) { e.preventDefault(); $("#sdr-dismiss").click(); } });
+$("#sdr-retry").onclick = async () => {
+  const b = $("#sdr-retry"); b.disabled = true; b.textContent = "Power-cycling USB…";
+  try {
+    const r = await (await fetch("/api/sdr/recover", {method: "POST"})).json();
+    b.textContent = r.port_present ? "ESP32 is back · reconnecting…" : (r.ok ? "Done, but the ESP32 didn't reappear" : "Power-cycle failed");
+  } catch(e) { b.textContent = "Failed: " + e.message; }
+  setTimeout(() => { b.disabled = false; b.textContent = "Power-cycle USB & reconnect"; refreshLive(); }, 4000);
+};
+
+// ---------- hardware status ----------
+let HW = null, HWOPEN = null;
+let HWPOLL = 0;
+async function refreshHw(force){
+  try { HW = await j("/api/hw" + (force ? "?force=1" : "")); renderHw(); } catch(e) {}
+  // while a board is being identified / flashed, poll quickly so the progress bar moves
+  clearTimeout(HWPOLL);
+  if (HW && HW.devices.some(d => d.job && (d.job.state === "identify" || d.job.state === "flash"))) HWPOLL = setTimeout(() => refreshHw(true), 1200);
+  // a newly plugged-in ESP32: open its panel once (per browser) so it can be set up
+  const fresh = HW && HW.devices.find(d => d.prompt && !espSeen().includes(d.id));
+  if (fresh && !HWOPEN && $("#evpop").hidden && $("#n41pop").hidden && $("#sdrdlg").hidden) {
+    try { localStorage.setItem("airscan.espSeen", JSON.stringify([...espSeen(), fresh.id].slice(-30))); } catch(e) {}
+    window.scrollTo(0, 0); openHw(fresh.id);
+  }
+}
+const espSeen = () => { try { return JSON.parse(localStorage.getItem("airscan.espSeen")) || []; } catch(e) { return []; } };
+function renderHw(){
+  if (!HW) return;
+  $("#hwbar").innerHTML = `<span class="hwlbl">Hardware</span>` + HW.devices.map(d =>
+    `<span class="hwchipw"><button class="hwchip st-${d.state}${d.enabled === false ? " disabled" : ""}" data-id="${d.id}" aria-expanded="${HWOPEN === d.id}" title="${esc(d.title)} · ${esc(d.summary)}"><i></i>${esc(d.name)}</button>` +
+    (d.enabled !== undefined ? `<button class="rxpow" data-pow="${d.id}" aria-pressed="${d.enabled}" title="${d.enabled ? "Disable" : "Enable"} the ${esc(d.name)}${d.enabled ? " (no sweeps, no warnings)" : ""}">${d.enabled ? "on" : "off"}</button>` : "") + `</span>`).join("");
+  $("#hwbar").querySelectorAll(".hwchip").forEach(b => b.onclick = () => HWOPEN === b.dataset.id ? closeHw() : openHw(b.dataset.id, b));
+  $("#hwbar").querySelectorAll(".rxpow").forEach(b => b.onclick = async e => {
+    e.stopPropagation(); const on = b.getAttribute("aria-pressed") !== "true"; b.disabled = true; b.textContent = "…";
+    try { await evPost("/api/hw/config", {device: b.dataset.pow, key: "enabled", value: on}); } catch(err) { console.error(err); }
+    await refreshHw(true); try { META = await j("/api/meta"); } catch(err) {} redrawAll(); });
+  const live = HW.devices.filter(d => d.state !== "absent");
+  const worst = ["bad", "warn"].find(s => live.some(d => d.state === s)) || "ok";
+  const dot = $("#hwdot"); dot.className = "hwdot st-" + worst;
+  const issues = live.filter(d => d.state === "bad" || d.state === "warn");
+  dot.title = issues.length ? "Hardware: " + issues.map(d => `${d.name} – ${d.summary}`).join(" · ") : "Hardware: all OK";
+  if (HWOPEN && !$("#hwpop").contains(document.activeElement)) renderHwPop();
+}
+function renderHwPop(){
+  const d = HW && HW.devices.find(x => x.id === HWOPEN); const pop = $("#hwpop");
+  if (!d) { closeHw(); return; }
+  pop.className = "hwpop st-" + d.state;
+  pop.innerHTML = `<div class="hwph"><i></i><b>${esc(d.title)}</b><button aria-label="Close" data-x>✕</button></div>
+    <div class="hwsum">${esc(d.summary)}</div>
+    <table>${d.details.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join("")}</table>
+    ${d.config.length ? `<h4>Settings</h4>` + d.config.map(c => c.type === "pills"
+      ? `<div class="hwcfg hwbands"><span>${esc(c.label)}</span><div class="bandpills">${c.options.map(o => `<button class="bpill${o.supported === "partial" ? " partial" : ""}" data-bandpill="${o.id}" aria-pressed="${o.on}" ${o.supported === "no" ? "disabled" : ""} title="${esc((o.supported === "no" ? "Not supported: " : "") + (o.note || (o.on ? "Tap to stop scanning it here" : "Tap to scan it with this receiver")))}">${esc(o.label)}${o.supported === "partial" ? "<sup>½</sup>" : ""}</button>`).join("")}</div><div class="hwhelp">${esc(c.help || "")}${c.options.some(o => o.on && o.note) ? "<br>" + c.options.filter(o => o.on && o.note).map(o => esc(o.label + ": " + o.note)).join("<br>") : ""}</div></div>`
+      : c.type === "toggle"
+      ? `<div class="hwcfg"><span>${esc(c.label)}</span><span></span><button class="pilltog" data-cfg="${c.key}" data-type="toggle" aria-pressed="${c.value}"><span class="dotmark"></span>${c.value ? "On" : "Off"}</button><div class="hwhelp">${esc(c.help || "")}</div></div>`
+      : `<div class="hwcfg"><label for="hwc-${c.key}">${esc(c.label)}</label><input type="number" id="hwc-${c.key}" value="${c.value}" min="${c.min}" max="${c.max}" step="1"><button class="hb" data-cfg="${c.key}">Apply</button><div class="hwhelp">${esc(c.help || "")} (${c.min}–${c.max})</div></div>`).join("") : ""}
+    ${d.job && d.job.state ? `<div class="hwjob ${d.job.state}">
+        ${d.job.pct != null ? `<div class="bar100"><i style="width:${d.job.pct}%;background:${d.job.state === "error" ? "#dc2626" : "var(--accent)"}"></i></div>` : (d.job.state === "identify" || d.job.state === "flash") ? `<div class="bar100 busy"><i></i></div>` : ""}
+        <div class="hwjobmsg">${esc(d.job.msg || "")}</div>
+        ${(d.job.log || []).length ? `<pre class="hwlog">${esc(d.job.log.join("\n"))}</pre>` : ""}</div>` : ""}
+    ${d.actions.length ? `<h4>Actions</h4><div class="hwacts">${d.actions.map(a => `<button class="hb${a.id === "flash" ? " go" : ""}" data-act="${a.id}" ${a.confirm ? `data-confirm="${esc(a.confirm)}"` : ""}>${esc(a.label)}</button>`).join("")}</div>` : ""}
+    <div class="hwmsg" id="hwmsg"></div>`;
+  pop.querySelector("[data-x]").onclick = closeHw;
+  const msg = t => { const m = $("#hwmsg"); if (m) m.textContent = t; };
+  pop.querySelectorAll("[data-cfg]").forEach(b => b.onclick = async () => {
+    const key = b.dataset.cfg, value = b.dataset.type === "toggle" ? b.getAttribute("aria-pressed") !== "true" : $("#hwc-" + key).value;
+    b.disabled = true; msg("Saving…");
+    try { const r = await evPost("/api/hw/config", {device: d.id, key, value}); msg(r.note ? "Saved · " + r.note : "Saved"); }
+    catch(e) { msg("Couldn't save: " + e.message); }
+    b.disabled = false; document.activeElement && document.activeElement.blur(); setTimeout(() => refreshHw(true), 1500);
+  });
+  pop.querySelectorAll("[data-bandpill]").forEach(b => b.onclick = async () => {
+    const on = b.getAttribute("aria-pressed") !== "true"; b.disabled = true; msg(on ? "Assigning…" : "Stopping…");
+    try { const r = await evPost("/api/hw/config", {device: d.id, key: "bands", value: {band: b.dataset.bandpill, on}}); msg(r.note ? "Saved · " + r.note : "Saved");
+      if (on && !BANDS_ON.has(b.dataset.bandpill)) { BANDS_ON.add(b.dataset.bandpill); saveBands(); } }
+    catch(e) { msg("Couldn't change it: " + e.message); }
+    setTimeout(async () => { await refreshHw(true); try { META = await j("/api/meta"); } catch(e) {} redrawAll(); }, 700);
+  });
+  pop.querySelectorAll("[data-act]").forEach(b => b.onclick = async () => {
+    if (b.dataset.confirm && !b.dataset.armed) {               // destructive: tap twice
+      b.dataset.armed = "1"; b.dataset.label = b.textContent; b.textContent = "Tap again to confirm"; msg(b.dataset.confirm);
+      setTimeout(() => { if (b.isConnected && b.dataset.armed) { delete b.dataset.armed; b.textContent = b.dataset.label; msg(""); } }, 6000);
+      return;
+    }
+    const label = b.dataset.label || b.textContent; b.disabled = true; b.textContent = "Working…"; msg("");
+    try { const r = await evPost("/api/hw/action", {device: d.id, action: b.dataset.act, confirm: b.dataset.armed ? 1 : 0});
+      msg(r.started ? "Started…" : r.port_present === false ? "Done, but the device didn't reappear. Check the cable." : "Done."); }
+    catch(e) { msg("Failed: " + e.message); }
+    b.disabled = false; b.textContent = label; delete b.dataset.armed;
+    setTimeout(() => { refreshHw(true); refreshLive(); }, d.id.startsWith("esp:") ? 600 : 2000);
+  });
+  pop.querySelectorAll("input").forEach(inp => inp.onkeydown = e => { if (e.key === "Enter") pop.querySelector(`[data-cfg="${inp.id.slice(4)}"]`).click(); });
+}
+function openHw(id, anchor){
+  HWOPEN = id; renderHw(); renderHwPop();
+  const pop = $("#hwpop"); pop.hidden = false;
+  const chip = $(`#hwbar [data-id="${id}"]`) || $("#hwbar");      // re-query: renderHw() rebuilt the chips
+  const r = chip.getBoundingClientRect(), w = pop.offsetWidth, top = Math.max(8, r.bottom + 6);
+  pop.style.left = Math.max(8, Math.min(r.left, innerWidth - w - 8)) + "px";
+  pop.style.top = top + "px"; pop.style.maxHeight = (innerHeight - top - 8) + "px";
+}
+function closeHw(){ HWOPEN = null; $("#hwpop").hidden = true; renderHw(); }
+$("#hwdot").onclick = () => {
+  const bad = HW && HW.devices.find(d => d.state === "bad") || HW && HW.devices.find(d => d.state === "warn");
+  window.scrollTo(0, 0);
+  if (bad) openHw(bad.id); else openHw(HW.devices[0].id);
+};
+document.addEventListener("pointerdown", e => { if (HWOPEN && !e.target.closest("#hwpop") && !e.target.closest(".hwchip") && !e.target.closest("#hwdot")) closeHw(); });
+document.addEventListener("keydown", e => { if (e.key === "Escape" && HWOPEN) { e.preventDefault(); closeHw(); } });
+window.addEventListener("scroll", () => { if (HWOPEN && $("#hwbar").getBoundingClientRect().bottom < 0) closeHw(); }, {passive: true});
+
+// ---------- 5 GHz: UNII sub-bands, DFS shading, 20 MHz channel ticks ----------
+function drawUnii(g, B, x0, x1, y0, y1, labels){
+  g.save(); g.beginPath(); g.rect(x0, y0, x1 - x0, y1 - y0); g.clip();
+  const dark = isDark();
+  for (const c of CH5) if (DFS5.has(c)) { const xa = fX(B, FC5(c) - 10, x0, x1), xb = fX(B, FC5(c) + 10, x0, x1);
+    g.fillStyle = dark ? "rgba(250,204,21,.06)" : "rgba(202,138,4,.07)"; g.fillRect(xa, y0, xb - xa, y1 - y0); }
+  g.strokeStyle = dark ? "rgba(255,255,255,.10)" : "rgba(0,0,0,.08)"; g.lineWidth = 1;
+  for (const c of CH5) { const x = fX(B, FC5(c) - 10, x0, x1); g.beginPath(); g.moveTo(x, y0); g.lineTo(x, y1); g.stroke(); }
+  if (labels) {
+    g.textAlign = "center"; g.fillStyle = css("--muted");
+    const pxPer = (x1 - x0) / (B.step * (B.n - 1)) * 20;            // px per 20 MHz channel
+    g.font = "10px system-ui";
+    if (pxPer >= 16) for (const c of CH5) { const x = fX(B, FC5(c), x0, x1); if (x > x0 + 6 && x < x1 - 6) g.fillText(c, x, y1 - 17); }
+    g.font = "600 10px system-ui";
+    for (const [n, a, b] of UNII5) { const xa = fX(B, FC5(a) - 10, x0, x1), xb = fX(B, FC5(b) + 10, x0, x1);
+      if (xb < x0 || xa > x1 || xb - xa < 40) continue;
+      const t = n + (DFS5.has(a) ? " · DFS" : ""), cx = (Math.max(xa, x0) + Math.min(xb, x1)) / 2, w = g.measureText(t).width + 8;
+      g.fillStyle = css("--panel"); g.fillRect(cx - w / 2, y1 - 13, w, 12); g.fillStyle = css("--muted"); g.fillText(t, cx, y1 - 4); }
+  }
+  g.restore();
+}
+
+// ---------- DECT channel grid (fixed 1.728 MHz carriers) ----------
+const DECT_GRID = [...Array.from({length: 10}, (_, i) => ({key: "dect_eu", code: 101, f: 1881.792 + 1.728 * i, lab: String(9 - i)})),
+                   ...Array.from({length: 5}, (_, i) => ({key: "dect_us", code: 102, f: 1921.536 + 1.728 * i, lab: String(i + 1)}))];
+function drawDectGrid(g, B, x0, x1, y0, y1, labels){
+  g.save(); g.font = "600 10px system-ui"; g.textAlign = "center";
+  for (const c of DECT_GRID) {
+    if (c.f < B.win[0] || c.f > B.win[1]) continue;
+    const x = fX(B, c.f, x0, x1);
+    g.strokeStyle = colorOf(c.code, .9); g.lineWidth = 1.5; g.beginPath(); g.moveTo(x, y1); g.lineTo(x, y1 - 7); g.stroke();
+    if (labels) { g.fillStyle = colorOf(c.code); g.fillText(c.lab, x, y1 - 10); }
+  }
+  g.restore();
+}
+
+// ---------- touch: taps stand in for hover ----------
+document.addEventListener("pointerdown", e => {
+  if (e.pointerType !== "touch") return;
+  const c = e.target.tagName === "CANVAS" ? e.target : null;
+  if (!c) {                                               // tapping elsewhere clears the readout
+    if (!e.target.closest(".tip, .detpop, .evpop, .hwpop, .n41pop, .selbar")) { document.querySelectorAll(".chart .tip").forEach(t => t.style.display = "none"); clearHover(); }
+    return;
+  }
+  c._touchAt = Date.now();
+  document.querySelectorAll(".chart .tip").forEach(t => { if (t.parentElement !== c.parentElement) t.style.display = "none"; });
+  if (c.onmousemove) try { c.onmousemove(e); } catch(err) {}
+}, true);
+// lifting the finger counts as "leaving" the chart; keep the readout until the next tap instead
+document.addEventListener("mouseleave", e => { if (e.target.tagName === "CANVAS" && Date.now() - (e.target._touchAt || 0) < 60000) e.stopPropagation(); }, true);
+document.addEventListener("pointerleave", e => { if (e.pointerType === "touch" && e.target.tagName === "CANVAS") e.stopPropagation(); }, true);
+
+// ---------- data ----------
+async function j(u){ const r = await fetch(u); if (!r.ok) throw new Error(u+" "+r.status); return r.json(); }
+async function refreshLive(){
+  try {
+    META = await j("/api/meta");
+    renderSdr();
+    if (FS && $("#panel-" + FS).hidden) exitFS();
+    renderFocus();
+    const bands = bandsShown();
+    const res = await Promise.all(bands.map(b => j("/api/latest?band="+b)));
+    bands.forEach((b,i) => LATEST[b] = res[i]);
+    try { const pl = await j("/api/pilink?seconds=1"); PILINK.now = pl.now; } catch(e) {}
+    renderPiLink();
+    const age = META.now - (META.last_ts||0), dot = age < 15 ? "ok" : age < 120 ? "stale" : "dead";
+    $("#status").innerHTML = `<span class="dot ${dot}"></span>${META.last_ts ? "last sweep "+Math.round(age)+" s ago" : "no sweeps yet"} · ${META.sweeps.toLocaleString()} sweeps stored · gain ${["sdr", "sdr5"].filter(k => META[k] && ["ok", "stalled", "error"].includes(META[k].state)).map(k => (k === "sdr" ? "ESP32 " + META.gain : "C5 " + (META.gain5 ?? "?"))).join(" / ") || META.gain}`;
+    for (const b of bands) drawSpec(b);
+  } catch(e) {
+    const quiet = QUIET_END > Date.now()/1000;
+    $("#status").innerHTML = quiet ? `<span class="dot stale"></span>Pi radio off — reconnecting when it's back` : `<span class="dot dead"></span>${e.message}`;
+  }
+}
+async function refreshHistory(){
+  if (!META) return;
+  try {
+    const bands = bandsShown();
+    const span = TWIN ? TWIN[1] - TWIN[0] : RANGE;
+    const rowsFor = b => b === "wifi" ? 420 : b === "wifi5" ? 300 : b === "focus" ? 320 : Math.max(30, Math.min(260, Math.round(span/12)));
+    try { QUIET = (await j(`/api/quiet?seconds=${winSecs()}`)).periods; } catch(e) {}
+    try { const pl = await j(`/api/pilink?seconds=${winSecs()}`); PILINK = pl; renderPiLink(); } catch(e) {}
+    if (!EVEDIT) { await loadEvents(); renderEventList(); }
+    const key = winQ(), [va, vb] = curWin(), fsb = FS;
+    const wq = b => {
+      if (b !== fsb) return `${winQ()}&rows=${rowsFor(b)}`;
+      const sp = vb - va, a = va - sp, z = Math.min(nowS(), vb + sp);      // one screen of extra history each side
+      return `t0=${a.toFixed(1)}&t1=${z.toFixed(1)}&rows=${Math.min(1200, Math.round(rowsFor(b) * (z - a) / sp))}`;
+    };
+    const [tr, ...wfs] = await Promise.all([j(`/api/metrics?${winQ()}&buckets=300`),
+      ...bands.map(b => j(`/api/waterfall?band=${b}&${wq(b)}&kind=${KIND}`))]);
+    if (key !== winQ() && TWIN) return;                // the window moved while this was loading; a newer fetch is on its way
+    TR = tr; bands.forEach((b,i) => {
+      if (b === fsb && b === FS && (PDRAG || (PAN && !PCOMMIT))) return;     // mid-scroll: keep the picture the user is moving
+      WFD[b] = wfs[i];
+      if (b === fsb) { WFD[b].view = [va, TWIN ? vb : wfs[i].t1]; if (b === FS) { PAN = 0; PCOMMIT = false; } }
+    });
+    for (const b of bands) drawWF(b);
+    drawTrend();
+    bands.forEach(b => j(`/api/classify_timeline?band=${b}&${winQ()}`).then(r => { TL[b] = r; drawWF(b); renderAir(); }).catch(() => {}));
+  } catch(e) { console.error(e); }
+}
+function seg(id, attr, cb){
+  $(id).addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return;
+    $(id).querySelectorAll("button").forEach(x=>x.setAttribute("aria-pressed", x===b)); cb(b.dataset[attr]); });
+}
+seg("#range", "s", v => { RANGE = +v; TWIN = null; clearHover(); refreshHistory(); refreshAir(); });
+
+window.addEventListener("resize", () => { for (const b of bandsShown()) { drawSpec(b); drawWF(b); } drawTrend(); });
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", redrawAll);
+(async () => { refreshHw(); setInterval(refreshHw, 10000); await refreshLive(); await refreshHistory(); refreshAir(); setTimeout(fsFromHash, 300); setInterval(refreshLive, 3000); setInterval(refreshHistory, 15000); setInterval(refreshAir, 15000); })();
+</script>
+</body>
+</html>

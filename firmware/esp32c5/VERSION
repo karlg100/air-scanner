@@ -1,0 +1,2 @@
+air-scanner-modem (SNIFF, CAPSNIFF, SURVEY, ZSURVEY) esp32c5 built 2026-11-20
+source: github.com/karlg100/esp-sdr branch air-scanner-modem (code as of 355d44e; d9e5a2e adds docs/tests only)

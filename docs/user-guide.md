@@ -1,0 +1,130 @@
+# User guide
+
+## Web page (`http://air-scanner.local:8080`)
+
+### Sticky bar
+- **Time range:** 15 min, 1 h, 6 h, 24 h, 7 d.
+  - Dragging on any waterfall's time axis zooms every view to that period, shown as an orange chip.
+  - The chip's ✕ returns to live.
+- **Peak / Avg:** shows peak-hold or average levels.
+- **⚑ Event:** tags "now". See [Event tags](#event-tags).
+- **Band pills:** 2.4 GHz · 5 GHz · DECT · n41. These show or hide each band section; at least one stays on.
+  - The band you're looking at gets a ring.
+  - The channel pills follow that band.
+- **Channel pills:**
+
+  | Band | Pills |
+  | --- | --- |
+  | 2.4 GHz | Channels 1–13; presets US · EU · All · None; width button 20 / 40+ / 40− |
+  | 5 GHz | Channels grouped U1 / U2A / U2C / U3 / U4 (DFS dashed); presets Busy · APs · None; width 20 / 40 / 80 / 160 |
+  | DECT | US and EU regions; EU channels 0–9; US carriers 1–5 |
+  | n41 | Carriers you add (**+ Carrier**: NR-ARFCN, EARFCN or MHz, plus width; right-click to remove), plus detected carriers |
+
+- **Hardware dot:** the worst device state; click it to jump to the problem.
+
+On phones the bar becomes two rows that scroll sideways. Touch devices get larger targets, and a tap gives the same
+readout as a mouse hover.
+
+### Each band section
+- **Spectrum:**
+  - Live average (blue) and peak (red).
+  - Level axis in **dBm≈** where the band is calibrated, otherwise relative dB.
+  - Click a frequency to see what's identified there.
+  - Drag across a range to get the selection bar (below).
+- **Waterfall:** newest at the top. Detected signals are outlined (toggle *Outline detected signals*).
+  - Event tags show as violet lines.
+  - Quiet-radio periods show as dashed lines.
+  - Hover for value and time; the spectrum above replays that moment.
+- **What's on the air:** the signals identified in the window, each with a confidence chip:
+  - **radio ✓** (purple): confirmed by the C5's own Wi-Fi or 802.15.4 receiver.
+  - **high** / **decoded**: packet headers decoded from raw I/Q.
+  - **likely** / **possible**: from the spectrum shape alone.
+  - **unconfirmed**: guessed, but not found where it was checked.
+- **Decoded from raw captures:** decoded 802.11 formats, rates, BSS colours, addresses and SSIDs; BLE advertisers;
+  802.15.4 PANs; DECT RFPIs.
+- **Networks heard by the radio** (2.4 and 5 GHz): from the C5's survey. Shows SSID, BSSID, your AP's name, channel and
+  width (from the AP's own beacon, so exact), signal in dBm, BSS colour, clients and when last heard.
+- **Zigbee / Thread heard by the radio** (2.4 GHz): stack, PAN ID, channel, signal, LQI, device addresses (hover the
+  count) and frames per channel over the last 6 h.
+- **Noise-floor trend** per channel.
+
+### Selection bar (drag across a spectrum or waterfall)
+| Button | Does |
+| --- | --- |
+| **Zoom** | Zooms that band's view to the range. A chip shows the zoom; ✕ resets it. |
+| **Capture I/Q** | Dwells on the range and analyses raw I/Q. See [I/Q capture](#iq-capture). |
+| **Scan only this range** | Focus mode (asks for confirmation). The owning receiver sweeps only that range at finer resolution, and other bands pause. A **Focus** section appears; **Full scan** returns. |
+| **Cancel** | – |
+
+### Full screen and history
+- **⛶ Full screen:** on any band's spectrum card. The spectrum and waterfall fill the window, and "What's on the air"
+  becomes a side column.
+  - The URL becomes `#full-wifi`, `#full-wifi5`, etc., so a bookmark opens straight into it.
+  - Esc exits.
+- **Scrolling back in time** (full screen):
+  - **Grab the waterfall** and pull up for older, down for newer. A mostly sideways drag still selects frequencies.
+  - The **wheel or trackpad** scrolls the same way; Shift makes it faster.
+  - **Shuttle bar:** ⏮ oldest (14 days back) · ⏪ / ⏩ one screen · ◀ / ▶ a quarter screen · slider · **● Live**.
+  - **Keys:** ← → (quarter screen), PgUp/PgDn (one screen), Home (oldest), End (live).
+  - Everything that follows the time window moves with it; the spectrum at the top stays live.
+
+### I/Q capture
+1. Drag across the signal, then **Capture I/Q**.
+2. The receiver that sweeps that band dwells for up to 20 s and keeps up to 24 captures with activity. Each capture is
+   about 0.8 ms at 20 MS/s.
+3. About 15 s later, an **I/Q captures** box at the top of that band's "What's on the air" shows the verdict. Click it
+   for:
+   - a spectrogram of the busiest capture, with your selection dashed;
+   - a strip with one spectrum per capture;
+   - burst groups: what each is, where, how wide, durations, SNR;
+   - decoded packets;
+   - **SigMF downloads**, which open in inspectrum, Universal Radio Hacker, GNU Radio or SDR++.
+
+Tips:
+- Select a little wider than the signal.
+- A signal that only appears at certain times has to be on air when you capture it.
+- Bursts below about 10 dB SNR come out as "unknown modulation".
+
+### Event tags
+- **Adding a tag:**
+  - ⚑ in the bar tags now.
+  - Clicking a waterfall's time axis tags that moment.
+  - Right-clicking a waterfall or floor chart tags the time under the cursor.
+- **The pop-up** lets you adjust the time to the second and suggests recent tags.
+- **The Event tags card** lists the tags in the window. Hovering a row replays the spectrum; clicking edits it.
+- **Automatic tags:** the system adds its own for gain changes, band moves and receivers switched on or off, because
+  those change what the levels mean.
+
+### Hardware bar and settings
+Click a chip to see its details, settings and actions.
+
+| Chip | Settings / actions |
+| --- | --- |
+| ESP32 SDR / ESP32-C5 SDR | **ON/OFF** pill; **Bands to scan** pills (greyed if the chip can't receive a band, ½ for partial); gain; dwell per tuning; n41/DECT cadence; raw captures per sweep. C5 only: radio survey interval and time per channel, labelled captures, Zigbee/Thread survey interval, time per channel and extra listen. Actions: power-cycle USB, restart the capture service. |
+| Bluetooth | Passive scan on/off, restart |
+| Pi Wi-Fi | Quiet 15 min, radio on now |
+| Touchscreen | Restart app, screen on/off |
+| Power | Under-voltage and throttling flags |
+| New ESP32? | Identify, Flash ESP-SDR (second tap confirms), Ignore. See [hardware.md](hardware.md#flashing-esp-sdr). |
+
+**Quiet Pi radio** turns the Pi's own Wi-Fi and Bluetooth off for 15 min or 1 h, for clean measurements. The scanner
+keeps recording, and a timer turns the radios back on even if the web server stops.
+
+## Touchscreen (PiTFT 3.5")
+- **Top bar:** status pills (receiver offline, quiet radio, new ESP32). Hold it for 3 s to recalibrate touch.
+- **VIEW:** Split · Spectrum · Waterfall · Floor.
+- **BAND:** Wi-Fi 2.4 · Wi-Fi 5 · DECT · n41 · Focus.
+- **CHANNELS:** channels, presets, width.
+- **ZOOM:** drag a range, then Zoom / Scan only / Cancel; a tap zooms 4×; press again to reset.
+- **DETECT:** Peak/Avg.
+- **INFO:** what's on the air.
+- **MORE:**
+  - time range;
+  - quiet radio 15 min / 1 h;
+  - full scan;
+  - screen off;
+  - calibrate touch;
+  - reset zoom;
+  - mark event;
+  - receiver ON/OFF (ESP32, ESP32-C5).
+- **Dialogs:** receiver-offline and new-board dialogs appear here too.

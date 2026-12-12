@@ -1,0 +1,112 @@
+# Installing and deploying
+
+The reference install is a Raspberry Pi 3 Model B with:
+- Raspberry Pi OS Lite (Debian 13 "trixie", 64-bit), hostname `air-scanner`, user `karlg`;
+- Python 3.13;
+- an Adafruit PiTFT Plus 3.5" (resistive);
+- an ESP32-C5 (and optionally an original ESP32) on USB.
+
+A Pi 5 should work the same way; it has more headroom for decoding and a much better USB power budget.
+
+## 1. Base system
+
+1. Flash Raspberry Pi OS Lite. Set the hostname, user and Wi-Fi (or Ethernet, which is better: the Pi's own Wi-Fi is a
+   strong transmitter right next to the receivers) in the imager.
+2. Use a proper 5.1 V / 2.5 A (Pi 3) or 5 V / 5 A (Pi 5) supply. The Pi 3 on a weak supply browns out the ESP32-C5;
+   see [hardware.md](hardware.md#power).
+3. `sudo apt update && sudo apt full-upgrade`
+
+## 2. Packages
+
+```sh
+sudo apt install -y git python3-venv python3-numpy python3-pygame python3-evdev python3-serial \
+                    uhubctl iw rfkill bluez
+python3 -m venv ~/venv
+~/venv/bin/pip install -r requirements.txt     # numpy, pyserial, esptool
+```
+
+Which interpreter runs what:
+- **`~/venv`:** the scanner, the web server and the flasher.
+- **System `python3`:** the touchscreen app (pygame and evdev from apt) and the BLE scanner (standard library only, runs as root).
+
+## 3. Application
+
+```sh
+git clone https://github.com/karlg100/air-scanner.git ~/air-scanner-src
+~/air-scanner-src/scripts/install.sh            # copies the app to ~/air-scanner, installs units and system config
+```
+
+`scripts/install.sh` is idempotent. It:
+- copies the application files and `firmware/` to `~/air-scanner` (data and logs are left alone);
+- installs `systemd/*.service` into `/etc/systemd/system` and rewrites `/home/karlg` to the current user's home;
+- installs the files under `system/`: the touch-driver module, persistent journald, the hardware watchdog and the AirPcap udev rule;
+- adds the PiTFT overlay to `/boot/firmware/config.txt` if it isn't there (a reboot is needed);
+- sets the boot target to `multi-user` (no desktop competing for the screen or RAM);
+- enables the services.
+
+Choose which capture services to enable for the receivers you have:
+
+| Service | Runs | Notes |
+| --- | --- | --- |
+| `airscan-web` | `web.py` on :8080 | always |
+| `airscan-capture5` | `scanner.py` with `AIRSCAN_DEVICE=sdr5` | ESP32-C5 on native USB (`/dev/ttyACM*`, found automatically) |
+| `airscan-capture` | `scanner.py` (`sdr24`) | original ESP32 on `/dev/ttyUSB0` (CH340, 230400 baud firmware) |
+| `airscan-tft` | `tft.py` | PiTFT touchscreen |
+| `airscan-ble` | `ble_scan.py` (root) | passive BLE scan on hci0 |
+| `airscan-radio-guard` | `radio.sh on` at boot | turns Wi-Fi/Bluetooth back on if the Pi rebooted during "quiet Pi radio" |
+
+**Passwordless sudo:** the web page restarts services, power-cycles USB (`uhubctl`) and runs `radio.sh` through `sudo`. On
+Raspberry Pi OS the first user already has NOPASSWD sudo. With another user, add a sudoers rule for those commands.
+
+## 4. System configuration (what install.sh puts in place)
+
+| File | Purpose |
+| --- | --- |
+| `system/boot/config.txt.snippet` → `/boot/firmware/config.txt` | `dtoverlay=pitft35-resistive,rotate=90,speed=32000000,fps=30`. Display `fb_hx8357d` on `/dev/fb1`. |
+| `system/modules-load.d/airscan-touch.conf` | loads `stmpe-ts` (the touch controller doesn't auto-load) |
+| `system/journald.conf.d/airscan-persistent.conf` | logs survive reboots (150 MB, 1 month); `journalctl -b -1` shows the previous boot |
+| `system/system.conf.d/airscan-watchdog.conf` | systemd drives the BCM2835 hardware watchdog: a frozen Pi reboots in ~15 s |
+| `system/udev/90-airpcap.rules` | optional: binds an AirPcap (cace:0102) to `zd1211rw`. Not used by the scanner. |
+
+The touchscreen is calibrated from the touchscreen itself: MORE → Calibrate touch, or hold the top bar for 3 s.
+The calibration is stored in `data/touch_calib.json`.
+
+## 5. First run
+
+1. Plug in the ESP32-C5. If it doesn't run ESP-SDR yet, it appears in the web page's hardware bar as **New ESP32?**:
+   choose Identify, then Flash ESP-SDR (see [hardware.md](hardware.md#flashing-esp-sdr)).
+2. In the hardware panel, assign bands to receivers (*Bands to scan* pills). By default:
+   - Wi-Fi 2.4, DECT and n41 go to the ESP32;
+   - Wi-Fi 5 goes to the C5.
+   With only a C5, move 2.4 GHz to it.
+3. Open `http://air-scanner.local:8080`.
+
+## Deploying changes
+
+From a checkout on another machine:
+
+```sh
+scripts/deploy.sh karlg@air-scanner.local          # rsync the app to ~/air-scanner and restart what changed
+scripts/deploy.sh karlg@air-scanner.local --no-restart
+```
+
+`deploy.sh` never touches `data/` or `logs/` and never deletes files on the Pi. It restarts:
+- `airscan-web` when `web.py`, `classify.py`, `bands.py` or `index.html` changed;
+- the capture services when scanner-side modules changed;
+- `airscan-tft` when `tft.py` changed.
+
+The page caches nothing (`Cache-Control: no-store`), so a browser reload picks up `index.html` changes.
+
+## Data and backups
+
+Everything recorded lives in `~/air-scanner/data/`:
+
+| Path | Contents |
+| --- | --- |
+| `airscan.db` | sweeps, metrics, decodes, surveys, events, settings. About 1.8 GB at 14 days with 2.4 + 5 GHz. |
+| `iqdwell/` | the newest 40 I/Q capture sessions (SigMF + analysis JSON) |
+| `iq/` | old bench captures from 18 Nov (numpy) |
+| `tft_state.json`, `touch_calib.json` | touchscreen state and calibration |
+
+Retention is set by `AIRSCAN_KEEP_DAYS` (default 14). To copy the database while it's in use:
+`sqlite3 airscan.db ".backup /path/backup.db"`, or stop the services first.

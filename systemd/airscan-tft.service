@@ -1,0 +1,18 @@
+[Unit]
+Description=air-scanner touchscreen UI (Adafruit PiTFT 3.5")
+After=airscan-web.service systemd-modules-load.service
+Wants=airscan-web.service
+
+[Service]
+User=karlg
+SupplementaryGroups=video input
+WorkingDirectory=/home/karlg/air-scanner
+# keep the kernel console off the PiTFT and its cursor from blinking
+ExecStartPre=+/bin/sh -c 'echo 0 > /sys/class/graphics/fbcon/cursor_blink 2>/dev/null; true'
+ExecStart=/usr/bin/python3 -u /home/karlg/air-scanner/tft.py
+Restart=always
+RestartSec=3
+TimeoutStopSec=5
+
+[Install]
+WantedBy=multi-user.target
