@@ -1,0 +1,6 @@
+{
+  "_comment": "Copy to ap_names.json and fill in your own APs. BSSID octets 2-5 (UniFi varies the first/last octet per SSID/radio) -> AP name. ap_names.json is not committed.",
+  "aa:bb:cc:01": "Basement",
+  "aa:bb:cc:02": "Outdoor AP",
+  "aa:bb:cc:03": "2nd Floor"
+}

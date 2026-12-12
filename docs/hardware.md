@@ -74,7 +74,7 @@ cd ~/air-scanner/firmware/esp32-230k
 ~/venv/bin/esptool --port /dev/ttyUSB0 -b 230400 write-flash --flash-mode dio --flash-freq 40m \
   --flash-size detect 0x1000 bootloader.bin 0x8000 partition-table.bin 0x10000 esp_sdr.bin
 ```
-A backup of the original ESP32's flash is at `~/espsdr-fw/backup-30c9223913c8.bin` on the Pi.
+A backup of the original ESP32's flash is at `~/espsdr-fw/backup-<mac>.bin` on the Pi.
 
 ### Prebuilt firmware (`firmware/`)
 

@@ -1,12 +1,12 @@
 # What's been seen on the air
 
-Groton, MA. Measured from the Pi's position in the house. Times are local.
+Measured from the Pi's position in the house. Times are local.
 
 ## Your network (UniFi)
 - **Three APs:** Basement, 2nd Floor, Outdoor. UniFi's auto-channel moves the 5 GHz channels.
   - On 20 Nov the surveys saw Basement on 52–64 / 80 MHz and 2nd Floor on 116–128 / 80 MHz (that morning: 36 and 149).
   - On 2.4 GHz: Outdoor ch 1, 2nd Floor ch 6, Basement ch 11.
-- **Surveys:** typically hear 23–37 networks, including Verizon/Fios neighbours, printers and a strong hidden 2.4 GHz
+- **Surveys:** typically hear 23–37 networks, including neighbours' ISP routers, printers and a strong hidden 2.4 GHz
   network on ch 1 at −31 dBm.
 - **BSS colours** (11ax): Basement 29 / 41 / 46 / 53, Outdoor 31, 2nd Floor 19 / 20.
 - **The Pi itself** is one of the strongest transmitters the receivers see: its own Wi-Fi at about −20 dBm. It sometimes

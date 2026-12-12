@@ -1,0 +1,6 @@
+{
+  "_comment": "Copy to ap_radios.json: your APs' radio settings (channel, width MHz). Only a fallback; live surveys take precedence. ap_radios.json is not committed.",
+  "Basement":   {"2g": [11, 20], "5g": [36, 80]},
+  "Outdoor AP": {"2g": [1, 20],  "5g": [108, 80]},
+  "2nd Floor":  {"2g": [6, 20],  "5g": [149, 80]}
+}

@@ -1,7 +1,7 @@
 # Installing and deploying
 
 The reference install is a Raspberry Pi 3 Model B with:
-- Raspberry Pi OS Lite (Debian 13 "trixie", 64-bit), hostname `air-scanner`, user `karlg`;
+- Raspberry Pi OS Lite (Debian 13 "trixie", 64-bit), hostname `air-scanner`, user `pi` (any user works);
 - Python 3.13;
 - an Adafruit PiTFT Plus 3.5" (resistive);
 - an ESP32-C5 (and optionally an original ESP32) on USB.
@@ -38,7 +38,9 @@ git clone https://github.com/karlg100/air-scanner.git ~/air-scanner-src
 
 `scripts/install.sh` is idempotent. It:
 - copies the application files and `firmware/` to `~/air-scanner` (data and logs are left alone);
-- installs `systemd/*.service` into `/etc/systemd/system` and rewrites `/home/karlg` to the current user's home;
+- creates `ap_names.json` and `ap_radios.json` from the `.example` files if they don't exist. Edit them to name your
+  own access points: BSSID octets 2–5 to a name, and each AP's channels. They stay on the Pi and aren't committed;
+- installs `systemd/*.service` into `/etc/systemd/system` and rewrites `/home/pi` and `User=pi` to the current user;
 - installs the files under `system/`: the touch-driver module, persistent journald, the hardware watchdog and the AirPcap udev rule;
 - adds the PiTFT overlay to `/boot/firmware/config.txt` if it isn't there (a reboot is needed);
 - sets the boot target to `multi-user` (no desktop competing for the screen or RAM);
@@ -86,8 +88,8 @@ The calibration is stored in `data/touch_calib.json`.
 From a checkout on another machine:
 
 ```sh
-scripts/deploy.sh karlg@air-scanner.local          # rsync the app to ~/air-scanner and restart what changed
-scripts/deploy.sh karlg@air-scanner.local --no-restart
+scripts/deploy.sh pi@air-scanner.local          # rsync the app to ~/air-scanner and restart what changed
+scripts/deploy.sh pi@air-scanner.local --no-restart
 ```
 
 `deploy.sh` never touches `data/` or `logs/` and never deletes files on the Pi. It restarts:

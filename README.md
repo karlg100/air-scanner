@@ -75,12 +75,12 @@ each part are in [docs/hardware.md](docs/hardware.md#shopping-list).
 ## Quick start (existing Pi)
 
 ```sh
-ssh karlg@air-scanner.local
+ssh pi@air-scanner.local
 systemctl status airscan-web airscan-capture5 airscan-tft airscan-ble   # what's running
 journalctl -u airscan-capture5 -f                                        # live scanner log
 ```
 
-To deploy changes from a checkout of this repo: `scripts/deploy.sh karlg@air-scanner.local` (see [docs/install.md](docs/install.md#deploying-changes)).
+To deploy changes from a checkout of this repo: `scripts/deploy.sh pi@air-scanner.local` (see [docs/install.md](docs/install.md#deploying-changes)).
 
 ## Documentation
 

@@ -3,9 +3,9 @@ Description=air-scanner web UI on :8080
 After=network-online.target
 
 [Service]
-User=karlg
-WorkingDirectory=/home/karlg/air-scanner
-ExecStart=/home/karlg/venv/bin/python -u /home/karlg/air-scanner/web.py
+User=pi
+WorkingDirectory=/home/pi/air-scanner
+ExecStart=/home/pi/venv/bin/python -u /home/pi/air-scanner/web.py
 Restart=always
 RestartSec=5
 

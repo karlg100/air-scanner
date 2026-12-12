@@ -39,4 +39,4 @@ Bench tests and debugging helpers. Most talk straight to a receiver, so **stop t
 Flashing and firmware-build scripts are in `scripts/`; see [flashing.md](flashing.md) and
 [building-firmware.md](building-firmware.md).
 
-Paths: some older tools hard-code `/home/karlg/air-scanner`. Adjust them on another install.
+

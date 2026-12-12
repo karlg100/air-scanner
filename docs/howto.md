@@ -94,7 +94,7 @@ The Pi's Wi-Fi is a strong transmitter centimetres from the receivers.
 From a laptop with a checkout:
 
 ```sh
-git pull && scripts/deploy.sh karlg@air-scanner.local
+git pull && scripts/deploy.sh pi@air-scanner.local
 ```
 
 Or on the Pi itself:
@@ -110,7 +110,7 @@ receivers ([flashing.md](flashing.md)).
 
 ```sh
 sqlite3 ~/air-scanner/data/airscan.db ".backup /tmp/airscan-backup.db"   # safe while running
-scp karlg@air-scanner.local:/tmp/airscan-backup.db .
+scp pi@air-scanner.local:/tmp/airscan-backup.db .
 ```
 
 To move to a new Pi, stop the services on both, copy `data/` across, then start them. History is kept for
