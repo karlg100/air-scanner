@@ -132,3 +132,19 @@ Then:
 - Each capture is under 1 ms and they aren't back-to-back, so repetition over seconds isn't measured. The sweeps and
   waterfall show that.
 - Below about 10 dB SNR, bursts come out as "unknown modulation".
+
+## Bands without a dedicated classifier
+
+The classifier knows 2.4 GHz, 5 GHz, DECT and n41 in detail. Every other band (the sub-GHz ISM bands, ADS-B, a focus
+range away from 2.4/5 GHz, bands a plugin adds) goes through `classify.generic_band()`:
+
+- **Finding signals:** bins whose peak-hold stays 8 dB or more over the band's floor (20th percentile of the median
+  spectrum), joined into signals with a centre, a width, the fraction of sweeps they appear in, and whether they're
+  steady (peak ≈ average) or bursty.
+- **Naming them:** a signal matching the band's list of expected signals (`known` in `bands.add_band`: 433.92 MHz
+  remotes and sensors, Z-Wave, LoRaWAN channels, ADS-B) gets that name, as **likely**. A steady line a few bins wide is
+  a **continuous narrowband carrier**. Anything else is an **unidentified signal**, with its measurements as evidence.
+- **Plugin classifiers** (`api.add_classifier(band, fn)`) run after the built-in logic for their band, and their
+  detections join the list.
+- **I/Q:** **Capture I/Q** and raw captures work in every band: burst inventory plus any decoder a plugin registered
+  for the band.

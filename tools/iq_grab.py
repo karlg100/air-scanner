@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Grab raw I/Q captures for decoder development (stop airscan-capture first)."""
+"""Grab raw I/Q captures for decoder development (stop airscan-rx first)."""
 import os, sys, time, json, numpy as np
 sys.path.insert(0, os.path.expanduser("~/air-scanner"))
 from espsdr import ESPSDR

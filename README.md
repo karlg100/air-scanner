@@ -39,8 +39,8 @@ Everything is listen-only.
 
 | Area | Summary |
 | --- | --- |
-| Receivers | Original ESP32 (1.85–2.85 GHz, CH340 USB-serial) and Seeed XIAO ESP32-C5 (2.2–2.65 + 5.15–5.9 GHz, native USB). Each band is assigned to one receiver from the web page. |
-| Bands | Wi-Fi 2.4 GHz, Wi-Fi 5 GHz (UNII-1…4, DFS marked), DECT (EU + US 6.0), cellular n41, plus *focus mode* on any range. 0.3125 MHz bins. |
+| Receivers | **Plug-and-play plugins** ([docs/plugins.md](docs/plugins.md)): ESP-SDR boards (original ESP32 1.85–2.85 GHz on a CH340; Seeed XIAO ESP32-C5 2.2–2.65 + 5.15–5.9 GHz on native USB) and RTL-SDR dongles (24–1766 MHz). Each plugin manages its own discovery, firmware, resets and settings. Each band is assigned to one receiver from the web page. |
+| Bands | Wi-Fi 2.4 GHz, Wi-Fi 5 GHz (UNII-1…4, DFS marked), DECT (EU + US 6.0), cellular n41; with an RTL-SDR, 433/868/915 MHz ISM and 1090 MHz ADS-B; plugins can add more. Plus *focus mode* on any range. |
 | Levels | Relative dB at fixed gain; **approximate dBm** on C5-swept bands, calibrated from the C5 modem's noise floor. |
 | Identification | Spectral classifier (Wi-Fi channels and widths, BLE, Bluetooth hopping, Zigbee/Thread, DECT, LTE/NR blocks, microwave ovens, receiver spurs). |
 | Decoders | 802.11 (OFDM L-SIG/HT/VHT/HE, legacy MAC, 802.11b DSSS), BLE advertising, IEEE 802.15.4, DECT, LTE/NR numerology. All numpy-only. |
@@ -57,6 +57,7 @@ Everything is listen-only.
 | Official power supply | [Pi 5 27 W](https://www.amazon.com/Official-Type-C-Supply-Raspberry-Length/dp/B0D2XRWQZL) · [Pi 3 12.5 W](https://www.amazon.com/Raspberry-Pi-12-5W-Micro-Supply/dp/B0HSFM2X44) |
 | Seeed Studio XIAO ESP32-C5: the main receiver (2.4 + 5 GHz) | [Amazon](https://www.amazon.com/clp/B0GWQ8K461) · [pre-soldered](https://www.amazon.com/clp/B0GWPZR8C6) · [3-pack](https://www.amazon.com/Studio-ESP32-C5-Development-Bluetooth-Projects/dp/B0HMR2FVG6) |
 | ESP32 CH340 dev board (optional: DECT, n41) | [Amazon](https://www.amazon.com/AITRIP-Development-Microcontroller-Integrated-Amplifiers/dp/B0B19KRPRC) |
+| RTL-SDR dongle (optional: 433/868/915 MHz, ADS-B; not 2.4/5 GHz) | [Amazon (Nooelec NESDR Smart)](https://www.amazon.com/dp/B01HA642SW) |
 | Adafruit PiTFT Plus 3.5" touchscreen (optional) | [Amazon](https://www.amazon.com/480x320-Touchscreen-Raspberry-Pi-assembled/dp/B01MZ2PMNS) |
 | Powered USB hub (recommended on a Pi 3) | [Amazon](https://www.amazon.com/Plugable-Charging-Adapter-Support-Android/dp/B005P2BY5I) |
 | 32 GB high-endurance microSD | [Amazon](https://www.amazon.com/SanDisk-Endurance-microSDHC-Adapter-Monitoring/dp/B07P14QHB7) |
@@ -76,8 +77,8 @@ each part are in [docs/hardware.md](docs/hardware.md#shopping-list).
 
 ```sh
 ssh pi@air-scanner.local
-systemctl status airscan-web airscan-capture5 airscan-tft airscan-ble   # what's running
-journalctl -u airscan-capture5 -f                                        # live scanner log
+systemctl status airscan-web airscan-rx airscan-tft airscan-ble   # what's running
+journalctl -u airscan-rx -f                                          # live receiver log, tagged [sdr24], [sdr5], [rtl0], …
 ```
 
 To deploy changes from a checkout of this repo: `scripts/deploy.sh pi@air-scanner.local` (see [docs/install.md](docs/install.md#deploying-changes)).
@@ -88,7 +89,8 @@ To deploy changes from a checkout of this repo: `scripts/deploy.sh pi@air-scanne
 | --- | --- |
 | [docs/install.md](docs/install.md) | Building a Pi from scratch, system configuration, services, deploying changes |
 | [docs/user-guide.md](docs/user-guide.md) | Using the web page and touchscreen: bands, channels, full screen and history, events, I/Q capture, settings |
-| [docs/hardware.md](docs/hardware.md) | Shopping list, receivers, power, USB quirks, recovery |
+| [docs/hardware.md](docs/hardware.md) | Shopping list, receivers (ESP-SDR, RTL-SDR), power, USB quirks, recovery |
+| [docs/plugins.md](docs/plugins.md) | Receiver plugins: how hardware is discovered and managed, the interface, writing your own |
 | [docs/flashing.md](docs/flashing.md) | Flashing ESP-SDR: web page, `scripts/flash.py`, `scripts/flash-esptool.sh`, recovery, troubleshooting |
 | [docs/building-firmware.md](docs/building-firmware.md) | Building the firmware images (`scripts/build-firmware.sh`, branches, ESP-IDF pin) |
 | [docs/howto.md](docs/howto.md) | Recipes: add a receiver, move bands, capture I/Q, find a device, update, back up, troubleshoot |
@@ -111,7 +113,9 @@ The firmware's own protocol reference is `docs/modem.md` in that repo.
 ## Repository layout
 
 ```
-*.py, index.html, radio.sh, ap_*.json   the application (deployed flat to ~/air-scanner on the Pi)
+*.py, index.html, radio.sh, ap_*.json   the application (deployed to ~/air-scanner on the Pi)
+receivers/                               receiver plugins: esp_sdr, rtlsdr, sim, and the interface they implement
+plugins/                                 your own drop-in plugins (optional)
 firmware/<chip>/                         prebuilt ESP-SDR images used by the web page's flasher
 systemd/                                 service units
 system/                                  Pi system configuration (journald, watchdog, touch driver, PiTFT, AirPcap)

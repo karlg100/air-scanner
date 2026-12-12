@@ -1,0 +1,17 @@
+[Unit]
+Description=air-scanner receivers: finds every receiver plugged in (ESP-SDR, RTL-SDR, ...) and runs a scanner for each
+After=network-online.target
+
+[Service]
+User=pi
+SupplementaryGroups=dialout plugdev
+WorkingDirectory=/home/pi/air-scanner
+ExecStart=/home/pi/venv/bin/python -u /home/pi/air-scanner/rxd.py
+KillMode=mixed
+TimeoutStopSec=30
+Restart=always
+RestartSec=5
+Nice=-5
+
+[Install]
+WantedBy=multi-user.target

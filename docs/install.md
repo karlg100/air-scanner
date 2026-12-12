@@ -20,7 +20,7 @@ A Pi 5 should work the same way; it has more headroom for decoding and a much be
 
 ```sh
 sudo apt install -y git python3-venv python3-numpy python3-pygame python3-evdev python3-serial \
-                    uhubctl iw rfkill bluez
+                    uhubctl iw rfkill bluez librtlsdr0      # librtlsdr0: only for RTL-SDR dongles
 python3 -m venv ~/venv
 ~/venv/bin/pip install -r requirements.txt     # numpy, pyserial, esptool
 ```
@@ -41,18 +41,20 @@ git clone https://github.com/karlg100/air-scanner.git ~/air-scanner-src
 - creates `ap_names.json` and `ap_radios.json` from the `.example` files if they don't exist. Edit them to name your
   own access points: BSSID octets 2–5 to a name, and each AP's channels. They stay on the Pi and aren't committed;
 - installs `systemd/*.service` into `/etc/systemd/system` and rewrites `/home/pi` and `User=pi` to the current user;
-- installs the files under `system/`: the touch-driver module, persistent journald, the hardware watchdog and the AirPcap udev rule;
+  replaces the two capture services from before plugins (`airscan-capture`, `airscan-capture5`) with `airscan-rx`;
+- installs the files under `system/`: the touch-driver module, persistent journald, the hardware watchdog, udev rules
+  (receivers for `plugdev`, AirPcap) and the RTL-SDR TV-driver blacklist; adds the user to `dialout` and `plugdev`;
 - adds the PiTFT overlay to `/boot/firmware/config.txt` if it isn't there (a reboot is needed);
 - sets the boot target to `multi-user` (no desktop competing for the screen or RAM);
 - enables the services.
 
-Choose which capture services to enable for the receivers you have:
+There's one service for all receivers: `airscan-rx` finds whatever is plugged in (ESP-SDR boards, RTL-SDR dongles,
+anything a plugin supports) and runs a scanner for each. Nothing to choose per receiver.
 
 | Service | Runs | Notes |
 | --- | --- | --- |
 | `airscan-web` | `web.py` on :8080 | always |
-| `airscan-capture5` | `scanner.py` with `AIRSCAN_DEVICE=sdr5` | ESP32-C5 on native USB (`/dev/ttyACM*`, found automatically) |
-| `airscan-capture` | `scanner.py` (`sdr24`) | original ESP32 on `/dev/ttyUSB0` (CH340, 230400 baud firmware) |
+| `airscan-rx` | `rxd.py`, plus one `scanner.py` worker per receiver | every receiver: plug and play ([plugins.md](plugins.md)) |
 | `airscan-tft` | `tft.py` | PiTFT touchscreen |
 | `airscan-ble` | `ble_scan.py` (root) | passive BLE scan on hci0 |
 | `airscan-radio-guard` | `radio.sh on` at boot | turns Wi-Fi/Bluetooth back on if the Pi rebooted during "quiet Pi radio" |
@@ -75,8 +77,9 @@ The calibration is stored in `data/touch_calib.json`.
 
 ## 5. First run
 
-1. Plug in the ESP32-C5. If it doesn't run ESP-SDR yet, it appears in the web page's hardware bar as **New ESP32?**:
-   choose Identify, then Flash ESP-SDR (see [hardware.md](hardware.md#flashing-esp-sdr)).
+1. Plug in the ESP32-C5 (and any other receivers). If it doesn't run ESP-SDR yet, it appears in the web page's hardware
+   bar as **New ESP-SDR board?**: choose Identify, then Flash ESP-SDR (see [flashing.md](flashing.md)). Once it runs
+   ESP-SDR it becomes a receiver on its own.
 2. In the hardware panel, assign bands to receivers (*Bands to scan* pills). By default:
    - Wi-Fi 2.4, DECT and n41 go to the ESP32;
    - Wi-Fi 5 goes to the C5.
@@ -94,7 +97,7 @@ scripts/deploy.sh pi@air-scanner.local --no-restart
 
 `deploy.sh` never touches `data/` or `logs/` and never deletes files on the Pi. It restarts:
 - `airscan-web` when `web.py`, `classify.py`, `bands.py` or `index.html` changed;
-- the capture services when scanner-side modules changed;
+- `airscan-rx` when scanner-side modules, `receivers/` or `plugins/` changed;
 - `airscan-tft` when `tft.py` changed.
 
 The page caches nothing (`Cache-Control: no-store`), so a browser reload picks up `index.html` changes.

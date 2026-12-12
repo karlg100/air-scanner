@@ -38,7 +38,7 @@ pip install -r requirements.txt pytest
 pytest -q tests
 ```
 
-The tests need only numpy, and no hardware:
+The tests need numpy and pyserial, a C compiler for the fake librtlsdr, and no hardware:
 
 | File | Covers |
 | --- | --- |
@@ -46,9 +46,25 @@ The tests need only numpy, and no hardware:
 | `test_iqanalyse.py` | synthetic Bluetooth, chirp and OFDM bursts classify correctly; pure noise gives no bursts; SigMF round trip |
 | `test_phy154.py` | a synthetic 802.15.4 frame at 8 MS/s decodes with a valid FCS; MAC header parsing |
 | `test_modem.py` | grouping Zigbee/Thread PANs from survey results |
-| `test_repo.py` | markdown links resolve, the page's script parses (`node --check`), no secrets are committed, firmware folders are complete |
+| `test_repo.py` | markdown links resolve, the page's scripts parse (`node --check`), no secrets or site-specific files are committed, firmware folders are complete |
+| `test_plugins.py` | plugin registry, host-side spectra, the generic sweep plan, the simulated receiver, the generic classifier, a drop-in plugin adding a band, classifier and decoder |
+| `test_rtlsdr.py` | the RTL-SDR plugin's ctypes binding against a fake librtlsdr (`fake_librtlsdr.c`, compiled during the test) |
+| `test_supervisor.py` | end to end: the supervisor with two emulated ESP-SDR boards (`esp_emulator.py`, on pseudo-terminals) and a fake RTL-SDR; ids, band assignment, sweeps at the right frequencies, the command queue |
 
 New decoders should come with a synthetic-signal test like the ones in `test_iqanalyse.py` and `test_phy154.py`.
+
+## Running without hardware
+
+The simulated receiver plugin makes the whole system run on a laptop: supervisor, workers, web page.
+
+```sh
+export AIRSCAN_DB=/tmp/airscan.db AIRSCAN_SIM=1 AIRSCAN_DRIVERS=sim
+python3 rxd.py &          # finds "Simulated receiver 0" (sim0), gives it the sub-GHz bands, starts a worker
+python3 web.py            # http://localhost:8080
+```
+
+`tests/esp_emulator.py` can add emulated ESP-SDR boards to that (see `tests/test_supervisor.py` for the environment
+variables), and `tests/fake_librtlsdr.c` a fake RTL-SDR.
 
 ## Running the page without a Pi
 

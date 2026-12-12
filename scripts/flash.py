@@ -9,8 +9,9 @@ finishing with a watchdog reset. Then it checks that ESP-SDR answers.
   scripts/flash.py identify [--port P]       chip, MAC, flash size, and whether ESP-SDR is already running
   scripts/flash.py flash [--port P] [--yes] [--stop-services] [--fw-dir DIR]
 
---stop-services  stops the capture service that owns the port (airscan-capture / airscan-capture5) for the duration
-                 and starts it again afterwards (needs sudo)
+--stop-services  if the receiver supervisor (airscan-rx) has the board open, stop it for the duration and start it again
+                 afterwards (needs sudo; every receiver pauses meanwhile). The web page's Flash button doesn't pause the
+                 others: the supervisor stops just that board's scanner.
 --fw-dir DIR     use another firmware folder (default: firmware/ next to espflash.py)
 
 On macOS or Windows, use scripts/flash-esptool.sh instead (plain esptool, no chunking).
@@ -52,15 +53,21 @@ def run(espflash, kind, d):
 
 
 def service_for(port):
-    """The capture service using this port, if any (native USB = airscan-capture5, else airscan-capture)."""
-    for svc in ("airscan-capture5", "airscan-capture"):
-        if subprocess.run(["systemctl", "is-active", "--quiet", svc]).returncode == 0:
-            pids = subprocess.run(["systemctl", "show", "-p", "MainPID", "--value", svc], capture_output=True, text=True).stdout.strip()
-            try:
-                if any(os.path.realpath(f"/proc/{pids}/fd/{f}") == os.path.realpath(port) for f in os.listdir(f"/proc/{pids}/fd")):
-                    return svc
-            except OSError:
-                pass
+    """The service whose processes have this port open: the supervisor (airscan-rx, whose scanner workers are its
+    children), or the capture services from before plugins."""
+    held = set()
+    for fd in __import__("glob").glob("/proc/[0-9]*/fd/*"):
+        try:
+            if os.path.realpath(fd) == os.path.realpath(port): held.add(fd.split("/")[2])
+        except OSError:
+            pass
+    for svc in ("airscan-rx", "airscan-capture5", "airscan-capture"):
+        if subprocess.run(["systemctl", "is-active", "--quiet", svc]).returncode != 0: continue
+        cg = f"/sys/fs/cgroup/system.slice/{svc}.service/cgroup.procs"
+        try: pids = set(open(cg).read().split())
+        except OSError:
+            pids = {subprocess.run(["systemctl", "show", "-p", "MainPID", "--value", svc], capture_output=True, text=True).stdout.strip()}
+        if held & pids: return svc
     return None
 
 

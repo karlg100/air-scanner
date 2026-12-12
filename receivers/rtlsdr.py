@@ -1,0 +1,291 @@
+"""RTL-SDR dongles (RTL2832U + R820T/R820T2/R828D, E4000, FC0012/13, FC2580): Nooelec NESDR, RTL-SDR Blog V3/V4 and the
+rest. Receive-only by design: the chip has no transmitter.
+
+Talks to librtlsdr directly through ctypes (sudo apt install librtlsdr0), so there is no Python dependency. The spectrum
+is computed on the Pi from raw I/Q (the dongle has no on-chip FFT): up to 2.4 MS/s, so each tuning covers about 2 MHz
+and a 26 MHz band needs about 15 tunings.
+
+The kernel's DVB-T TV driver grabs these dongles first; scripts/install.sh blacklists it (system/modprobe.d). The driver
+shows that as the reason when it happens.
+"""
+import os, sys, ctypes, ctypes.util, logging
+import numpy as np
+
+HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if HERE not in sys.path: sys.path.insert(0, HERE)
+
+from receivers.base import Driver, Receiver, Caps, Candidate, DeviceGone, NotAnswering, fft_bins
+from receivers import hostdsp, usbutil
+
+log = logging.getLogger("airscan.rtlsdr")
+
+# USB ids librtlsdr knows (the common ones; the full list is in librtlsdr's known_devices table)
+USB_IDS = {"0bda:2838": "Generic RTL2832U OEM", "0bda:2832": "Generic RTL2832U", "0ccd:00a9": "Terratec Cinergy T Stick Black",
+           "0ccd:00b3": "Terratec NOXON DAB/DAB+", "0ccd:00d3": "Terratec Cinergy T Stick RC", "185b:0620": "Compro Videomate U620F",
+           "185b:0650": "Compro Videomate U650F", "1f4d:b803": "GTek T803", "1f4d:c803": "Lifeview LV5TDeluxe", "1b80:d393": "GIGABYTE GT-U7300",
+           "1b80:d394": "DIKOM USB-DVBT HD", "1b80:d395": "Peak 102569AGPK", "1b80:d39d": "SVEON STV20", "1d19:1101": "Dexatek DK DVB-T Dongle",
+           "1d19:1102": "Dexatek DK DVB-T Dongle", "1d19:1103": "Dexatek Technology Ltd. DK 5217 DVB-T Dongle", "0458:707f": "Genius TVGo DVB-T03"}
+TUNERS = {0: "unknown", 1: "E4000", 2: "FC0012", 3: "FC0013", 4: "FC2580", 5: "R820T/R820T2", 6: "R828D"}
+# Tuning ranges by tuner (MHz). R820T2 dongles usually lock to about 1766 MHz; E4000 has a gap around 1100-1250 MHz.
+TUNER_RANGES = {1: [(52, 1100), (1250, 2200)], 2: [(22, 948)], 3: [(22, 1100)], 4: [(146, 308), (438, 924)],
+                5: [(24, 1766)], 6: [(24, 1766)], 0: [(24, 1766)]}
+# Sample rates (Hz). Above 2.4 MS/s most dongles drop samples over USB; 225-300 kHz and 0.9-3.2 MHz are the legal ranges.
+RATES = {2400000: 2.4e6, 2048000: 2.048e6, 1024000: 1.024e6, 250000: 250e3}
+DEFAULT_RATE = 2400000
+
+
+class _Lib:
+    """Lazy ctypes binding. AIRSCAN_LIBRTLSDR points at another library (the tests use a fake one)."""
+    _lib = None
+    _error = None
+
+    @classmethod
+    def get(cls):
+        if cls._lib is not None or cls._error is not None: return cls._lib
+        path = os.environ.get("AIRSCAN_LIBRTLSDR") or ctypes.util.find_library("rtlsdr")
+        try:
+            if not path: raise OSError("librtlsdr not found")
+            L = ctypes.CDLL(path)
+        except OSError as e:
+            cls._error = str(e); return None
+        vp, u32, i32, cp = ctypes.c_void_p, ctypes.c_uint32, ctypes.c_int, ctypes.c_char_p
+        sig = {"rtlsdr_get_device_count": (u32, []), "rtlsdr_get_device_name": (cp, [u32]),
+               "rtlsdr_get_device_usb_strings": (i32, [u32, cp, cp, cp]), "rtlsdr_get_index_by_serial": (i32, [cp]),
+               "rtlsdr_open": (i32, [ctypes.POINTER(vp), u32]), "rtlsdr_close": (i32, [vp]),
+               "rtlsdr_set_center_freq": (i32, [vp, u32]), "rtlsdr_get_center_freq": (u32, [vp]),
+               "rtlsdr_set_sample_rate": (i32, [vp, u32]), "rtlsdr_get_tuner_type": (i32, [vp]),
+               "rtlsdr_get_tuner_gains": (i32, [vp, ctypes.POINTER(i32)]), "rtlsdr_set_tuner_gain_mode": (i32, [vp, i32]),
+               "rtlsdr_set_tuner_gain": (i32, [vp, i32]), "rtlsdr_set_agc_mode": (i32, [vp, i32]),
+               "rtlsdr_set_freq_correction": (i32, [vp, i32]), "rtlsdr_reset_buffer": (i32, [vp]),
+               "rtlsdr_read_sync": (i32, [vp, vp, i32, ctypes.POINTER(i32)]), "rtlsdr_set_direct_sampling": (i32, [vp, i32])}
+        for name, (res, args) in sig.items():
+            f = getattr(L, name); f.restype = res; f.argtypes = args
+        for name, args in (("rtlsdr_set_bias_tee", [vp, i32]), ("rtlsdr_set_tuner_bandwidth", [vp, u32])):   # newer versions only
+            if hasattr(L, name):
+                f = getattr(L, name); f.restype = i32; f.argtypes = args
+        cls._lib = L
+        return L
+
+
+def _usb_strings(L, i):
+    m, p, s = (ctypes.create_string_buffer(256) for _ in range(3))
+    if L.rtlsdr_get_device_usb_strings(i, m, p, s) != 0: return None, None, None
+    return m.value.decode(errors="replace"), p.value.decode(errors="replace"), s.value.decode(errors="replace")
+
+
+def _kernel_driver(d):
+    """Name of the kernel driver bound to the dongle's interface (dvb_usb_rtl28xxu means the TV driver has it)."""
+    for itf in sorted(os.listdir(d)) if os.path.isdir(d) else []:
+        link = os.path.join(d, itf, "driver")
+        if ":" in itf and os.path.islink(link): return os.path.basename(os.readlink(link))
+    return None
+
+
+class RtlSdrDriver(Driver):
+    name = "rtlsdr"
+    title = "RTL-SDR dongle"
+    id_prefix = "rtl"
+
+    def discover(self, owned=()):
+        devs = usbutil.usb_devices(USB_IDS)
+        L = _Lib.get()
+        if not devs and not L: return []
+        out = []
+        lib_list = []
+        if L:
+            for i in range(L.rtlsdr_get_device_count()):
+                m, p, s = _usb_strings(L, i)
+                lib_list.append(dict(index=i, maker=m, product=p, serial=s, name=(L.rtlsdr_get_device_name(i) or b"").decode()))
+        serials = [x["serial"] for x in lib_list]
+        if not devs and lib_list:                       # no sysfs (tests, other OSes): trust librtlsdr's list
+            devs = [(None, dict(vid="", pid="", serial=x["serial"], product=x["product"], maker=x["maker"], path=f"idx{x['index']}"))
+                    for x in lib_list]
+        for n, (d, I) in enumerate(devs):
+            serial = I.get("serial") or ""
+            unique = serial and serials.count(serial) <= 1 and sum(1 for _, J in devs if J.get("serial") == serial) <= 1
+            key = ("sn" + serial) if unique else f"{serial or 'nosn'}@{I['path']}"
+            index = next((x["index"] for x in lib_list if unique and x["serial"] == serial), n if n < len(lib_list) else None)
+            usb = f"{I['vid']}:{I['pid']}" if I.get("vid") else ""
+            c = Candidate(driver=self.name, key=key, address=f"rtl:{key}", label="RTL-SDR", usb=usb, profile="rtlsdr",
+                          info=dict(index=index, serial=serial, product=I.get("product"), maker=I.get("maker"),
+                                    model=USB_IDS.get(usb, ""), busnum=I.get("busnum"), devnum=I.get("devnum")))
+            kd = _kernel_driver(d) if d else None
+            if c.address in owned or key in owned:
+                c.state, c.summary = "ready", "receiving"
+            elif not L:
+                c.state, c.summary = "unsupported", "librtlsdr not installed: sudo apt install librtlsdr0"
+            elif kd and kd.startswith("dvb"):
+                c.state, c.summary = "error", f"the kernel TV driver ({kd}) has it; blacklist it (scripts/install.sh does) and replug"
+            elif index is None:
+                c.state, c.summary = "error", "librtlsdr can't see it (permissions? see docs/hardware.md)"
+            else:
+                c.state, c.summary = "ready", "ready"
+            c.details = [["USB", f"{usb} · {c.info['model'] or 'RTL2832U'}" if usb else "–"],
+                         ["Product", " · ".join(x for x in (I.get("maker"), I.get("product")) if x) or "–"],
+                         ["Serial", serial or "–"], ["Firmware", "none (driver only)"]]
+            if kd: c.details.append(["Kernel driver", kd])
+            out.append(c)
+        return out
+
+    def legacy_id(self, cand):
+        return None
+
+    def caps_hint(self, cand):
+        return Caps(ranges=TUNER_RANGES[5], rates=RATES, bw_max=round(RATES[DEFAULT_RATE] / 1e6 * 0.8, 2), gain=(0, 49.6, 30),
+                    spectrum="host", max_iq=262144, iq_seconds=0.15, xtal=28.8, spur_width=0.004, chip="RTL2832U")
+
+    def firmware(self, cand):
+        return dict(managed=False, installed=None, available=None, update=False, note="no firmware: librtlsdr drives the chip directly")
+
+    def open(self, cand, settings):
+        return RtlSdrReceiver(cand, settings)
+
+    def reset(self, cand, job, hard=False):
+        """A USB reset re-enumerates the dongle (it has no reset line of its own)."""
+        I = cand.info
+        if not (I.get("busnum") and I.get("devnum")): raise ValueError("USB address unknown")
+        msg = usbutil.usb_reset(I["busnum"], I["devnum"]); job.update(msg=msg); return msg
+
+    def actions(self, cand, running):
+        return [dict(id="reset", label="USB reset")] if cand.info.get("busnum") else []
+
+    def settings(self, cand):
+        return [dict(key="gain", label="Tuner gain (dB)", type="number", default=30, min=0, max=50, step=0.1,
+                     help="Manual tuner gain; the nearest gain the tuner supports is used. Higher shows weaker signals; strong nearby transmitters overload it."),
+                dict(key="dwell_ms", label="Dwell per tuning (ms)", type="number", default=120, min=20, max=2000,
+                     help="Samples averaged per 2 MHz tuning. A 26 MHz band (915 ISM) takes about 15 tunings."),
+                dict(key="ppm", label="Frequency correction (ppm)", type="number", default=0, min=-100, max=100,
+                     help="TCXO dongles (Nooelec NESDR Smart, RTL-SDR Blog) need 0-1 ppm; cheap ones up to ±60."),
+                dict(key="bias_tee", label="Bias tee (5 V on the antenna)", type="toggle", default=False,
+                     help="Powers an LNA or active antenna through the coax. Only on dongles that have one (RTL-SDR Blog V3/V4, NESDR Smart v5). Never with a DC-shorted antenna."),
+                dict(key="raw_every", label="Raw I/Q captures per sweep", type="number", default=2, min=0, max=10,
+                     help="Captures for burst analysis and decoders in each assigned band. 0 turns them off.")]
+
+
+class RtlSdrReceiver(Receiver):
+    def __init__(self, cand, settings):
+        super().__init__()
+        L = self.L = _Lib.get()
+        if not L: raise NotAnswering(_Lib._error or "librtlsdr not available")
+        self.cand = cand
+        idx = cand.info.get("index")
+        if cand.info.get("serial") and cand.key.startswith("sn"):
+            j = L.rtlsdr_get_index_by_serial(cand.info["serial"].encode())
+            if j >= 0: idx = j
+        if idx is None: raise DeviceGone("not found")
+        self.dev = ctypes.c_void_p()
+        r = L.rtlsdr_open(ctypes.byref(self.dev), int(idx))
+        if r < 0: raise NotAnswering(f"rtlsdr_open failed ({r}): in use by another program, or no permission")
+        self.tuner = L.rtlsdr_get_tuner_type(self.dev)
+        n = L.rtlsdr_get_tuner_gains(self.dev, None)
+        g = (ctypes.c_int * max(n, 1))()
+        L.rtlsdr_get_tuner_gains(self.dev, g)
+        self.gains = sorted(g[i] / 10 for i in range(max(n, 0))) or [0.0]
+        L.rtlsdr_set_tuner_gain_mode(self.dev, 1); L.rtlsdr_set_agc_mode(self.dev, 0)
+        self.rate = None; self._set_rate(DEFAULT_RATE)
+        self._fc = None; self.gain = None; self.ppm = 0; self.bias = False
+        self.configure(dict(settings))
+        ranges = TUNER_RANGES.get(self.tuner, TUNER_RANGES[0])
+        feats = {"bias_tee"} if hasattr(L, "rtlsdr_set_bias_tee") else set()
+        self.caps = Caps(ranges=ranges, rates=RATES, bw_max=round(RATES[DEFAULT_RATE] / 1e6 * 0.8, 2), gain=(self.gains[0], self.gains[-1], 30),
+                         spectrum="host", max_iq=262144, iq_seconds=0.15, xtal=28.8, spur_width=0.004, features=feats,
+                         chip=f"RTL2832U + {TUNERS.get(self.tuner, '?')}")
+        self.info = f"librtlsdr · tuner {TUNERS.get(self.tuner, '?')} · {len(self.gains)} gain steps"
+
+    def _ok(self, r, what):
+        if r < 0:
+            raise DeviceGone(f"{what} failed ({r})") if r in (-1, -4) else RuntimeError(f"{what} failed ({r})")
+
+    def _set_rate(self, code):
+        if code != self.rate:
+            self._ok(self.L.rtlsdr_set_sample_rate(self.dev, int(code)), "set_sample_rate"); self.rate = code
+
+    def tune(self, mhz):
+        hz = int(round(mhz * 1e6))
+        if hz != self._fc:
+            self._ok(self.L.rtlsdr_set_center_freq(self.dev, hz), "set_center_freq"); self._fc = hz
+            self._read(16384)                               # the PLL settles in a few ms: drop what came in meanwhile
+        return hz / 1e6
+
+    def set_gain(self, g):
+        g = min(self.gains, key=lambda x: abs(x - float(g)))
+        if g != self.gain:
+            self._ok(self.L.rtlsdr_set_tuner_gain(self.dev, int(round(g * 10))), "set_tuner_gain"); self.gain = g
+
+    def configure(self, settings):
+        self.settings.update(settings); notes = []
+        if "gain" in settings:
+            old = self.gain; self.set_gain(settings["gain"])
+            if old is not None and old != self.gain: notes.append(f"RTL-SDR gain {old:g} → {self.gain:g} dB (its levels shift)")
+        if "ppm" in settings and int(settings["ppm"]) != self.ppm:
+            r = self.L.rtlsdr_set_freq_correction(self.dev, int(settings["ppm"]))
+            if r == 0 or r == -2: self.ppm = int(settings["ppm"])
+        if "bias_tee" in settings and hasattr(self.L, "rtlsdr_set_bias_tee"):
+            on = bool(settings["bias_tee"]) and settings["bias_tee"] not in ("0", "false", "False")
+            if on != self.bias: self.L.rtlsdr_set_bias_tee(self.dev, int(on)); self.bias = on
+        if self.gain is None: self.set_gain(30)
+        return notes
+
+    def _read(self, n):
+        """n complex samples (n rounded up to a multiple of 256)."""
+        nbytes = ((2 * n + 511) // 512) * 512
+        buf = (ctypes.c_ubyte * nbytes)(); got = ctypes.c_int(0)
+        self.L.rtlsdr_reset_buffer(self.dev)
+        r = self.L.rtlsdr_read_sync(self.dev, buf, nbytes, ctypes.byref(got))
+        if r < 0: raise DeviceGone(f"read_sync failed ({r})")
+        a = np.frombuffer(buf, dtype=np.uint8, count=got.value)
+        raw = a.reshape(-1, 2).astype(np.int16) - 128
+        return (raw[:, 0] + 1j * raw[:, 1]).astype(np.complex64)[:n], raw[:n]
+
+    def spectrum(self, fc, ms, bw=None, rate=None, bins=None, dc_khz=None, res=None):
+        self._set_rate(rate or DEFAULT_RATE)
+        lo = self.tune(fc)
+        fs = RATES[self.rate]; bins = bins or fft_bins(fs, res) or 512
+        n = max(bins * 4, int(fs * ms / 1000))
+        chunks = []
+        while n > 0:                                     # ~0.25 s per read keeps memory small on a Pi 3
+            k = min(n, 600000); chunks.append(self._read(k)[0]); n -= k
+        ax, m, x, nff = hostdsp.spectrum_from_iq(chunks, fs, lo, bins, dc_khz or 15)
+        if bw and bw < fs / 1e6:                         # outside the usable span the anti-alias filter rolls off
+            keep = np.abs(ax - lo) <= bw / 2
+            ax, m, x = ax[keep], m[keep], x[keep]
+        return ax, m, x, nff
+
+    def capture_iq(self, fc, rate, n=None, bw=None):
+        self._set_rate(rate)
+        if fc is not None: self.tune(fc)
+        x, raw = self._read(min(n or 65536, self.caps.max_iq))
+        return x, RATES[self.rate], raw
+
+    def iq_plan(self, lo, hi):
+        span = hi - lo; c = (lo + hi) / 2
+        fs = 2.4e6 if span > 0.8 else 1.024e6 if span > 0.2 else 250e3
+        code = next(k for k, v in RATES.items() if v == fs)
+        fc = c - span / 2 - 0.1 * fs / 1e6 if span < fs / 1e6 * 0.3 else c     # narrow: keep it off the DC spike
+        return fc, code, fs, fs / 1e6 * 0.8
+
+    def focus_plan(self, lo, hi):
+        span = hi - lo
+        code = 1024000 if span <= 0.7 else DEFAULT_RATE
+        fs = RATES[code]; use = fs / 1e6 * 0.75
+        n = max(1, int(np.ceil(span / use)))
+        los = [lo + use * (k + 0.5) for k in range(n)] if n > 1 else [(lo + hi) / 2]
+        bins = 2048 if span <= 3 else 1024
+        df = fs / 1e6 / bins
+        return dict(lo=lo, hi=hi, rate=code, bins=bins, bw=use, los=los, step=df, freq=np.arange(lo, hi + df / 2, df))
+
+    def status(self):
+        return [["Tuner", TUNERS.get(self.tuner, "?")], ["Gain", f"{self.gain:g} dB (manual; {self.gains[0]:g}–{self.gains[-1]:g})"],
+                ["Receives", ", ".join(f"{a}–{b}" for a, b in self.caps.ranges) + " MHz"],
+                ["Sample rate", f"{RATES[self.rate] / 1e6:g} MS/s"], ["Correction", f"{self.ppm} ppm"]] + \
+               ([["Bias tee", "on"]] if self.bias else [])
+
+    def close(self):
+        try:
+            if self.bias: self.L.rtlsdr_set_bias_tee(self.dev, 0)
+            self.L.rtlsdr_close(self.dev)
+        except Exception:
+            pass
+
+
+DRIVERS = [RtlSdrDriver]

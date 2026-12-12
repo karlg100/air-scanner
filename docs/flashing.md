@@ -31,11 +31,11 @@ offsets and flash settings from the build) and `VERSION` (branch, commit and bui
 2. Choose **Identify**. esptool reads the chip, MAC and flash size, then a gentle SYNC/INFO probe checks whether
    ESP-SDR is already running.
 3. Choose **Flash ESP-SDR**, then tap again to confirm. A progress bar appears on both screens.
-4. When it finishes, the board answers as `ESP32SDR` or `C5SDR`. In the hardware panel, assign it some bands
-   (*Bands to scan*), and enable its capture service if it's a new receiver
-   (`sudo systemctl enable --now airscan-capture5`).
+4. When it finishes, the board answers as `ESP32SDR` or `C5SDR` and becomes a receiver by itself: the supervisor
+   starts a scanner for it and gives it the bands it hears that nobody else sweeps (*Bands to scan* changes that).
 
-What happens underneath:
+What happens underneath (the `esp_sdr` plugin, run by the supervisor; the board's scanner is stopped for the job and
+started again afterwards, the other receivers keep scanning):
 - **Native USB (C3/C5/C6/S3):** 64 KB pieces, each verified and retried up to 5 times, written without esptool's stub,
   then a watchdog reset (a second one if the board stays quiet).
 - **CH340/CP210x boards:** an ordinary esptool write at 460800 baud with a hard reset.
@@ -43,8 +43,7 @@ What happens underneath:
   dismissed.
 - **Ignore** hides the prompt for that board for good (stored in `meta.esp_ignored`).
 
-The scanners' own ports are never offered for flashing. To reflash a board that's already a receiver, use
-`scripts/flash.py --stop-services`.
+A board that's already a receiver has **Re-flash ESP-SDR** and **Reset board** on its own card.
 
 ## 2. `scripts/flash.py` on the Pi
 
@@ -61,7 +60,7 @@ cd ~/air-scanner-src
 | --- | --- |
 | `--port P` | the board to use. Without it, the only candidate is used, or the command lists them and stops. |
 | `--yes` | don't ask before flashing |
-| `--stop-services` | if a capture service owns the port, stop it for the flash and start it again afterwards (sudo) |
+| `--stop-services` | if the supervisor (`airscan-rx`) has the board open, stop it for the flash and start it again afterwards (sudo; every receiver pauses meanwhile; the web page's button doesn't need this) |
 | `--fw-dir DIR` | another firmware folder, e.g. one you just built |
 
 Example: reflash the C5 receiver in place with a fresh build.
@@ -97,10 +96,10 @@ the bootloader, the partition table and then the app in 64 KB pieces, retrying e
 again if it re-enumerates.
 
 ```sh
-sudo systemctl stop airscan-capture5          # or: touch /tmp/airscan-flash.lock
+# switch the C5 off on its hardware card first (its scanner lets go of the port), or: sudo systemctl stop airscan-rx
 ~/air-scanner/tools/chunk_flash.sh            # optional argument: another app .bin
 ~/venv/bin/python -m esptool --chip esp32c5 --port /dev/ttyACM0 --after watchdog-reset run
-sudo systemctl start airscan-capture5
+# switch it back on (or: sudo systemctl start airscan-rx)
 ```
 
 ## Troubleshooting
@@ -112,4 +111,4 @@ sudo systemctl start airscan-capture5
 | Flash stops at random percentages; the port vanishes and comes back | Brown-out. Use a powered hub or a better supply ([hardware.md](hardware.md#power)), switch the other receiver off, or use `chunk_flash.sh`. |
 | Board flashed but the scanner says `no SYNC echo` | Wrong image for the link: a CH340 board needs the 230400-baud `esp32` build. Check the boot log: `tools/c5_log.py PORT` (C5) or 115200 baud after a reset (ESP32). |
 | `Permission denied` on the port | Add yourself to `dialout` (`sudo usermod -aG dialout $USER`, then log in again). |
-| Port busy | A capture service owns it. Use `--stop-services`, or stop the service by hand. |
+| Port busy | A receiver's scanner has it. Flash from the web page, switch the receiver off on its card, or use `--stop-services`. |

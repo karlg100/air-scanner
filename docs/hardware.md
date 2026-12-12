@@ -15,6 +15,7 @@ links, and prices and listings change, so any equivalent part works.
 | ESP32 dev board with CH340 (optional) | Second receiver for DECT, n41 and 2.4 GHz. Any original ESP32 (ESP32-WROOM-32) with a USB-serial chip works. | [Amazon (AITRIP 3-pack)](https://www.amazon.com/AITRIP-Development-Microcontroller-Integrated-Amplifiers/dp/B0B19KRPRC) |
 | Adafruit PiTFT Plus 3.5" 480×320 (optional) | The touchscreen. Fits the 40-pin header on a Pi 2/3/4/5. | [Amazon](https://www.amazon.com/480x320-Touchscreen-Raspberry-Pi-assembled/dp/B01MZ2PMNS) · [alternative listing](https://www.amazon.com/PiTFT-Plus-480x320-Touchscreen-Raspberry/dp/B017PDWNKE) |
 | Powered USB hub (recommended on a Pi 3) | Keeps the receivers from browning out | [Amazon (Plugable 7-port)](https://www.amazon.com/Plugable-Charging-Adapter-Support-Android/dp/B005P2BY5I) |
+| RTL-SDR dongle (optional) | Adds the bands below 1.7 GHz: 433/868/915 MHz ISM (sensors, remotes, LoRa, Z-Wave, meters) and 1090 MHz ADS-B. **Can't hear 2.4 or 5 GHz.** Any RTL2832U + R820T2 dongle works; a TCXO one (Nooelec NESDR Smart, RTL-SDR Blog V3/V4) stays on frequency. | [Amazon (Nooelec NESDR Smart)](https://www.amazon.com/dp/B01HA642SW) |
 | microSD card, 32 GB high-endurance | The database writes constantly. A high-endurance card lasts much longer. | [Amazon (SanDisk High Endurance)](https://www.amazon.com/SanDisk-Endurance-microSDHC-Adapter-Monitoring/dp/B07P14QHB7) |
 | USB cables | USB-C data cable for the C5; micro-USB data cable for most ESP32 boards. Charge-only cables won't work. | |
 
@@ -22,6 +23,9 @@ A minimal build is a Pi, a supply, a card and one XIAO ESP32-C5.
 On a Pi 5, the PiTFT needs its overlay (`pitft35-resistive`) and works the same way, but it hasn't been tested there.
 
 ## Receivers
+
+Every receiver is run by a plugin ([plugins.md](plugins.md)), and they're plug and play. The two ESP-SDR boards keep
+the ids `sdr24` and `sdr5` they've always had; other receivers get ids such as `rtl0`.
 
 | | Original ESP32 (`sdr24`) | Seeed XIAO ESP32-C5 (`sdr5`) |
 | --- | --- | --- |
@@ -39,6 +43,29 @@ chip also makes **self-spurs** at its LO and at crystal harmonics; the classifie
 
 Raw captures are **snapshots**: about 16 k samples each, roughly 0.8 ms at 20 MS/s, with gaps between captures. Steady
 or repeating signals show clearly. Very rare short bursts can be missed.
+
+## RTL-SDR dongles (`rtl0`, …)
+
+| | RTL2832U + R820T2 (Nooelec NESDR Smart, RTL-SDR Blog V3) |
+| --- | --- |
+| Plugin | `rtlsdr` (ctypes over librtlsdr: `sudo apt install librtlsdr0`) |
+| Tunes | about 24–1766 MHz (other tuners: E4000 52–2200 with a gap, FC0012/13 to ~1 GHz) |
+| Sample rates | 2.4 MS/s for sweeps (each tuning covers ~1.9 MHz), 1.024 MS/s and 250 kS/s for narrow I/Q captures |
+| Spectrum | computed on the Pi from raw I/Q (no on-chip FFT); 512–2048-point FFTs, 5–25 kHz bins to match each band |
+| Gain | manual, the tuner's own steps (0–49.6 dB on an R820T2); default 30 dB |
+| Firmware | none: librtlsdr drives the chip directly |
+| Extras | frequency correction (ppm), bias tee (5 V on the antenna, for an LNA) on dongles that have one |
+
+- **The kernel's TV driver** (`dvb_usb_rtl28xxu`) grabs these dongles first. `scripts/install.sh` blacklists it
+  (`system/modprobe.d/airscan-rtlsdr.conf`); unplug and replug afterwards. Until then the hardware card says so.
+- **Permissions:** `system/udev/90-airscan-sdr.rules` lets the `plugdev` group open it, and install.sh adds your user.
+- **Bands it gives:** 433 MHz ISM, 868 MHz ISM (EU), 915 MHz ISM (US) and 1090 MHz ADS-B. Each new receiver gets
+  the bands nobody else sweeps; move them in the hardware panel. A 26 MHz band (915) takes about 15 tunings.
+- **What's identified:** the generic classifier finds signals in any band (width, duty cycle, steady or bursty) and
+  names them from the band's list of expected signals (433.92 MHz remotes, Z-Wave, LoRaWAN channels, ADS-B). **Capture
+  I/Q** works as on the ESP32s. Protocol decoders (ADS-B, rtl_433-style sensors) are a plugin away
+  ([plugins.md](plugins.md#writing-a-plugin)).
+- **USB reset:** the card's **USB reset** re-enumerates the dongle (it has no reset line of its own).
 
 ## Power
 
@@ -100,14 +127,15 @@ To rebuild them, run `scripts/build-firmware.sh`. See **[building-firmware.md](b
 - **`tools/hold_reset.py`** holds the board in reset (EN low), so it draws no power and stays silent without being unplugged.
 
 ## When a receiver stops answering
-- **USB power-cycle:** if the port disappears for 60 s, the scanner power-cycles USB. It won't do this while the other
-  receiver is working (ganged power), and it stops after 3 tries.
-- **Restart:** if the port is present but the board won't answer (`no SYNC echo`) for 6 reconnects in a row (about
-  3 minutes), the scanner exits and systemd restarts it.
+- **USB power-cycle:** if a receiver disappears for 60 s, the supervisor power-cycles USB. It won't do this while
+  another receiver is working (ganged power), and it stops after 3 tries.
+- **Restart:** if the board is present but won't answer (`no SYNC echo`) for 6 reconnects in a row (about
+  3 minutes), its scanner worker exits and the supervisor starts a fresh one.
   - That is what cured the 22 Nov – 12 Dec outage: ~1,600 in-process reconnects failed, and a fresh process connected
     first time.
   - The decoder workers also close the inherited serial port now, so a reconnect really closes the tty.
-- **By hand:** `sudo systemctl restart airscan-capture` (or `airscan-capture5`), then `journalctl -u airscan-capture -f`.
+- **By hand:** **Restart its scanner** or **Reset board** on its hardware card; or `sudo systemctl restart airscan-rx`
+  (all receivers), then `journalctl -u airscan-rx -f`.
   If it still fails, `tools/c5_log.py` (C5) or a 115200-baud read after an EN reset (ESP32) shows whether the chip boots.
 
 ## Other hardware
