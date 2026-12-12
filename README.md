@@ -16,6 +16,25 @@ Everything is listen-only.
   - hardware status and settings.
 - **Touchscreen UI** on an Adafruit PiTFT 3.5" fitted to the Pi.
 
+![Web UI overview: 2.4 GHz spectrum, waterfall and channel occupancy](docs/images/overview.png)
+
+<table>
+<tr>
+<td width="50%"><img src="docs/images/on-the-air.png" alt="What's on the air: I/Q captures, identified signals, decoded packets, Bluetooth devices"><br><sub>What's on the air: signals identified, confirmed by the radio or decoded from raw I/Q</sub></td>
+<td width="50%"><img src="docs/images/fullscreen-5ghz.png" alt="Full-screen 5 GHz waterfall with history"><br><sub>Full-screen 5 GHz waterfall, scrollable back through 14 days</sub></td>
+</tr>
+<tr>
+<td><img src="docs/images/iq-capture.png" alt="I/Q capture analysis"><br><sub>I/Q capture on a selected range: spectrogram, bursts, modulation, decoded frames, SigMF download</sub></td>
+<td><img src="docs/images/wifi5.png" alt="5 GHz Wi-Fi band"><br><sub>5 GHz Wi-Fi with UNII sub-bands, DFS channels and dBm≈ levels</sub></td>
+</tr>
+<tr>
+<td><img src="docs/images/touchscreen.png" alt="PiTFT touchscreen UI"><br><sub>The 480×320 PiTFT touchscreen</sub></td>
+<td><img src="docs/images/phone.png" alt="Web UI on a phone" width="60%"><br><sub>The same page on a phone</sub></td>
+</tr>
+</table>
+
+<sub>Neighbouring networks' names and MAC addresses in these screenshots are replaced with placeholders.</sub>
+
 ## What it does
 
 | Area | Summary |
@@ -29,6 +48,29 @@ Everything is listen-only.
 | I/Q capture | Select a range and choose *Capture I/Q*: bursts are measured, classified and decoded, and the samples are saved as SigMF. |
 | History | SQLite with 14-day retention. Waterfall scrolls back through history, event tags, Pi Wi-Fi link tracking, "quiet Pi radio" mode. |
 | Hardware | Status chips, per-receiver settings, flashing new ESP32 boards from the web page, receiver on/off, USB power-cycle recovery. |
+
+## Hardware
+
+| Part | Buy |
+| --- | --- |
+| Raspberry Pi 5 4 GB (recommended), or a Pi 3 Model B (the reference build) | [Pi 5](https://www.amazon.com/Raspberry-Pi-4GB-Board-Only/dp/B0HRMW8Q7L) · [Pi 3](https://www.amazon.com/Raspberry-Pi-3-Model-B/dp/B082QN6L1N) |
+| Official power supply | [Pi 5 27 W](https://www.amazon.com/Official-Type-C-Supply-Raspberry-Length/dp/B0D2XRWQZL) · [Pi 3 12.5 W](https://www.amazon.com/Raspberry-Pi-12-5W-Micro-Supply/dp/B0HSFM2X44) |
+| Seeed Studio XIAO ESP32-C5: the main receiver (2.4 + 5 GHz) | [Amazon](https://www.amazon.com/clp/B0GWQ8K461) · [pre-soldered](https://www.amazon.com/clp/B0GWPZR8C6) · [3-pack](https://www.amazon.com/Studio-ESP32-C5-Development-Bluetooth-Projects/dp/B0HMR2FVG6) |
+| ESP32 CH340 dev board (optional: DECT, n41) | [Amazon](https://www.amazon.com/AITRIP-Development-Microcontroller-Integrated-Amplifiers/dp/B0B19KRPRC) |
+| Adafruit PiTFT Plus 3.5" touchscreen (optional) | [Amazon](https://www.amazon.com/480x320-Touchscreen-Raspberry-Pi-assembled/dp/B01MZ2PMNS) |
+| Powered USB hub (recommended on a Pi 3) | [Amazon](https://www.amazon.com/Plugable-Charging-Adapter-Support-Android/dp/B005P2BY5I) |
+| 32 GB high-endurance microSD | [Amazon](https://www.amazon.com/SanDisk-Endurance-microSDHC-Adapter-Monitoring/dp/B07P14QHB7) |
+
+These links come from a search on 12 Dec 2026. They aren't affiliate links, and any equivalent part works. Notes on
+each part are in [docs/hardware.md](docs/hardware.md#shopping-list).
+
+## Getting started
+
+1. **Install** Raspberry Pi OS Lite, clone this repo and run `scripts/install.sh` ([docs/install.md](docs/install.md)).
+2. **Flash** the receivers from the web page, or with `scripts/flash.py` / `scripts/flash-esptool.sh`
+   ([docs/flashing.md](docs/flashing.md)). Prebuilt images are in `firmware/` and attached to each
+   [release](https://github.com/karlg100/air-scanner/releases).
+3. **Open** `http://air-scanner.local:8080` and assign bands to receivers ([docs/user-guide.md](docs/user-guide.md)).
 
 ## Quick start (existing Pi)
 
@@ -46,11 +88,15 @@ To deploy changes from a checkout of this repo: `scripts/deploy.sh karlg@air-sca
 | --- | --- |
 | [docs/install.md](docs/install.md) | Building a Pi from scratch, system configuration, services, deploying changes |
 | [docs/user-guide.md](docs/user-guide.md) | Using the web page and touchscreen: bands, channels, full screen and history, events, I/Q capture, settings |
-| [docs/hardware.md](docs/hardware.md) | Receivers, power, flashing ESP-SDR, firmware builds, USB quirks |
+| [docs/hardware.md](docs/hardware.md) | Shopping list, receivers, power, USB quirks, recovery |
+| [docs/flashing.md](docs/flashing.md) | Flashing ESP-SDR: web page, `scripts/flash.py`, `scripts/flash-esptool.sh`, recovery, troubleshooting |
+| [docs/building-firmware.md](docs/building-firmware.md) | Building the firmware images (`scripts/build-firmware.sh`, branches, ESP-IDF pin) |
+| [docs/howto.md](docs/howto.md) | Recipes: add a receiver, move bands, capture I/Q, find a device, update, back up, troubleshoot |
 | [docs/architecture.md](docs/architecture.md) | Processes, file map, data flow, database tables, configuration keys, environment variables |
 | [docs/identification.md](docs/identification.md) | Classifier, packet decoders, modem layer (Wi-Fi + 802.15.4 surveys), dBm calibration, I/Q analysis, confidence tiers |
 | [docs/api.md](docs/api.md) | HTTP API reference |
 | [docs/tools.md](docs/tools.md) | Developer and bench-test scripts in `tools/` |
+| [docs/development.md](docs/development.md) | Branches, releases, CI, tests, running the page without a Pi, screenshots |
 | [docs/findings.md](docs/findings.md) | What has been seen on the air so far |
 | [CHANGELOG.md](CHANGELOG.md) | Dated summary of changes |
 | [docs/history.md](docs/history.md) | The original build log, kept verbatim |
@@ -69,8 +115,10 @@ The firmware's own protocol reference is `docs/modem.md` in that repo.
 firmware/<chip>/                         prebuilt ESP-SDR images used by the web page's flasher
 systemd/                                 service units
 system/                                  Pi system configuration (journald, watchdog, touch driver, PiTFT, AirPcap)
-scripts/                                 install.sh (new Pi), deploy.sh (push a checkout to the Pi)
-tools/                                   bench tests and debugging helpers
+scripts/                                 install.sh, deploy.sh, flash.py, flash-esptool.sh, build-firmware.sh
+tools/                                   bench tests, debugging helpers, screenshot tooling
+tests/                                   unit tests (pytest), run by CI
+.github/workflows/                       CI and releases
 docs/                                    documentation
 ```
 
