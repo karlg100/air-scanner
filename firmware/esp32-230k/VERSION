@@ -1,0 +1,1 @@
+ESP-SDR rev 3ab3b65 rebuilt with CONFIG_ESP_SDR_UART_BAUD=230400 (original ESP32 on a CH340, Pi 3). Flash offsets: 0x1000 bootloader, 0x8000 partition table, 0x10000 app.

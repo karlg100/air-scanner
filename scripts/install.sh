@@ -1,0 +1,54 @@
+#!/bin/bash
+# Install or update ESP Air Scanner on a Raspberry Pi from this checkout. Idempotent; safe to re-run.
+#   scripts/install.sh [--no-enable]
+# Copies the app to ~/air-scanner (data/ and logs/ untouched), installs systemd units (paths rewritten for this
+# user's home), system config (touch driver, persistent journal, hardware watchdog, AirPcap udev rule), the PiTFT
+# overlay, and sets the boot target to multi-user. See docs/install.md.
+set -euo pipefail
+SRC="$(cd "$(dirname "$0")/.." && pwd)"
+DEST="$HOME/air-scanner"
+ENABLE=1; [ "${1:-}" = "--no-enable" ] && ENABLE=0
+
+echo "app -> $DEST"
+mkdir -p "$DEST/data" "$DEST/logs" "$DEST/tools"
+cp "$SRC"/*.py "$SRC"/index.html "$SRC"/radio.sh "$SRC"/ap_names.json "$SRC"/ap_radios.json "$DEST/"
+chmod +x "$DEST/radio.sh"
+cp -r "$SRC/tools/." "$DEST/tools/"
+cp -r "$SRC/firmware" "$DEST/"
+
+[ -x "$HOME/venv/bin/python" ] || { echo "creating ~/venv"; python3 -m venv "$HOME/venv"; }
+"$HOME/venv/bin/pip" install -q -r "$SRC/requirements.txt"
+
+echo "systemd units"
+for u in "$SRC"/systemd/*.service; do
+  sed -e "s#/home/karlg#$HOME#g" -e "s#^User=karlg#User=$USER#" "$u" | sudo tee "/etc/systemd/system/$(basename "$u")" >/dev/null
+done
+sudo sed -i "s#/home/karlg#$HOME#g" "$DEST/radio.sh"
+
+echo "system config"
+sudo install -D -m 644 "$SRC/system/modules-load.d/airscan-touch.conf" /etc/modules-load.d/airscan-touch.conf
+sudo install -D -m 644 "$SRC/system/journald.conf.d/airscan-persistent.conf" /etc/systemd/journald.conf.d/airscan-persistent.conf
+sudo install -D -m 644 "$SRC/system/system.conf.d/airscan-watchdog.conf" /etc/systemd/system.conf.d/airscan-watchdog.conf
+sudo install -D -m 644 "$SRC/system/udev/90-airpcap.rules" /etc/udev/rules.d/90-airpcap.rules
+sudo mkdir -p /var/log/journal
+CFG=/boot/firmware/config.txt
+if [ -f "$CFG" ] && ! grep -q "pitft35-resistive" "$CFG"; then
+  echo "adding the PiTFT overlay to $CFG (reboot needed)"
+  sudo cp "$CFG" "$CFG.bak-airscan"
+  grep -v '^#' "$SRC/system/boot/config.txt.snippet" | sudo tee -a "$CFG" >/dev/null
+fi
+sudo systemctl set-default multi-user.target >/dev/null
+sudo systemctl daemon-reload
+sudo systemctl daemon-reexec
+sudo systemctl restart systemd-journald
+
+if [ "$ENABLE" = 1 ]; then
+  sudo systemctl enable airscan-web airscan-radio-guard airscan-tft airscan-ble >/dev/null
+  ls /dev/ttyACM* >/dev/null 2>&1 && sudo systemctl enable airscan-capture5 >/dev/null || true
+  [ -e /dev/ttyUSB0 ] && sudo systemctl enable airscan-capture >/dev/null || true
+  sudo systemctl restart airscan-web
+  for s in airscan-capture airscan-capture5 airscan-tft airscan-ble; do
+    systemctl is-enabled --quiet "$s" 2>/dev/null && sudo systemctl restart "$s" || true
+  done
+fi
+echo "done. Web UI: http://$(hostname).local:8080"

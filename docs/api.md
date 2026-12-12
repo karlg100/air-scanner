@@ -1,0 +1,55 @@
+# HTTP API
+
+The server is `web.py` on port 8080. Every response is JSON with `Cache-Control: no-store`, except `/` and the I/Q file downloads.
+
+**Time windows:** endpoints that take a window accept either `seconds=N` (ending now) or `t0=…&t1=…` (Unix seconds).
+Each endpoint clamps the window to its own limits.
+
+**Bands:** `band` is one of `wifi`, `wifi5`, `dect`, `n41`, `focus`.
+
+## Reading
+
+| Endpoint | Parameters | Returns |
+| --- | --- | --- |
+| `GET /api/meta` | – | Bands with grid, `last_ts`, `dbm_offset`/`dbm_cal`; receivers; band assignment; receiver health (`sdr`, `sdr5`); gains; scan mode; Pi power flags |
+| `GET /api/latest` | `band` | Latest spectrum (mean and peak) for a band |
+| `GET /api/spectrum_at` | `band`, `t0`, `t1` | Spectrum averaged over a time span (hover replay) |
+| `GET /api/waterfall` | `band`, window (default 1 h), `rows` (≤1200), `kind=max\|mean` | `{t0, t1, rows: [[t_start, t_end, base64 uint8 row], …]}` |
+| `GET /api/metrics` | window (default 24 h), `buckets` (≤2000) | Per-channel floor, level and peak over time |
+| `GET /api/classify` | `band`, `seconds` (20–1800, default 120) | Detections from the spectral classifier, cross-checked with decoders and the radio |
+| `GET /api/classify_timeline` | `band`, window | Detections per time slice (waterfall outlines, "What's on the air") |
+| `GET /api/rawcap` | window (default 15 min) | Decoder results from raw captures, summarised per band |
+| `GET /api/modem` | window (default 30 min) | C5 radio survey: `networks`, `channels`, `labels`, `zigbee` (the 802.15.4 survey always looks back 6 h) |
+| `GET /api/ble` | window (default 5 min) | Passive BLE scan summary |
+| `GET /api/pilink` | `seconds` | Pi Wi-Fi link history |
+| `GET /api/quiet` | `seconds` | Quiet-radio periods |
+| `GET /api/events` | window (default 24 h) | Event tags, plus recent texts for suggestions |
+| `GET /api/scan` | – | Current scan mode |
+| `GET /api/hw` | `force=1` to refresh | Hardware chips: receivers, Bluetooth, Pi Wi-Fi, touchscreen, power, USB, new ESP32 boards; each with details, config fields and actions |
+| `GET /api/iq` | – | `{request, sessions}`: the current or last I/Q dwell request, and saved sessions (newest first) |
+| `GET /api/iq/result` | `id` | The full analysis of one I/Q session |
+| `GET /api/iq/file` | `id`, `ext=sigmf-meta\|sigmf-data` | Download the SigMF files |
+
+## Changing things
+
+| Endpoint | Parameters / body | Effect |
+| --- | --- | --- |
+| `POST /api/scan` | `mode=full`, or `mode=focus&lo=&hi=` (0.5–300 MHz wide, within a receiver's range) | Focus mode on or off |
+| `POST /api/iq` | `lo`, `hi` (MHz), optional `n` (2–60 active captures, default 24), `seconds` (3–120, default 20) | Queue an I/Q dwell on the receiver that sweeps that band. 400 if one is already running or the range is too wide (about 0.85 × the receiver's filter). |
+| `POST /api/quiet` | `minutes` (1–240) | Turn the Pi's Wi-Fi and Bluetooth off for N minutes |
+| `POST /api/quiet/end` | – | Turn them back on now |
+| `POST /api/events` | JSON `{text, ts}` adds; `{id, text?, ts?}` edits | Event tags |
+| `POST /api/events/delete` | JSON `{id}` | Delete a tag |
+| `POST /api/hw/config` | JSON `{device, key, value}` | Receiver settings (`gain`, `dwell_ms`, `extra_every`, `raw_every`, `survey_every_s`, `survey_ms`, `label_caps`, `label_every`, `zsurvey_every_s`, `zsurvey_ms`, `zsurvey_focus_ms`), `bands` (assignment), `enabled` (receiver on/off) |
+| `POST /api/hw/action` | JSON `{device, action, confirm?}` | `recover` (USB power-cycle), `restart` (a service), `radio_on`, `backlight`, and for new boards `identify`, `flash` (needs `confirm`), `ignore`/`unignore` |
+| `POST /api/sdr/recover` | – | Power-cycle USB and reconnect the ESP32 |
+
+## Examples
+
+```sh
+curl -s localhost:8080/api/meta | python3 -m json.tool | head
+curl -s "localhost:8080/api/classify?band=wifi5&seconds=600"
+curl -s -X POST "localhost:8080/api/iq?lo=2474&hi=2476"           # then GET /api/iq until state=done
+curl -s -X POST localhost:8080/api/hw/config -H 'Content-Type: application/json' \
+     -d '{"device":"sdr5","key":"zsurvey_every_s","value":600}'
+```

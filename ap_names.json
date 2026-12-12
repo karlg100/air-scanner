@@ -1,0 +1,6 @@
+{
+  "_comment": "BSSID -> AP name, matched on octets 2-5 (UniFi varies the first/last octet per SSID/radio). From UniFi device list 2026-11-18.",
+  "21:f9:da:fb": "Basement",
+  "21:f9:fe:2e": "Outdoor AP",
+  "5a:4c:7a:a7": "2nd Floor"
+}

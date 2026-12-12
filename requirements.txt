@@ -1,0 +1,4 @@
+# ~/venv on the Pi (scanner, web server, flasher). The touchscreen and BLE scanner use the system python3 (see docs/install.md).
+numpy>=2.2
+pyserial>=3.5
+esptool>=5.0

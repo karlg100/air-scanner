@@ -1,0 +1,10 @@
+[Unit]
+Description=air-scanner: make sure Wi-Fi/Bluetooth are back on at boot (quiet mode safety net)
+After=NetworkManager.service
+
+[Service]
+Type=oneshot
+ExecStart=/home/karlg/air-scanner/radio.sh on
+
+[Install]
+WantedBy=multi-user.target

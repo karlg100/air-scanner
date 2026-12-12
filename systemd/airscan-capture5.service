@@ -1,0 +1,15 @@
+[Unit]
+Description=air-scanner capture, ESP32-C5 receiver (ESP-SDR, native USB)
+After=network-online.target
+
+[Service]
+User=karlg
+WorkingDirectory=/home/karlg/air-scanner
+Environment=AIRSCAN_DEVICE=sdr5
+ExecStart=/home/karlg/venv/bin/python -u /home/karlg/air-scanner/scanner.py
+Restart=always
+RestartSec=5
+Nice=-5
+
+[Install]
+WantedBy=multi-user.target

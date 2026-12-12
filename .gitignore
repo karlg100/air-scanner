@@ -1,0 +1,11 @@
+data/
+logs/
+__pycache__/
+*.pyc
+*.npz
+*.npy
+.DS_Store
+.ssh/
+outputs/
+_to_delete/
+tools/snap.json

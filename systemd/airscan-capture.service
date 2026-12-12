@@ -1,0 +1,15 @@
+[Unit]
+Description=air-scanner 2.4 GHz capture (ESP32 / ESP-SDR)
+After=network-online.target dev-ttyUSB0.device
+Wants=dev-ttyUSB0.device
+
+[Service]
+User=karlg
+WorkingDirectory=/home/karlg/air-scanner
+ExecStart=/home/karlg/venv/bin/python -u /home/karlg/air-scanner/scanner.py
+Restart=always
+RestartSec=5
+Nice=-5
+
+[Install]
+WantedBy=multi-user.target
