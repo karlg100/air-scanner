@@ -6,7 +6,7 @@
 > The original development log, kept as written. For current documentation start at the [README](../README.md); paths like `src/` and `~/air-scanner` below refer to the deployment at the time.
 
 
-2.4 GHz spectrum scanner: Raspberry Pi 3 (`karlg@air-scanner.local`) + an original ESP32
+2.4 GHz spectrum scanner: Raspberry Pi 3 (`pi@air-scanner.local`) + an original ESP32
 (CH340 USB-serial) running ESP-SDR, which exposes the ESP32 radio's raw I/Q / on-chip FFT.
 
 **Web UI:** http://air-scanner.local:8080 — live spectrum, waterfall (15 min – 7 days), per-channel noise floor for 1/6/11.
@@ -32,7 +32,7 @@
    pulses EN via RTS on connect.
 4. Original ESP32 = snapshot captures with gaps (~0.15% of airtime analysed). Steady/periodic noise
    shows clearly; very short rare bursts can be missed. An ESP32-S3/C6 would allow continuous capture.
-5. The Pi's own Wi-Fi (wlan0 on SCN-IoT, ch 6) is a strong local source. Wiring eth0 would remove it.
+5. The Pi's own Wi-Fi (wlan0, ch 6) is a strong local source. Wiring eth0 would remove it.
 
 ## Reflash
 ```
@@ -40,7 +40,7 @@ cd ~/air-scanner/firmware/esp32-230k
 ~/venv/bin/esptool --port /dev/ttyUSB0 -b 230400 write-flash --flash-mode dio --flash-freq 40m \
   --flash-size detect 0x1000 bootloader.bin 0x8000 partition-table.bin 0x10000 esp_sdr.bin
 ```
-Original ESP32 flash backup: `~/espsdr-fw/backup-30c9223913c8.bin` on the Pi.
+Original ESP32 flash backup: `~/espsdr-fw/backup-<mac>.bin` on the Pi.
 
 ## AirPcap (cace:0102)
 ZD1211B + AL2230, 802.11b/g only, no RSSI in radiotap, no IQ. Works in monitor mode via
@@ -367,7 +367,7 @@ Plug an ESP32 board into the Pi and it appears in the hardware bar as **New ESP3
 - **Bench test:**
   - Handover takes about 5 ms each way. The SDR floor is unchanged afterwards and CAP16 still works.
   - It works on DFS channels (passive).
-  - Channel 6 gave about 1,000 frames/s, with SSIDs (IoT, TheInternet, SCN-IoT, Verizon_HQ96TC, Fios-8KFkT, printers).
+  - Channel 6 gave about 1,000 frames/s, with SSIDs (our own networks, neighbours' ISP routers, printers).
   - **Limitation:** the C5 receives 20/40 MHz only, so data in 80 MHz HE PPDUs isn't decoded. Beacons, management, control and 20 MHz frames are.
 - **Correction:** UniFi moved the APs during the day: Basement 36 → 56/80 (52–64), 2nd Floor 149 → 128/80 (116–128). The colour-#20 "neighbour" network on 116–128 was the 2nd Floor's TheInternet BSS. ap_radios.json is stale; beacons from the sniffer should replace it.
 - tools/c5_sniff_test.py is the bench test. The C5 on the Pi now runs this firmware (firmware/esp32c5 updated).
@@ -379,7 +379,7 @@ Plug an ESP32 board into the Pi and it appears in the hardware bar as **New ESP3
   - **The modem keeps decoding during captures:** 0–6 frames delivered within each 0.85 ms capture, and 25–213 between captures.
   - **Bursts match frames by time.** The frame rx timestamp minus (capture start + burst time) clusters at one constant per session, the MAC-clock vs esp_timer offset (about −61 ms; it changes after each Wi-Fi restart, so it's self-calibrated per session from the histogram peak).
     - Ch 6: 9–12 pairs in one 10 µs bin vs about 0.8 by chance. Ch 128: 7 vs 0.18.
-    - The matches are physically sensible: the Pi's 11b frames at −20 dBm ↔ "receiver overload" bursts; a Verizon beacon ↔ a wideband burst; ACKs ↔ 12–16 µs bursts; the 2nd Floor AP's data ↔ 15 MHz-wide bursts.
+    - The matches are physically sensible: the Pi's 11b frames at −20 dBm ↔ "receiver overload" bursts; a neighbour's beacon ↔ a wideband burst; ACKs ↔ 12–16 µs bursts; the 2nd Floor AP's data ↔ 15 MHz-wide bursts.
   - Test: tools/capsniff_test.py. The C5 runs firmware commit 0ff4bd2 (SNIFF + CAPSNIFF).
   - **Limits:** each capture is only about 0.82 ms of air (C5 snapshot mode), so tens of matched packets per 25 captures. AGC changes gain within a capture, which is fine for timing and decoding but not for calibrated levels.
 
@@ -401,7 +401,7 @@ Plug an ESP32 board into the Pi and it appears in the hardware bar as **New ESP3
 - **Page:** a "Networks heard by the radio" table in the 2.4 and 5 GHz sections, plus a labelled-bursts line.
 - **First survey (16:17):** 26 networks.
   - Yours: 2.4 GHz ch 1 Outdoor, ch 6 2nd Floor, ch 11 Basement. 5 GHz ch 56/80 Basement (colours 41/46/53), ch 128/80 2nd Floor (colours 19/20).
-  - Neighbours: Verizon (2.4 and 5 GHz ch 64), Fios, printers. A strong hidden 2.4 GHz network on ch 1 at −31 dBm.
+  - Neighbours: ISP routers (2.4 and 5 GHz ch 64), printers. A strong hidden 2.4 GHz network on ch 1 at −31 dBm.
 - **Labelled runs:** 6–17 matches per 8 captures, e.g. the Pi's own null frames at −21 dBm. The burst-fragment merge was deployed at 16:22.
 - **16:24:** the Pi stopped answering on the network (UniFi: associated to 2nd Floor ch 6, −64 dBm, last seen 16:24). Cause unknown. A hang under load, or power, is suspected. Needs a power cycle.
 - dBm calibration: done; see the next section.

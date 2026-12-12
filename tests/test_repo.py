@@ -44,3 +44,11 @@ def test_firmware_folders_are_complete():
             if line.strip():
                 assert os.path.exists(os.path.join(d, line.split()[1])), (d, line)
         assert os.path.exists(os.path.join(d, "VERSION")), d
+
+
+def test_no_site_specific_files_tracked():
+    """Your own AP names/BSSIDs live in ap_names.json / ap_radios.json on the Pi; only the examples are committed."""
+    tracked = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True).stdout.split()
+    if not tracked:
+        return  # not a git checkout (e.g. a release zip)
+    assert "ap_names.json" not in tracked and "ap_radios.json" not in tracked

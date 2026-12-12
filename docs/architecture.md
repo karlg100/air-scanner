@@ -76,8 +76,8 @@
 | `espflash.py` | New-board detection, identification (esptool) and ESP-SDR flashing (chunked for native USB). |
 | `radio.sh` | Quiet Pi radio: rfkill Wi-Fi and Bluetooth, with a transient systemd timer to turn them back on. |
 | `backfill.py` | One-off: compute metrics for old sweeps after adding a tracked channel. |
-| `ap_names.json` | UniFi AP names by BSSID (fuzzy-matched across per-SSID BSSIDs). |
-| `ap_radios.json` | Fallback snapshot of the APs' channels; live surveys take precedence. |
+| `ap_names.json` | Your AP names by BSSID (fuzzy-matched across per-SSID BSSIDs). Site-specific: created from `ap_names.example.json`, not committed. |
+| `ap_radios.json` | Fallback snapshot of your APs' channels; live surveys take precedence. Created from `ap_radios.example.json`, not committed. |
 
 ## Database (`data/airscan.db`)
 

@@ -5,7 +5,7 @@ set -euo pipefail
 HOST="${1:?usage: deploy.sh user@host [--no-restart]}"; RESTART=1; [ "${2:-}" = "--no-restart" ] && RESTART=0
 SRC="$(cd "$(dirname "$0")/.." && pwd)"
 CHANGED=$(rsync -ai --checksum \
-  --include='/*.py' --include='/index.html' --include='/radio.sh' --include='/ap_names.json' --include='/ap_radios.json' \
+  --include='/*.py' --include='/index.html' --include='/radio.sh' --include='/ap_*.example.json' \
   --include='/tools/***' --include='/firmware/***' --exclude='*' \
   "$SRC/" "$HOST:air-scanner/" | awk '$1 ~ /^>f/ {print $2}')
 [ -z "$CHANGED" ] && { echo "nothing changed"; exit 0; }

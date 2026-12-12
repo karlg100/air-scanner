@@ -59,7 +59,7 @@ New decoders should come with a synthetic-signal test like the ones in `test_iqa
 # on the Pi
 ~/venv/bin/python ~/air-scanner/tools/api_snapshot.py /tmp/snap.json
 # on the laptop
-scp karlg@air-scanner.local:/tmp/snap.json tools/snap.json
+scp pi@air-scanner.local:/tmp/snap.json tools/snap.json
 python tools/snapshot_server.py tools/snap.json --port 8099    # then open http://localhost:8099
 ```
 

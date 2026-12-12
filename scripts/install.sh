@@ -11,7 +11,10 @@ ENABLE=1; [ "${1:-}" = "--no-enable" ] && ENABLE=0
 
 echo "app -> $DEST"
 mkdir -p "$DEST/data" "$DEST/logs" "$DEST/tools"
-cp "$SRC"/*.py "$SRC"/index.html "$SRC"/radio.sh "$SRC"/ap_names.json "$SRC"/ap_radios.json "$DEST/"
+cp "$SRC"/*.py "$SRC"/index.html "$SRC"/radio.sh "$SRC"/ap_*.example.json "$DEST/"
+for f in ap_names ap_radios; do   # your own AP names/channels: start from the example, never overwrite
+  [ -f "$DEST/$f.json" ] || cp "$SRC/$f.example.json" "$DEST/$f.json"
+done
 chmod +x "$DEST/radio.sh"
 cp -r "$SRC/tools/." "$DEST/tools/"
 cp -r "$SRC/firmware" "$DEST/"
@@ -21,9 +24,9 @@ cp -r "$SRC/firmware" "$DEST/"
 
 echo "systemd units"
 for u in "$SRC"/systemd/*.service; do
-  sed -e "s#/home/karlg#$HOME#g" -e "s#^User=karlg#User=$USER#" "$u" | sudo tee "/etc/systemd/system/$(basename "$u")" >/dev/null
+  sed -e "s#/home/pi#$HOME#g" -e "s#^User=pi#User=$USER#" "$u" | sudo tee "/etc/systemd/system/$(basename "$u")" >/dev/null
 done
-sudo sed -i "s#/home/karlg#$HOME#g" "$DEST/radio.sh"
+sudo sed -i "s#/home/pi#$HOME#g" "$DEST/radio.sh"
 
 echo "system config"
 sudo install -D -m 644 "$SRC/system/modules-load.d/airscan-touch.conf" /etc/modules-load.d/airscan-touch.conf

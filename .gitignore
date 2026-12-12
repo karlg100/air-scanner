@@ -9,3 +9,7 @@ __pycache__/
 outputs/
 _to_delete/
 tools/snap.json
+
+# site-specific: your own APs (see ap_*.example.json)
+ap_names.json
+ap_radios.json
