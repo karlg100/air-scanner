@@ -158,7 +158,7 @@ class EspSdrDriver(Driver):
                 if usbutil.open_elsewhere(dev):
                     c.state = "busy"; c.summary = "open in another program"
                 else:
-                    pr = self._probe(key, dev)
+                    pr = self._probe(key, dev, native)
             if pr is not None and c.state != "busy":
                 c.state = "ready" if pr.get("running") else ("needs_firmware" if c.info.get("chip") else "unidentified")
                 if pr.get("info"): c.info["sdr_info"] = pr["info"]
@@ -167,18 +167,32 @@ class EspSdrDriver(Driver):
                 c.profile = prof; P = PROFILES[prof]; c.label = P["chip"]
             self._describe(c)
             out.append(c)
-        for k in list(self._probed):                   # unplugged: probe again when it comes back
-            if k not in seen: self._probed.pop(k, None)
+        for k in list(self._probed):                   # unplugged: probe again when it comes back; failed: again in a minute
+            pr = self._probed[k]
+            if k not in seen or (not pr.get("running") and time.time() - pr.get("ts", 0) > 60): self._probed.pop(k, None)
         return out
 
     def _flash_locked(self):
         try: return time.time() - os.path.getmtime(FLASH_LOCK) < 600
         except OSError: return False
 
-    def _probe(self, key, dev):
+    def _probe(self, key, dev, native=False):
+        """Gentle SYNC/INFO first. A USB-serial port we've been told is ESP-SDR (AIRSCAN_ESP_PORTS) or have seen running it
+        gets a second try the way the scanner connects: pulse EN to reset the board, then SYNC (a CH340 ESP32 can sit
+        silent until it's reset). A failed probe is retried after a minute."""
         import espflash
         try: pr = espflash.probe_sdr(dev)
         except Exception as e: pr = dict(running=False, error=str(e))
+        if not pr.get("running") and not native and (dev in AUTO_PROBE or key in self.known):
+            try:
+                from espsdr import ESPSDR
+                d = ESPSDR(dev, baud=230400, run_baud=None)
+                try: info = d.cmd("INFO")
+                finally: d.close()
+                if info: pr = dict(running=True, info=info, reset=True)
+            except Exception as e:
+                pr = dict(running=False, error=str(e))
+        pr["ts"] = time.time()
         self._probed[key] = pr
         return pr
 

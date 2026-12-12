@@ -42,6 +42,15 @@ log = logging.getLogger("airscan")
 
 # ---- database ----
 def open_db():
+    """Open (and create) the database. Waits out a busy database rather than failing."""
+    for attempt in range(10):
+        try: return _open_db()
+        except sqlite3.OperationalError as e:
+            if "locked" not in str(e) or attempt == 9: raise
+            log.warning("database busy; retrying"); time.sleep(3)
+
+
+def _open_db():
     os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
     db = sqlite3.connect(DB_PATH, timeout=30)
     db.execute("PRAGMA journal_mode=WAL")
