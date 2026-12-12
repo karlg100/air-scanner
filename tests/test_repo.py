@@ -1,0 +1,46 @@
+"""Repository hygiene: docs links resolve, the web page's script parses, no secrets, firmware folders are complete."""
+import glob, os, re, shutil, subprocess
+import pytest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def test_markdown_links_resolve():
+    bad = []
+    for f in glob.glob(os.path.join(ROOT, "*.md")) + glob.glob(os.path.join(ROOT, "docs", "*.md")):
+        for m in re.finditer(r"\]\(([^)#\s]+)(#[^)]*)?\)", open(f).read()):
+            t = m.group(1)
+            if t.startswith(("http://", "https://", "mailto:")):
+                continue
+            if not os.path.exists(os.path.normpath(os.path.join(os.path.dirname(f), t))):
+                bad.append((os.path.relpath(f, ROOT), t))
+    assert not bad, bad
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="node not installed")
+def test_index_html_script_parses(tmp_path):
+    s = open(os.path.join(ROOT, "index.html")).read()
+    js = s[s.index("<script>") + 8: s.rindex("</script>")]
+    p = tmp_path / "page.js"; p.write_text(js)
+    r = subprocess.run(["node", "--check", str(p)], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+
+
+def test_no_secrets_committed():
+    pat = re.compile(r"BEGIN [A-Z ]*PRIVATE KEY|ghp_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|xox[baprs]-")
+    for f in subprocess.run(["git", "-C", ROOT, "ls-files"], capture_output=True, text=True).stdout.split():
+        p = os.path.join(ROOT, f)
+        if f.endswith((".bin", ".png", ".jpg")) or not os.path.isfile(p):
+            continue
+        assert not pat.search(open(p, errors="ignore").read()), f
+
+
+def test_firmware_folders_are_complete():
+    for d in glob.glob(os.path.join(ROOT, "firmware", "esp32*")):
+        if os.path.basename(d) == "esp32-230k":
+            continue
+        args = open(os.path.join(d, "flash_args")).read().split("\n")
+        for line in args[1:]:
+            if line.strip():
+                assert os.path.exists(os.path.join(d, line.split()[1])), (d, line)
+        assert os.path.exists(os.path.join(d, "VERSION")), d

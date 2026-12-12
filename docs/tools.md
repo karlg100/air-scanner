@@ -31,7 +31,12 @@ Bench tests and debugging helpers. Most talk straight to a receiver, so **stop t
 | `time_analysis.py` | Time the decoders on stored captures |
 | **UI** | |
 | `api_snapshot.py OUT.json` | Save every API response the page needs into one file, for rendering the page elsewhere |
+| `snapshot_server.py SNAP.json [--port N]` | Serve `index.html` against a snapshot, so the page runs on a laptop |
+| `screenshots.py SNAP.json --out DIR` | Make the README screenshots, with neighbours' names and MACs anonymised ([development.md](development.md#screenshots)) |
 | `tft_esp_test.py` | Render the touchscreen's new-board dialogs without hardware |
 | **experiments/** | Early one-off scripts (`t_ext.py`: first DECT/n41 look; `t_mirror3.py`: mirror test), kept for reference |
+
+Flashing and firmware-build scripts are in `scripts/`; see [flashing.md](flashing.md) and
+[building-firmware.md](building-firmware.md).
 
 Paths: some older tools hard-code `/home/karlg/air-scanner`. Adjust them on another install.

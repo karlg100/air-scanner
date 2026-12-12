@@ -1,0 +1,56 @@
+name: CI
+
+on:
+  push:
+    branches: [main, dev]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ["3.11", "3.13"]          # Pi OS trixie ships 3.13
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pytest pyflakes
+          sudo apt-get install -y shellcheck
+      - name: Compile every Python file
+        run: python -m compileall -q *.py tools scripts tests
+      - name: Pyflakes (undefined names and other real errors)
+        run: |
+          python -m pyflakes *.py tools scripts tests | grep -E "undefined name|syntax|invalid|referenced before assignment" && exit 1 || true
+      - name: Shellcheck
+        run: shellcheck -S warning scripts/*.sh tools/*.sh radio.sh
+      - name: Unit tests
+        run: pytest -q tests
+      - name: systemd units
+        run: |
+          for u in systemd/*.service; do grep -q '^ExecStart=' "$u" || { echo "$u has no ExecStart"; exit 1; }; done
+
+  release:
+    needs: test
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Package firmware images
+        run: |
+          cd firmware && for d in esp32*; do zip -qr "../esp-sdr-$d.zip" "$d"; done
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: esp-sdr-*.zip
+          generate_release_notes: true

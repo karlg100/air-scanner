@@ -2,12 +2,30 @@
 
 The full narrative, with measurements and dead ends, is in [docs/history.md](docs/history.md).
 
+## v1.0.0 — 2026-12-12
+First tagged release.
+- **Docs:**
+  - new guides: flashing (`docs/flashing.md`), building firmware (`docs/building-firmware.md`), how-to recipes
+    (`docs/howto.md`) and development (`docs/development.md`);
+  - a hardware shopping list with purchase links;
+  - README screenshots.
+- **Scripts:**
+  - `scripts/flash.py`: command-line version of the web flasher;
+  - `scripts/flash-esptool.sh`: flash from a Mac or Linux laptop;
+  - `scripts/build-firmware.sh`: build the images from the ESP-SDR fork at the pinned ESP-IDF.
+- **CI:** GitHub Actions (compile, pyflakes, shellcheck, pytest) on `main`, `dev` and pull requests. Tags `v*`
+  publish a release with the firmware zips.
+- **Tests:** unit tests for band plans, I/Q analysis, the 802.15.4 decoder, the modem survey and repository hygiene.
+- **Fix:** I/Q burst detection no longer reports false bursts in pure noise at wide sample rates (averaging window
+  scaled to the selected bandwidth).
+- **Tools:** `tools/snapshot_server.py` and `tools/screenshots.py`.
+
 ## 2026-12-12
 - **Fix: the ESP32 (sdr24) receiver had been silent since 22 Nov.**
   - It logged "no SYNC echo" on about 1,600 reconnects, yet a service restart connected at once.
   - Decoder workers no longer keep the receiver's serial port open (it was inherited through `fork()`).
   - After 6 failed reconnects with the board still on USB, the scanner exits so systemd restarts it with everything closed.
-- **Repository:** code put under git (karlg100/air-scanner, private), with an install script, a deploy script and a
+- **Repository:** code put under git (github.com/karlg100/air-scanner), with an install script, a deploy script and a
   complete documentation set.
 - **Code review:**
   - scanner docstring brought up to date;

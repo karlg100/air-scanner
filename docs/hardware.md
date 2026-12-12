@@ -1,5 +1,26 @@
 # Hardware
 
+## Shopping list
+
+Everything is off the shelf. These links are what an Amazon search turned up on 12 Dec 2026. They aren't affiliate
+links, and prices and listings change, so any equivalent part works.
+
+| Part | Notes | Where |
+| --- | --- | --- |
+| **Raspberry Pi 5 (4 GB)** (recommended) | Much better USB power budget and decode speed than a Pi 3 | [Amazon](https://www.amazon.com/Raspberry-Pi-4GB-Board-Only/dp/B0HRMW8Q7L) |
+| Raspberry Pi 3 Model B (reference build) | What the project was built on. Works, but see [Power](#power). | [Amazon](https://www.amazon.com/Raspberry-Pi-3-Model-B/dp/B082QN6L1N) |
+| Official Pi 5 27 W USB-C supply | For a Pi 5 | [Amazon](https://www.amazon.com/Official-Type-C-Supply-Raspberry-Length/dp/B0D2XRWQZL) |
+| Official Pi 12.5 W micro-USB supply | For a Pi 3. Don't use a phone charger. | [Amazon](https://www.amazon.com/Raspberry-Pi-12-5W-Micro-Supply/dp/B0HSFM2X44) |
+| **Seeed Studio XIAO ESP32-C5** | The main receiver: 2.4 + 5 GHz, Wi-Fi and 802.15.4 modem. Native USB-C. | [Amazon](https://www.amazon.com/clp/B0GWQ8K461) · [pre-soldered](https://www.amazon.com/clp/B0GWPZR8C6) · [3-pack](https://www.amazon.com/Studio-ESP32-C5-Development-Bluetooth-Projects/dp/B0HMR2FVG6) |
+| ESP32 dev board with CH340 (optional) | Second receiver for DECT, n41 and 2.4 GHz. Any original ESP32 (ESP32-WROOM-32) with a USB-serial chip works. | [Amazon (AITRIP 3-pack)](https://www.amazon.com/AITRIP-Development-Microcontroller-Integrated-Amplifiers/dp/B0B19KRPRC) |
+| Adafruit PiTFT Plus 3.5" 480×320 (optional) | The touchscreen. Fits the 40-pin header on a Pi 2/3/4/5. | [Amazon](https://www.amazon.com/480x320-Touchscreen-Raspberry-Pi-assembled/dp/B01MZ2PMNS) · [alternative listing](https://www.amazon.com/PiTFT-Plus-480x320-Touchscreen-Raspberry/dp/B017PDWNKE) |
+| Powered USB hub (recommended on a Pi 3) | Keeps the receivers from browning out | [Amazon (Plugable 7-port)](https://www.amazon.com/Plugable-Charging-Adapter-Support-Android/dp/B005P2BY5I) |
+| microSD card, 32 GB high-endurance | The database writes constantly. A high-endurance card lasts much longer. | [Amazon (SanDisk High Endurance)](https://www.amazon.com/SanDisk-Endurance-microSDHC-Adapter-Monitoring/dp/B07P14QHB7) |
+| USB cables | USB-C data cable for the C5; micro-USB data cable for most ESP32 boards. Charge-only cables won't work. | |
+
+A minimal build is a Pi, a supply, a card and one XIAO ESP32-C5.
+On a Pi 5, the PiTFT needs its overlay (`pitft35-resistive`) and works the same way, but it hasn't been tested there.
+
 ## Receivers
 
 | | Original ESP32 (`sdr24`) | Seeed XIAO ESP32-C5 (`sdr5`) |
@@ -40,28 +61,20 @@ ON/OFF pill).
 
 ## Flashing ESP-SDR
 
-Plug a board into the Pi. It appears in the web hardware bar (and on the touchscreen) as **New ESP32?**.
-- **Detection:** Espressif native USB (`303a:*`), or a CH340/CH9102, CP210x or FTDI bridge. The scanners' own ports are
-  never touched.
-- **Identify:** `esptool flash-id` reads the chip, MAC and flash size. A gentle ESP-SDR probe follows: SYNC/INFO
-  without toggling DTR/RTS, accepting `ESP32SDR` or `C5SDR` replies.
-- **Flash ESP-SDR** (second tap to confirm):
-  - writes `firmware/<chip>/` using that build's `flash_args`, with a progress bar on both screens;
-  - native-USB boards get 64 KB pieces, each verified and retried up to 5 times, without esptool's stub (a failed stub
-    start wedges the C5 until it's power-cycled);
-  - it finishes with a watchdog reset, plus a second one if the board doesn't answer (the first boot after a chunked
-    flash often stays silent);
-  - logs go to `logs/esp-<serial>-{identify,flash}.log`, and a failed flash stays visible.
-- **Ignore** stops the prompts for that board (`meta.esp_ignored`).
-- **Manual flashing:**
-  - C5: `tools/chunk_flash.sh [app.bin]`. Stop `airscan-capture5` first, or `touch /tmp/airscan-flash.lock`.
-  - Original ESP32:
-    ```sh
-    cd ~/air-scanner/firmware/esp32-230k
-    ~/venv/bin/esptool --port /dev/ttyUSB0 -b 230400 write-flash --flash-mode dio --flash-freq 40m \
-      --flash-size detect 0x1000 bootloader.bin 0x8000 partition-table.bin 0x10000 esp_sdr.bin
-    ```
-  - A backup of the original ESP32's flash is at `~/espsdr-fw/backup-30c9223913c8.bin` on the Pi.
+Plug a board into the Pi. It appears in the web hardware bar (and on the touchscreen) as **New ESP32?**. Choose
+Identify, then Flash ESP-SDR. **[flashing.md](flashing.md)** covers that and the alternatives:
+- `scripts/flash.py` on the Pi;
+- `scripts/flash-esptool.sh` on a Mac or Linux laptop;
+- `tools/chunk_flash.sh` for boards that brown out;
+- troubleshooting.
+
+To flash the exact build the original ESP32 runs, by hand:
+```sh
+cd ~/air-scanner/firmware/esp32-230k
+~/venv/bin/esptool --port /dev/ttyUSB0 -b 230400 write-flash --flash-mode dio --flash-freq 40m \
+  --flash-size detect 0x1000 bootloader.bin 0x8000 partition-table.bin 0x10000 esp_sdr.bin
+```
+A backup of the original ESP32's flash is at `~/espsdr-fw/backup-30c9223913c8.bin` on the Pi.
 
 ### Prebuilt firmware (`firmware/`)
 
@@ -72,12 +85,7 @@ Plug a board into the Pi. It appears in the web hardware bar (and on the touchsc
 | `esp32c5` | `air-scanner-modem`: SDR + SNIFF, CAPSNIFF, SURVEY, ZSURVEY. Native USB, plus UART at 2 Mbaud on pins 11/12. |
 | `esp32c3`, `esp32c6`, `esp32s3` | ESP-SDR `air-scanner-230k` (b680b11) |
 
-**Building firmware:** from the fork, using ESP-IDF at the commit pinned in `firmware-targets.json` (25fe69f):
-```sh
-idf.py -B build-esp32c5 -DIDF_TARGET=esp32c5 build
-```
-Copy `build-<chip>/esp_sdr.bin`, `bootloader/bootloader.bin`, `partition_table/partition-table.bin` and `flash_args`
-into `firmware/<chip>/`, and update `VERSION`.
+To rebuild them, run `scripts/build-firmware.sh`. See **[building-firmware.md](building-firmware.md)**.
 
 ## USB quirks (ESP32-C5 USB-Serial/JTAG)
 - **DTR/RTS:** open the port with DTR/RTS **asserted**. Driving them low resets the chip into download mode.
