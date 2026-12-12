@@ -625,11 +625,21 @@ def raw_job(d, db):
     raw_job_run(d, db, kind, tgt)
 
 _POOL = {"ex": None, "pending": []}
+def _worker_init():
+    """Decoder worker start-up: low priority, and let go of the receiver's serial port inherited through fork(). Otherwise
+    the tty is never fully closed when the scanner reconnects (see the reconnect-limit note in main)."""
+    os.nice(10)
+    for fd in os.listdir("/proc/self/fd"):
+        try:
+            if os.readlink(f"/proc/self/fd/{fd}").startswith("/dev/tty"): os.close(int(fd))
+        except OSError:
+            pass
+
 def _pool():
     if _POOL["ex"] is None:
         import concurrent.futures, multiprocessing
         _POOL["ex"] = concurrent.futures.ProcessPoolExecutor(max_workers=1, mp_context=multiprocessing.get_context("fork"),
-                                                             initializer=os.nice, initargs=(10,))
+                                                             initializer=_worker_init)
     _POOL["pending"] = [f for f in _POOL["pending"] if not f.done()]
     return _POOL["ex"]
 
@@ -805,7 +815,7 @@ def sdr_state(db, state, err=None, info=None):
         if state == "ok": SDR.pop("err", None)
     if err is not None: SDR["err"] = str(err)[:300]
     if info is not None: SDR["info"] = info
-    if state == "ok": SDR["last_ok"] = now; SDR.pop("recover_tries", None); SDR.pop("recover_held", None)
+    if state == "ok": SDR["last_ok"] = now; SDR.pop("recover_tries", None); SDR.pop("recover_held", None); SDR.pop("fails", None)
     SDR.update(port=PORT, port_present=bool(PORT) and os.path.exists(PORT), updated=now, device=DEVICE,
                bands=[b for b, dv in ASSIGN.items() if dv == DEVICE])
     try:
@@ -1009,6 +1019,15 @@ def main():
             d = None
             sdr_state(db, "error" if here else "disconnected", err=e)
             if here:
+                # The board is on USB but won't answer. On 22 Nov the ESP32 stayed silent through ~1,600 reconnects over
+                # 20 days, and a fresh process (service restart) connected at once. So after a few failed reconnects, exit
+                # and let systemd restart us with everything closed. USB power-cycling is not an option while the other
+                # receiver shares the ganged USB power.
+                SDR["fails"] = SDR.get("fails", 0) + 1
+                if SDR["fails"] >= 6:
+                    log.error("%s present but not answering after %d reconnects; restarting the service", RX["chip"], SDR["fails"])
+                    if _POOL["ex"] is not None: _POOL["ex"].shutdown(wait=False, cancel_futures=True)
+                    sys.exit(3)
                 time.sleep(backoff); backoff = min(backoff * 2, 60)
             else:
                 # unplugged / dropped off USB: watch for it to come back every few seconds
