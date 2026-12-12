@@ -3,6 +3,10 @@
 The full narrative, with measurements and dead ends, is in [docs/history.md](docs/history.md).
 
 ## 2026-12-12
+- **Fix: the ESP32 (sdr24) receiver had been silent since 22 Nov.**
+  - It logged "no SYNC echo" on about 1,600 reconnects, yet a service restart connected at once.
+  - Decoder workers no longer keep the receiver's serial port open (it was inherited through `fork()`).
+  - After 6 failed reconnects with the board still on USB, the scanner exits so systemd restarts it with everything closed.
 - **Repository:** code put under git (karlg100/air-scanner, private), with an install script, a deploy script and a
   complete documentation set.
 - **Code review:**

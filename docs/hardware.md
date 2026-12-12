@@ -91,6 +91,17 @@ into `firmware/<chip>/`, and update `VERSION`.
 - **No reset on open:** opening the port doesn't reset the board, so the client pulses EN through RTS on connect.
 - **`tools/hold_reset.py`** holds the board in reset (EN low), so it draws no power and stays silent without being unplugged.
 
+## When a receiver stops answering
+- **USB power-cycle:** if the port disappears for 60 s, the scanner power-cycles USB. It won't do this while the other
+  receiver is working (ganged power), and it stops after 3 tries.
+- **Restart:** if the port is present but the board won't answer (`no SYNC echo`) for 6 reconnects in a row (about
+  3 minutes), the scanner exits and systemd restarts it.
+  - That is what cured the 22 Nov – 12 Dec outage: ~1,600 in-process reconnects failed, and a fresh process connected
+    first time.
+  - The decoder workers also close the inherited serial port now, so a reconnect really closes the tty.
+- **By hand:** `sudo systemctl restart airscan-capture` (or `airscan-capture5`), then `journalctl -u airscan-capture -f`.
+  If it still fails, `tools/c5_log.py` (C5) or a 115200-baud read after an EN reset (ESP32) shows whether the chip boots.
+
 ## Other hardware
 - **Adafruit PiTFT Plus 3.5":** 480×320, resistive (STMPE610).
   - Display: `fb_hx8357d` on `/dev/fb1`. Touch: `stmpe-ts`.
