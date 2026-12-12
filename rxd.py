@@ -54,7 +54,7 @@ class Supervisor:
         self.stop = False
         self.worker_cmd = worker_cmd or [PY, "-u", os.path.join(HERE, "scanner.py")]
         self._link = {"t": 0, "key": None}
-        self._prune = 0
+        self._prune = time.time() - 3600 + 300          # first pass 5 min after start, then hourly
         self._migrate()
 
     def _migrate(self):
@@ -331,10 +331,16 @@ class Supervisor:
             self._link["key"] = key
         self.db.commit()
 
-    def prune(self):
-        cut = time.time() - KEEP_DAYS * 86400
+    def prune(self, batch=2000, budget_s=5):
+        """Delete data older than KEEP_DAYS in small batches, so the scanners never wait long for the database. Whatever
+        doesn't fit in this pass's time budget goes next hour."""
+        cut = time.time() - KEEP_DAYS * 86400; t_end = time.time() + budget_s
         for t in ("sweeps", "metrics", "band_sweeps", "rawcap", "modem_survey", "modem_label", "modem_zsurvey"):
-            self.db.execute(f"DELETE FROM {t} WHERE ts < ?", (cut,))
+            while time.time() < t_end:
+                n = self.db.execute(f"DELETE FROM {t} WHERE rowid IN (SELECT rowid FROM {t} WHERE ts < ? LIMIT ?)", (cut, batch)).rowcount
+                self.db.commit()
+                if n < batch: break
+                time.sleep(0.05)
         self.db.execute("DELETE FROM rx_cmd WHERE ts < ?", (time.time() - 86400,))
         self.db.commit()
 
