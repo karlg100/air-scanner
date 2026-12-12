@@ -96,16 +96,18 @@ Tips:
   those change what the levels mean.
 
 ### Hardware bar and settings
-Click a chip to see its details, settings and actions.
+Click a chip to see its details, settings and actions. Receivers are plug and play: plug one in and it appears here within
+a few seconds, gets the bands nobody else sweeps, and starts scanning. Each one is run by a plugin
+([plugins.md](plugins.md)), so the card shows that plugin's settings.
 
 | Chip | Settings / actions |
 | --- | --- |
-| ESP32 SDR / ESP32-C5 SDR | **ON/OFF** pill; **Bands to scan** pills (greyed if the chip can't receive a band, ½ for partial); gain; dwell per tuning; n41/DECT cadence; raw captures per sweep. C5 only: radio survey interval and time per channel, labelled captures, Zigbee/Thread survey interval, time per channel and extra listen. Actions: power-cycle USB, restart the capture service. |
+| Each receiver (ESP32 SDR, ESP32-C5 SDR, RTL-SDR, …) | **ON/OFF** pill; **Bands to scan** pills (greyed if it can't receive a band, ½ for partial); then its plugin's own settings: gain and dwell per tuning for all; n41/DECT cadence and raw captures for the ESP32s; radio survey, labelled captures and Zigbee/Thread survey for the C5; frequency correction (ppm) and bias tee for an RTL-SDR. Actions: reset the board, restart its scanner, power-cycle USB. |
 | Bluetooth | Passive scan on/off, restart |
 | Pi Wi-Fi | Quiet 15 min, radio on now |
 | Touchscreen | Restart app, screen on/off |
 | Power | Under-voltage and throttling flags |
-| New ESP32? | Identify, Flash ESP-SDR (second tap confirms), Ignore. See [hardware.md](hardware.md#flashing-esp-sdr). |
+| New device | Something a plugin found that isn't a working receiver yet: a new ESP32 (Identify, Flash ESP-SDR with a second tap to confirm), or an RTL-SDR the kernel's TV driver or a missing library is blocking (the card says which). Ignore hides it. See [flashing.md](flashing.md). |
 
 **Quiet Pi radio** turns the Pi's own Wi-Fi and Bluetooth off for 15 min or 1 h, for clean measurements. The scanner
 keeps recording, and a timer turns the radios back on even if the web server stops.

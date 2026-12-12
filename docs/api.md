@@ -5,13 +5,13 @@ The server is `web.py` on port 8080. Every response is JSON with `Cache-Control:
 **Time windows:** endpoints that take a window accept either `seconds=N` (ending now) or `t0=…&t1=…` (Unix seconds).
 Each endpoint clamps the window to its own limits.
 
-**Bands:** `band` is one of `wifi`, `wifi5`, `dect`, `n41`, `focus`.
+**Bands:** `band` is one of `wifi`, `wifi5`, `dect`, `n41`, `ism433`, `ism868`, `ism915`, `adsb`, `focus`, or a band a plugin added.
 
 ## Reading
 
 | Endpoint | Parameters | Returns |
 | --- | --- | --- |
-| `GET /api/meta` | – | Bands with grid, `last_ts`, `dbm_offset`/`dbm_cal`; receivers; band assignment; receiver health (`sdr`, `sdr5`); gains; scan mode; Pi power flags |
+| `GET /api/meta` | – | Bands with grid, `last_ts`, `dbm_offset`/`dbm_cal`; receivers (name, chip, ranges, driver); band assignment; receiver health (`sdr`, `sdr5`, and `rx` for plugin receivers); gains; scan mode; Pi power flags |
 | `GET /api/latest` | `band` | Latest spectrum (mean and peak) for a band |
 | `GET /api/spectrum_at` | `band`, `t0`, `t1` | Spectrum averaged over a time span (hover replay) |
 | `GET /api/waterfall` | `band`, window (default 1 h), `rows` (≤1200), `kind=max\|mean` | `{t0, t1, rows: [[t_start, t_end, base64 uint8 row], …]}` |
@@ -25,7 +25,7 @@ Each endpoint clamps the window to its own limits.
 | `GET /api/quiet` | `seconds` | Quiet-radio periods |
 | `GET /api/events` | window (default 24 h) | Event tags, plus recent texts for suggestions |
 | `GET /api/scan` | – | Current scan mode |
-| `GET /api/hw` | `force=1` to refresh | Hardware chips: receivers, Bluetooth, Pi Wi-Fi, touchscreen, power, USB, new ESP32 boards; each with details, config fields and actions |
+| `GET /api/hw` | `force=1` to refresh | Hardware chips: every receiver (`receiver: true`, built from its plugin's status, settings form and actions), devices the plugins found that aren't receivers yet (`candidate: true`, e.g. a new ESP32 to flash; `prompt: true` asks the user), Bluetooth, Pi Wi-Fi, touchscreen, power, USB; each with details, config fields, actions and a running `job` |
 | `GET /api/iq` | – | `{request, sessions}`: the current or last I/Q dwell request, and saved sessions (newest first) |
 | `GET /api/iq/result` | `id` | The full analysis of one I/Q session |
 | `GET /api/iq/file` | `id`, `ext=sigmf-meta\|sigmf-data` | Download the SigMF files |
@@ -40,8 +40,8 @@ Each endpoint clamps the window to its own limits.
 | `POST /api/quiet/end` | – | Turn them back on now |
 | `POST /api/events` | JSON `{text, ts}` adds; `{id, text?, ts?}` edits | Event tags |
 | `POST /api/events/delete` | JSON `{id}` | Delete a tag |
-| `POST /api/hw/config` | JSON `{device, key, value}` | Receiver settings (`gain`, `dwell_ms`, `extra_every`, `raw_every`, `survey_every_s`, `survey_ms`, `label_caps`, `label_every`, `zsurvey_every_s`, `zsurvey_ms`, `zsurvey_focus_ms`), `bands` (assignment), `enabled` (receiver on/off) |
-| `POST /api/hw/action` | JSON `{device, action, confirm?}` | `recover` (USB power-cycle), `restart` (a service), `radio_on`, `backlight`, and for new boards `identify`, `flash` (needs `confirm`), `ignore`/`unignore` |
+| `POST /api/hw/config` | JSON `{device, key, value}` | `enabled` (receiver on/off), `bands` (assignment), or any key in that receiver's settings form (validated against the plugin's min/max; e.g. `gain`, `dwell_ms`, `raw_every`, the C5's survey intervals, the RTL-SDR's `ppm` and `bias_tee`) |
+| `POST /api/hw/action` | JSON `{device, action, confirm?}` | For receivers and devices: `identify`, `flash` (needs `confirm`), `reset`, `hard_reset`, `restart` (its scanner worker), `recover` (USB power-cycle), `ignore`/`unignore`, or a plugin's own action. These are queued for the supervisor (`rx_cmd`); progress shows as the device's `job`. Others: `restart` (Bluetooth scan, touchscreen app), `quiet15`, `radio_on`, `backlight`. |
 | `POST /api/sdr/recover` | – | Power-cycle USB and reconnect the ESP32 |
 
 ## Examples

@@ -117,6 +117,9 @@ def classify(mean, mx, f_lo, step, ts=None, band="wifi", aps=None):
     x_med = np.median(X, 0); x_p90 = np.percentile(X, 90, 0)
     burst = np.median(X - M, 0)                       # peak-to-average: high = packets, low = continuous
     dets, claimed = [], []
+    # the built-in logic knows 2.4 GHz, 5 GHz, DECT and n41; anything else goes to generic_band()
+    generic = band not in ("wifi", "wifi5", "dect", "n41", "focus") or (band == "focus" and not (1850 <= f_lo and g.f[-1] <= 2900) and not 5100 <= f_lo)
+    if generic and band == "focus": band = "focus_generic"
 
     def claim(lo, hi): claimed.append((lo, hi))
     def is_claimed(lo, hi, frac=0.5):
@@ -429,9 +432,62 @@ def classify(mean, mx, f_lo, step, ts=None, band="wifi", aps=None):
                              f"peaks {float(ex[r].max()):.0f} dB above its neighbours at {fpk:.2f} MHz" + (f", {w:.1f} MHz wide" if w >= 1.5 else "")))
             claim(fa - 0.5, fb + 0.5)
 
+    # ---------- bands without a classifier of their own (sub-GHz ISM, ADS-B, a focus range away from 2.4 GHz) ----------
+    if generic:
+        dets += generic_band(g, M, X, band, is_claimed)
+    # ---------- plugin classifiers (receivers.CLASSIFIERS) ----------
+    try:
+        import receivers
+        for fn in receivers.CLASSIFIERS.get(band, []):
+            for d in fn(M, X, g.f, ts) or []:
+                dets.append(_det(d.get("kind", "plugin"), d["label"], d["lo"], d["hi"], d.get("confidence", "possible"), d.get("evidence", ""),
+                                 **{k: v for k, v in d.items() if k not in ("kind", "label", "lo", "hi", "confidence", "evidence")}))
+    except Exception as e:
+        dets.append(_det("error", "A plugin classifier failed", g.f[0], g.f[-1], "possible", str(e)))
+
     order = {"high": 0, "likely": 1, "possible": 2}
-    dets.sort(key=lambda d: (order[d["confidence"]], d["lo"]))
+    dets.sort(key=lambda d: (order.get(d["confidence"], 3), d["lo"]))
     return dict(floor=round(floor, 1), sweeps=int(M.shape[0]), detections=dets)
+
+
+def _fmt_w(w):
+    return f"{w * 1000:.0f} kHz" if w < 1 else f"{w:.2f} MHz"
+
+
+def generic_band(g, M, X, band, is_claimed=lambda a, b: False):
+    """Signals in any band, from the sweeps alone: strong peaks over the band's floor, with width, duty cycle and whether
+    they're steady or bursty, labelled from the band's table of expected signals (bands.BANDS[band]["known"])."""
+    import bands as BD
+    known = (BD.BANDS.get(band) or {}).get("known") or []
+    step = g.step
+    base = float(np.percentile(np.median(M, 0), 20))
+    x_p90 = np.percentile(X, 90, 0)
+    hot = np.where(x_p90 - base >= 8)[0]
+    if not len(hot): return []
+    runs = np.split(hot, np.where(np.diff(hot) > 2)[0] + 1)
+    out = []
+    for r in runs:
+        fa, fb = float(g.f[r[0]]) - step / 2, float(g.f[r[-1]]) + step / 2
+        if is_claimed(fa, fb): continue
+        k = r[np.argmax(x_p90[r])]; fpk = float(g.f[k]); pk = float(x_p90[k] - base)
+        on = (X[:, r].max(1) - base >= 8).mean()                     # fraction of sweeps it shows up in
+        papr = float(np.median(X[:, r].max(1) - M[:, r].max(1)))    # peak-hold vs average: high = bursts
+        steady = papr < 3 and on > 0.9
+        w = fb - fa
+        hit = next((kn for kn in known if kn[0] - step <= fpk <= kn[1] + step), None)
+        if hit:
+            label, conf = hit[2], "likely" if on > 0.05 else "possible"
+            ev = f"{hit[3]}; " if len(hit) > 3 and hit[3] else ""
+        elif steady and w <= max(0.05, 4 * step):
+            label, conf, ev = "Continuous narrowband carrier", "likely", ""
+        else:
+            label, conf, ev = "Unidentified signal" + (" (bursts)" if not steady else ""), "possible", ""
+        ev += (f"{pk:.0f} dB over the band's floor at {fpk:.3f} MHz, {_fmt_w(w)} wide, "
+               + ("steady" if steady else f"bursty (peaks {papr:.0f} dB above the average)") + f", in {on * 100:.0f}% of sweeps")
+        out.append(_det("cw" if label.startswith("Continuous") else "known" if hit else "unknown_burst", label, fa, fb, conf, ev,
+                        peak_db=round(pk, 1), duty=round(float(on), 2)))
+    out.sort(key=lambda d: -d["peak_db"])
+    return out[:12]
 
 
 if __name__ == "__main__":

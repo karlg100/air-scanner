@@ -2,6 +2,38 @@
 
 The full narrative, with measurements and dead ends, is in [docs/history.md](docs/history.md).
 
+## Unreleased (dev)
+- **Receiver plugins:** every receiver is now managed by a plugin (`receivers/`), plug and play.
+  - A plugin finds its hardware, identifies it, manages its firmware, resets it, and supplies its own settings form
+    and actions.
+  - Built in: `esp_sdr` (the ESP32 and ESP32-C5, unchanged behaviour), `rtlsdr` (RTL2832U dongles through
+    librtlsdr) and `sim` (a simulated receiver for development).
+  - Plugins can also add bands, band classifiers, raw-capture decoders and capture schedules.
+  - See docs/plugins.md.
+- **One supervisor service, `airscan-rx`,** replaces `airscan-capture` and `airscan-capture5`.
+  - It discovers receivers, keeps one scanner worker per receiver (restarted alone if it fails), and runs hardware
+    jobs from the web page.
+  - Jobs: identify, flash, reset, restart, USB power-cycle.
+  - It also handles the USB power-cycle recovery for any receiver, Pi Wi-Fi link polling and pruning.
+  - The ESP32 keeps the id `sdr24` and the C5 `sdr5`, so history, settings and band assignment carry over.
+- **scanner.py is hardware-agnostic:** it drives any receiver through the plugin interface (spectrum, raw capture,
+  plans, on-device jobs). Raw-capture scheduling and analysis moved to `rawjobs.py`.
+- **New bands for I/Q receivers:** 433 MHz ISM, 868 MHz ISM, 915 MHz ISM and 1090 MHz ADS-B, each with its own grid
+  (5–25 kHz).
+  - Each gets a generated page panel and a generic classifier that finds signals and names expected ones (433.92 MHz
+    devices, Z-Wave, LoRaWAN, ADS-B).
+  - Sweep plans keep LOs off expected signals.
+- **Hardware panel built from the plugins:** receiver cards, settings forms validated against each plugin's schema,
+  plugin actions, and job progress for any device; the touchscreen prompts for any new device.
+- **I/Q analysis** groups bursts at 5 kHz resolution for narrow captures (was 0.5 MHz always).
+- **Install:** librtlsdr, an RTL-SDR TV-driver blacklist, udev rules for receivers, `dialout`/`plugdev` groups; the
+  old capture units are removed.
+- **Tests:**
+  - an emulated ESP-SDR board on a pseudo-terminal;
+  - a fake librtlsdr;
+  - an end-to-end supervisor test with both;
+  - plugin, classifier and planner tests.
+
 ## v1.0.0 — 2026-12-12
 First tagged release.
 - **Docs:**

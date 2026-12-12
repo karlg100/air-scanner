@@ -20,10 +20,12 @@ def test_markdown_links_resolve():
 @pytest.mark.skipif(not shutil.which("node"), reason="node not installed")
 def test_index_html_script_parses(tmp_path):
     s = open(os.path.join(ROOT, "index.html")).read()
-    js = s[s.index("<script>") + 8: s.rindex("</script>")]
-    p = tmp_path / "page.js"; p.write_text(js)
-    r = subprocess.run(["node", "--check", str(p)], capture_output=True, text=True)
-    assert r.returncode == 0, r.stderr
+    blocks = re.findall(r"<script>(.*?)</script>", s, re.S)
+    assert len(blocks) >= 2                                   # the server-filled AIRSCAN_GENERIC list, then the page
+    for i, js in enumerate(blocks):
+        p = tmp_path / f"page{i}.js"; p.write_text(js)
+        r = subprocess.run(["node", "--check", str(p)], capture_output=True, text=True)
+        assert r.returncode == 0, r.stderr
 
 
 def test_no_secrets_committed():

@@ -564,10 +564,12 @@ body.fsmode .chanbar{position:fixed;top:0;left:0;right:0;margin:0;z-index:20;bac
 </section>
 </div>
 
+<!--GENERIC_PANELS-->
 <div class="selbar" id="selbar"><button class="zoom" data-a="zoom">Zoom</button><button class="iq" data-a="iq" title="Dwell on this range and collect raw I/Q captures: bursts are measured, classified and decoded, and the samples saved as SigMF">Capture I/Q</button><button class="go" data-a="scan">Scan only this range</button><button data-a="cancel">Cancel</button></div>
 <p class="note">Drag across any spectrum or waterfall to select a frequency range, then zoom into it or tell the scanner to sweep only that range (finer resolution, everything else paused). Levels are relative dB from an ESP32 running ESP-SDR at a fixed gain: good for comparing channels and spotting changes over time, not absolute dBm. The scanner Pi's own Wi-Fi traffic shows up on whichever channel it is connected to. Channels 1–13 overlap: each is 20 MHz wide but centres are only 5 MHz apart. In the DECT and cellular views, spikes the ESP32 makes itself (its tuning point and 40 MHz crystal harmonics) are smoothed out.</p>
 </main>
 
+<script>var AIRSCAN_GENERIC = /*GENERIC_JSON*/[];</script>
 <script>
 const $ = s => document.querySelector(s);
 const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
@@ -586,7 +588,7 @@ const UNII5 = [["UNII-1",36,48],["UNII-2A",52,64],["UNII-2C",100,144],["UNII-3",
 const BLOCK5 = {40: [36,44,52,60,100,108,116,124,132,140,149,157,165,173].map(a => [a, a+4]),
                 80: [[36,48],[52,64],[100,112],[116,128],[132,144],[149,161],[165,177]], 160: [[36,64],[100,128],[149,177]]};
 const k5 = c => "w" + c, code5 = c => String(1000 + c);
-const isChKey = c => ALL_CH.includes(c) || EXTRA.includes(c) || /^d(eu|us)\d$/.test(c) || /^c:/.test(c) || /^w\d+$/.test(c);
+const isChKey = c => ALL_CH.includes(c) || EXTRA.includes(c) || /^d(eu|us)\d$/.test(c) || /^c:/.test(c) || /^w\d+$/.test(c) || /^r\d+$/.test(c);
 const PANEL_OF = {dect_us:"dect", dect_eu:"dect", n41:"n41"};
 const PANELS = ["wifi5", "dect", "n41"];
 const REGION_KEY = {101:"dect_eu", 102:"dect_us", 141:"n41"};   // metric code -> toggle key
@@ -595,8 +597,8 @@ const PRESETS = {us:[1,6,11], eu:[1,5,9,13], all:ALL_CH, none:[]};
 let ENABLED = new Set(PRESETS.us);
 try { const v = JSON.parse(localStorage.getItem("airscan.channels"));
   if (Array.isArray(v)) ENABLED = new Set(v.flatMap(c => c === "dect" ? ["dect_us","dect_eu"] : [c]).filter(isChKey)); } catch(e) {}
-let BANDS_ON = new Set(["wifi"]);
-try { const v = JSON.parse(localStorage.getItem("airscan.bands"));
+let BANDS_ON = new Set(["wifi"]), BANDS_SAVED = null;
+try { const v = JSON.parse(localStorage.getItem("airscan.bands")); if (Array.isArray(v)) BANDS_SAVED = v;
   if (Array.isArray(v) && v.length) BANDS_ON = new Set(v.filter(b => BANDS.some(x => x.id === b)));
   else { if (ENABLED.has("dect_us") || ENABLED.has("dect_eu")) BANDS_ON.add("dect"); if (ENABLED.has("n41")) BANDS_ON.add("n41"); } } catch(e) {}
 const saveBands = () => { try { localStorage.setItem("airscan.bands", JSON.stringify([...BANDS_ON])); } catch(e) {} };
@@ -635,6 +637,18 @@ const N41_COLORS = ["#0369a1", "#0891b2", "#1d4ed8", "#0f766e", "#4338ca"];
 const n41Color = (id, i) => PAL["c:" + id] || (PAL["c:" + id] = N41_COLORS[i % N41_COLORS.length]);
 const LABEL = {dect_eu:"EU DECT", dect_us:"US DECT 6.0", n41:"Cell n41", 101:"EU DECT", 102:"US DECT 6.0", 141:"Cell n41", 900:"Focus range"};
 for (const c of CH5) { LABEL[k5(c)] = LABEL[code5(c)] = "5G ch " + c; }
+// Bands added by receiver plugins (433/868/915 MHz ISM, ADS-B, ...): the server writes their panels into the page
+// (web.py generic_panels) and lists them in AIRSCAN_GENERIC; everything else treats them like the built-in bands.
+const GENERIC = new Set();
+for (const g of AIRSCAN_GENERIC) {
+  GENERIC.add(g.id); PANELS.push(g.id); PAL[g.id] = g.color || "#64748b";
+  BANDS.push({id: g.id, label: g.short, color: PAL[g.id], title: `${g.label}, ${g.f_lo}–${g.f_hi} MHz`});
+  for (const [code, rg] of Object.entries(g.regions || {})) {
+    const k = "r" + code; REGION_KEY[code] = k; PANEL_OF[k] = g.id; EXTRA.push(k); PAL[k] = PAL[code] = PAL[g.id]; LABEL[k] = LABEL[code] = rg[0];
+    if (![...ENABLED].some(x => /^r\d+$/.test(x))) ENABLED.add(k);
+  }
+  if (!BANDS_SAVED || BANDS_SAVED.includes(g.id)) BANDS_ON.add(g.id);
+}
 const keyLabel = k => LABEL[k] || ("Ch " + k);
 const isDark = () => getComputedStyle(document.body).backgroundColor.match(/\d+/g).slice(0,3).reduce((a,b)=>a+ +b,0) < 300;
 const rgba = (hex, a=1) => `rgba(${parseInt(hex.slice(1,3),16)},${parseInt(hex.slice(3,5),16)},${parseInt(hex.slice(5,7),16)},${a})`;
@@ -715,7 +729,7 @@ function marksFor(name){
   if (name === "n41") return n41Carriers().filter(c => ENABLED.has("c:" + c.id)).map(c => ({key: "c:" + c.id, label: c.label, lo: c.lo, hi: c.hi}));
   const B = bandOf(name); if (!B || !B.regions) return [];
   if (name === "focus") return [];
-  const pad = name === "dect" ? 1 : 4;   // regions are the measured cores; show the nominal band edges
+  const pad = name === "dect" ? 1 : GENERIC.has(name) ? 0 : 4;   // regions are the measured cores; show the nominal band edges
   return Object.entries(B.regions).filter(([code]) => ENABLED.has(REGION_KEY[code]))
     .map(([code, r]) => ({key: +code, label: r[0], lo: r[1]-pad, hi: r[2]+pad}));
 }
@@ -1253,7 +1267,7 @@ function renderAirRest(){
         pk.map(p => `<tr><td>${fmtT(p.ts)}</td><td>${p.ch}</td><td>${esc(p.name || p.kind || p.vendor || p.pdu)}${p.name && (p.kind || p.vendor) ? ` <span class="mutedc">(${esc(p.kind || p.vendor)})</span>` : ""}<br><span class="mutedc">${esc(p.pdu)} · ${esc(p.addr)}${p.also_seen_by_scanner ? " · also heard by the BLE scanner" : ""}</span></td></tr>`).join("") + `</table>`;
     }
     $("#raw").innerHTML = h;
-    renderDecoded(R.decoded || null);
+    renderDecoded(R.decoded || null); renderDecodedGeneric(R.decoded || null);
   }
   // ---- BLE devices ----
   const B = BLE;
@@ -1332,6 +1346,16 @@ function renderDecoded(D){
         `<table class="tbl"><tr><th>slice (16 MHz)</th><th>result</th><th>tries</th></tr>` + C.by_lo.map(e => `<tr><td>${e.lo - 8}–${e.lo + 8} MHz</td><td class="${e.nr || e.lte ? "ok" : "mutedc"}">${e.nr ? "5G NR" : e.lte ? "LTE / NR 15 kHz" : esc(e.last_verdict || "–")}</td><td>${e.tries}</td></tr>`).join("") + `</table>`;
     if (C.overload) x += `<div class="inv">${C.overload} capture(s) showed receiver overload from a strong 2.4 GHz transmitter nearby (not a cellular signal).</div>`;
     $("#dec-n41").innerHTML = x + invLine((D.inventory || {}).n41);
+  }
+}
+function renderDecodedGeneric(D){
+  for (const b of GENERIC) {
+    const el = $("#dec-" + b); if (!el) continue;
+    const G = ((D || {}).bands || {})[b];
+    if (!G || !G.captures) { el.innerHTML = `<span class="mutedc">no raw captures in this band yet</span>`; continue; }
+    const outs = Object.entries(G.outputs || {});
+    el.innerHTML = `<p class="decsum">${G.captures} capture(s), last ${fmtT(G.last)}.${outs.length ? " Decoded: " + outs.map(([k, n]) => `${esc(k)} <b>${n}</b>`).join(" · ") : " No plugin decoder for this band yet: bursts are measured and classified by shape."}</p>` +
+      invLine((D.inventory || {})[b]) + (G.errors ? `<div class="inv">${G.errors} capture(s) had decoder errors</div>` : "");
   }
 }
 let MODEM = null;
@@ -1564,10 +1588,11 @@ function drawPiNow(g, B, x0, x1, y0, y1){
 
 // ---------- noise floor trend ----------
 let TR = null;
-const trendKeys = () => [...(focusOn() ? ["900"] : []), ...enabledList().map(String), ...(BANDS_ON.has("wifi5") ? enabled5().map(code5) : []), ...(BANDS_ON.has("dect") ? ["102", "101"] : []), ...(BANDS_ON.has("n41") ? ["141"] : [])];
+const trendKeys = () => [...PANELS.filter(p => GENERIC.has(p) && BANDS_ON.has(p)).flatMap(trendKeysFor), ...(focusOn() ? ["900"] : []), ...enabledList().map(String), ...(BANDS_ON.has("wifi5") ? enabled5().map(code5) : []), ...(BANDS_ON.has("dect") ? ["102", "101"] : []), ...(BANDS_ON.has("n41") ? ["141"] : [])];
 const trendKeysFor = band => band === "wifi" ? enabledList().map(String) : band === "wifi5" ? enabled5().map(code5)
   : band === "dect" ? ["102", "101"]
-  : band === "n41" ? ["141"] : band === "focus" ? ["900"] : [];
+  : band === "n41" ? ["141"] : band === "focus" ? ["900"]
+  : Object.keys((bandOf(band) || {}).regions || {}).filter(c => ENABLED.has(REGION_KEY[c]));
 function drawTrend(){ for (const b of bandsShown()) drawTrendFor(b); }
 function drawTrendFor(band){
   const c = $("#trend-" + band); if (!c || c.closest("[hidden]")) return;
@@ -1650,6 +1675,10 @@ function renderChips(){
         `5 GHz channel ${c} · ${FC5(c)} MHz · ${n}${DFS5.has(c) ? " · DFS (shared with radar)" : ""}`)).join("") + `<span class="chipsep" aria-hidden="true"></span>`;
     }
     pre = `<button data-p="w5_seen" title="Channels the classifier found busy">Busy</button><button data-p="w5_aps" title="Your UniFi APs' 5 GHz primaries: 36, 108, 149">APs</button><button data-p="w5_none">None</button>`;
+  } else if (GENERIC.has(CTX)) {
+    const B = bandOf(CTX) || {};
+    h = `<span class="ctxlbl">${esc(B.short || CTX)}</span>` + Object.entries(B.regions || {}).map(([code, rg]) => chip("r" + code, esc(rg[0]), "extra", `${rg[0]} · ${rg[1]}–${rg[2]} MHz`)).join("") +
+      (B.about ? `<span class="mutedc" style="font-size:12px;margin-left:8px">${esc(B.about)}</span>` : "");
   } else if (CTX === "n41") {
     const cs = n41Carriers();
     h = `<span class="ctxlbl">n41</span>` + (cs.length ? cs.map(c => chip("c:" + c.id, esc(c.label), c.src === "detected" ? "extra" : "", `${c.src === "detected" ? "Detected by the classifier" : "Your carrier"} · ${c.lo.toFixed(1)}–${c.hi.toFixed(1)} MHz${c.src === "user" ? " · right-click to remove" : ""}`)).join("")
@@ -1680,7 +1709,7 @@ function computeCtx(){
   if (FS) return FS === "focus" ? "wifi" : FS;
   const top = $(".chanbar").getBoundingClientRect().bottom, bot = innerHeight;
   let best = null, area = 0;
-  for (const b of ["wifi", "wifi5", "dect", "n41"]) {
+  for (const b of ["wifi", ...PANELS]) {
     const el = $("#panel-" + b); if (!el || el.hidden) continue;
     const r = el.getBoundingClientRect(), v = Math.max(0, Math.min(r.bottom, bot) - Math.max(r.top, top));
     if (v > area) { area = v; best = b; }
@@ -1790,7 +1819,7 @@ new IntersectionObserver(([e]) => $(".chanbar").classList.toggle("stuck", e.inte
 // ---------- full-screen band view ----------
 // ---------- "Capture I/Q": dwell sessions, their analysis and SigMF downloads ----------
 let IQ = null, IQOPEN = new Set(), IQRES = {}, iqTimer = null;
-const iqBandOf = (lo, hi) => { const c = (lo + hi) / 2; for (const b of ["wifi", "wifi5", "dect", "n41"]) { const B = bandOf(b); if (B && c >= B.f_lo && c <= B.f_lo + B.step * (B.n - 1)) return b; } return null; };
+const iqBandOf = (lo, hi) => { const c = (lo + hi) / 2; for (const b of ["wifi", ...PANELS]) { const B = bandOf(b); if (B && c >= B.f_lo && c <= B.f_lo + B.step * (B.n - 1)) return b; } return null; };
 async function refreshIQ(){
   try { IQ = await j("/api/iq"); } catch(e) { return; }
   const busy = IQ.request && ["queued", "capturing", "analysing"].includes(IQ.request.state) && Date.now() / 1000 - IQ.request.ts < 600;
@@ -2038,7 +2067,7 @@ function renderSdr(){
     <p><b>To fix:</b> reseat the USB cable at both ends, or try another cable or socket. Some USB-C cables are charge-only and carry no data. The scanner reconnects on its own within a few seconds of the ESP32 reappearing.</p>`;
   else if (sdr.state === "error") h += `<p>The ESP32 is plugged in but not answering since <b>${when(since)}</b>. The scanner keeps retrying.</p>
     <p>A power-cycle of the USB sockets usually clears this.</p>`;
-  else h += `<p>No new sweeps since <b>${when(since)}</b>. The capture service may have stopped or hung (try <code>sudo systemctl restart airscan-capture</code> on the Pi), or the ESP32 has stopped answering.</p>`;
+  else h += `<p>No new sweeps since <b>${when(since)}</b>. The capture service may have stopped or hung (try <code>sudo systemctl restart airscan-rx</code> on the Pi), or the ESP32 has stopped answering.</p>`;
   if (sdr.err) h += `<p class="mutedc">Last error: <code>${esc(sdr.err)}</code></p>`;
   if (P.undervolt_now || P.undervolt_since_boot) h += `<p class="warnline">⚠ The Pi ${P.undervolt_now ? "is reporting <b>undervoltage right now</b>" : "has reported undervoltage since it booted"}. A weak power supply can make USB devices drop out. Use a 5 V, 2.5 A or larger supply and a short, thick cable.</p>`;
   if (rec && rec.ts) h += `<p class="mutedc">Last USB power-cycle: ${when(rec.ts)}${rec.auto ? ", automatic" : ""}${rec.ok ? "" : ", failed: " + esc(rec.msg || "")}${sdr.state === "disconnected" && rec.ok ? ". The ESP32 didn't come back, so it is likely the cable or connector." : ""}</p>`;

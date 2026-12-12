@@ -301,9 +301,14 @@ class App:
         return [dict(key=int(k), lo=r[1] - pad, hi=r[2] + pad, label=LABEL.get(int(k), r[0]), dashed=False) for k, r in regs.items()]
     def trend_keys(self):
         if self.band == "wifi": return [str(c) for c in sorted(self.enabled)]
-        return {"dect": ["102", "101"], "n41": ["141"], "focus": ["900"], "wifi5": ["1036", "1108", "1149"]}.get(self.band, [])
+        fixed = {"dect": ["102", "101"], "n41": ["141"], "focus": ["900"], "wifi5": ["1036", "1108", "1149"]}
+        if self.band in fixed: return fixed[self.band]
+        return list((((self.data.meta or {}).get("bands") or {}).get(self.band) or {}).get("regions") or {})   # plugin bands
 
     # ---- drawing helpers ----
+    def band_name(self, b):
+        return BAND_NAME.get(b) or ((((self.data.meta or {}).get("bands") or {}).get(b) or {}).get("short")) or b
+
     def text(self, t, pos, font=None, col=INK, anchor="tl"):
         f = font or self.f_m; img = f.render(str(t), True, col); r = img.get_rect()
         setattr(r, {"tl": "topleft", "tr": "topright", "c": "center", "ml": "midleft", "mr": "midright", "mt": "midtop", "mb": "midbottom"}[anchor], pos)
@@ -361,7 +366,7 @@ class App:
         B = self.band_meta(); L = self.data.latest.get(self.band)
         pygame.draw.rect(self.s, PANEL, rect)
         if not B or not L or not L.get("mean_avg"):
-            self.text("waiting for data…" if B else f"{BAND_NAME[self.band]} not being scanned", rect.center, self.f_m, MUTED, "c"); return
+            self.text("waiting for data…" if B else f"{self.band_name(self.band)} not being scanned", rect.center, self.f_m, MUTED, "c"); return
         win = self.window(B)
         mean = self.resample(dec(L["mean_avg"]), B, win, rect.w); mx = self.resample(dec(L["max_hold"]), B, win, rect.w)
         lo = math.floor(mean.min() / 5) * 5 - 3; hi = math.ceil(mx.max() / 5) * 5 + 2
@@ -479,7 +484,7 @@ class App:
         C = self.data.cls.get(self.band) or {}
         dets = C.get("detections", [])
         lx, y = rect.x + 6, rect.y + 6
-        self.text(f"IDENTIFIED · {BAND_NAME.get(self.band, self.band)}", (lx, y), self.f_s, MUTED); y += 16
+        self.text(f"IDENTIFIED · {self.band_name(self.band)}", (lx, y), self.f_s, MUTED); y += 16
         if not dets: self.text("nothing yet…", (lx, y), self.f_m, MUTED)
         for d in dets[:9]:
             c = hexc(d["color"]); pygame.draw.rect(self.s, c, (lx, y + 3, 9, 9), border_radius=2)
@@ -545,7 +550,7 @@ class App:
         col = (47, 179, 68) if age < 20 else (229, 160, 13) if age < 120 else WARN_C
         pygame.draw.circle(self.s, col, (9, 12), 5)
         scan = (m or {}).get("scan", {})
-        x = self.text(BAND_NAME.get(self.band, self.band), (18, 12), self.f_m, INK, "ml").right + 6
+        x = self.text(self.band_name(self.band), (18, 12), self.f_m, INK, "ml").right + 6
         if scan.get("mode") == "focus":
             lab = f"FOCUS {scan['lo']:g}-{scan['hi']:g}"; r = self.pill_rect(lab); r.midleft = (x, 12); self.pill(lab, r.center, FOCUS_C); x = r.right + 6
         if self.sdr_bad():
@@ -565,7 +570,7 @@ class App:
 
     BUTTONS = ["view", "band", "chans", "zoom", "kind", "more"]
     def button_labels(self):
-        return {"view": ("VIEW", VIEW_NAME[self.view]), "band": ("BAND", BAND_NAME.get(self.band, self.band)),
+        return {"view": ("VIEW", VIEW_NAME[self.view]), "band": ("BAND", self.band_name(self.band)),
                 "chans": ("CHANNELS" if self.band == "wifi" else "RANGE", (f"{len(self.enabled)} · {self.width}" if self.band == "wifi" else RANGE_NAME[self.range_s])),
                 "zoom": ("ZOOM", "select…" if self.zoom_mode else ("on" if self.zoom.get(self.band) else "off")),
                 "kind": ("DETECT", "Peak" if self.kind == "max" else "Avg"), "more": ("MORE", "…")}
@@ -649,7 +654,7 @@ class App:
         if self.panel == "esp" and not self.esp_dev(): self.panel = None; self.say("ESP32 unplugged")
         if self.panel is None:
             for d in ((self.data.hw or {}).get("devices") or []):
-                if d["id"].startswith("esp:") and d.get("prompt") and d["id"] not in self.esp_dismissed:
+                if (d.get("candidate") or d["id"].startswith("esp:")) and d.get("prompt") and d["id"] not in self.esp_dismissed:
                     self.esp_id = d["id"]; self.esp_confirm = False; self.panel = "esp"; break
     def esp_act(self, action, confirm=False):
         q = f"/api/hw/action?device={urllib.parse.quote(self.esp_id)}&action={action}" + ("&confirm=1" if confirm else "")
@@ -844,7 +849,8 @@ class App:
             if b == "view":
                 self.view = VIEWS[(VIEWS.index(self.view) + 1) % len(VIEWS)] if self.view in VIEWS else "split"
             elif b == "band":
-                avail = [x for x in BANDS_ORDER if x in ((self.data.meta or {}).get("bands") or {"wifi": 1})]
+                mb = (self.data.meta or {}).get("bands") or {"wifi": 1}; asg = (self.data.meta or {}).get("assign") or {}
+                avail = [x for x in BANDS_ORDER if x in mb] + [x for x in mb if x not in BANDS_ORDER and asg.get(x)]   # plugin bands in use
                 self.band = avail[(avail.index(self.band) + 1) % len(avail)] if self.band in avail else avail[0]
                 self.sel = None; self.sel_done = False
             elif b == "chans": self.panel = "chans" if self.band == "wifi" else "range"
