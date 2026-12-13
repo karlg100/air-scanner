@@ -3,6 +3,21 @@
 The full narrative, with measurements and dead ends, is in [docs/history.md](docs/history.md).
 
 ## Unreleased (dev)
+- **Band catalogue for the RTL-SDR (and any wide-range I/Q receiver):** 26 opt-in bands in groups, including a
+  whole-range survey (24–1766 MHz every 10 minutes), 315/345 MHz, airband, marine/AIS, NOAA weather, satellites, CB,
+  amateur, FRS/MURS, FM and TV, pagers, LTE downlinks, trunked radio, GPS, Inmarsat and Iridium (docs/hardware.md).
+  Bands can set their own dwell and minimum interval; opt-in bands are never auto-assigned.
+- **902–928 MHz identification:** hopping networks over many sweeps, named as ERT meters, LoRa/Meshtastic or a
+  smart-meter mesh, and Wi-Fi HaLow (802.11ah) blocks. rtl_433 rotates four 915 MHz windows to catch ERT meters, and
+  listens on 315 and 345 MHz.
+- **Security:** every web API request now checks its Host header, which stops DNS rebinding (`AIRSCAN_HOSTS` adds
+  names). Every POST checks its Origin, which stops cross-site requests from other web pages. Request bodies are
+  capped at 1 MB.
+- **Fixes:**
+  - Durations and deadlines use the monotonic clock. NTP stepping the Pi's clock after boot showed a 223 s sweep
+    "cycle" and could cut captures short.
+  - The RTL-SDR treats empty reads as unplugged, and closing it twice no longer frees it twice.
+  - Stitching keeps narrow peaks on coarse grids and no longer builds a grid × LO matrix (150 MB for the survey).
 - **README: AI assistants (MCP)**: what the tools cover; setup for Claude Code, Claude Desktop, Codex, ChatGPT (via
   Secure MCP Tunnel) and OpenCode; an example agent session; use cases.
 - **Demodulating captured bursts** (`iqdemod.py`; MCP tools `demodulate` and `get_iq_samples`; `/api/iq/demod`,

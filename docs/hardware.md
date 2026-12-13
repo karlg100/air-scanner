@@ -40,6 +40,25 @@ links, and prices and listings change, so any equivalent part works.
 | 868 MHz ISM (EU) | – | – | yes |
 | 915 MHz ISM (US) | – | – | yes |
 | 1090 MHz ADS-B | – | – | yes |
+| The catalogue below (opt-in) | – | – | yes |
+
+**The band catalogue (RTL-SDR and other wide-range I/Q receivers).** These bands are opt-in. Every band adds tunings
+to the receiver's cycle, so none is assigned automatically; tap the ones you want in the receiver's hardware panel,
+where they're grouped. US allocations unless marked EU.
+
+| Group | Bands |
+| --- | --- |
+| Survey | Whole-range survey, 24–1766 MHz at 100 kHz, every 10 minutes (like `rtl_power`): where anything transmits |
+| Sensors, remotes and meters | 315 MHz (key fobs, tyre sensors, garage doors), 345 MHz (Honeywell/2GIG alarm sensors), plus 433 / 868 (EU) / 915 MHz |
+| Phones and cellular | Pagers 929–932, LTE 700 downlinks (bands 12/17, 13, 14 FirstNet), 850 MHz downlinks (band 5), 800 MHz trunked radio, UHF business/public safety 450–470 |
+| Aviation | Airband voice and ACARS 118–137, plus ADS-B 1090 |
+| Maritime and weather | Marine VHF and AIS 156–162, NOAA Weather Radio 162.40–162.55, weather satellites 137–138, radiosondes 400–406 |
+| Amateur and personal radio | CB 27 MHz, 2 m, 70 cm, FRS/GMRS, MURS/VHF business, PMR446 (EU) |
+| Broadcast | FM 88–108, VHF TV (ch 7–13), UHF TV (ch 14–36), DAB (EU) |
+| Satellites and navigation | GPS L1 / Galileo E1 (needs an active antenna via the bias tee), Inmarsat, Iridium |
+
+rtl_433 also listens on 315 and 345 MHz when those bands are assigned. On 915 MHz it rotates over four 1 MHz windows
+(915.0, 912.6, 917.4, 910.6), because Itron ERT meters hop across 910–920 MHz.
 
 A minimal build is a Pi, a supply, a card and one XIAO ESP32-C5.
 On a Pi 5, the PiTFT needs its overlay (`pitft35-resistive`) and works the same way, but it hasn't been tested there.
