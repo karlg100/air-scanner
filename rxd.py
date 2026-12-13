@@ -112,7 +112,7 @@ class Supervisor:
         m = dict(self.db.execute("SELECT key, value FROM meta"))
         a = BD.read_assign(m)
         for rid in new:
-            got = [b for b in BD.BAND_ORDER if a.get(b) is None and BD.support(rid, b) == "yes"]
+            got = [b for b in BD.BAND_ORDER if a.get(b) is None and BD.support(rid, b) == "yes" and BD.BANDS[b].get("auto", True)]
             for b in got: a[b] = rid
             if got:
                 log.info("%s: sweeping %s (nobody else was)", rid, ", ".join(got))

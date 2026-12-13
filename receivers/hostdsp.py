@@ -66,9 +66,22 @@ def stitch(freq, plan, per_lo):
     if plan.get("join") == "split" and len(los) == 2:
         sels = [freq < plan["split"], freq >= plan["split"]]
     else:
-        L = np.array(los, dtype=float); pick = np.abs(freq[:, None] - L[None, :]).argmin(1)
+        L = np.array(los, dtype=float); order = np.argsort(L); Ls = L[order]
+        pick = order[np.searchsorted((Ls[1:] + Ls[:-1]) / 2, freq)]    # nearest LO; no grid x LO matrix (the survey has 1000+ LOs)
         sels = [pick == k for k in range(len(los))]
+    step = float(freq[1] - freq[0]) if len(freq) > 1 else 0.0
     for lo, sel in zip(los, sels):
         ax, v = per_lo[lo]
-        out[sel] = np.interp(freq[sel], ax, v)
+        if not sel.any() or not len(ax): continue
+        dax = float(np.median(np.diff(ax))) if len(ax) > 1 else step
+        if step > 1.5 * dax:                              # grid coarser than the FFT bins: keep each cell's strongest bin,
+            f = freq[sel]                                 # so a narrow carrier between grid points isn't lost
+            a = np.searchsorted(ax, f - step / 2); b = np.searchsorted(ax, f + step / 2)
+            out_sel = np.empty(len(f), np.float32)
+            for i, (s0, s1) in enumerate(zip(a, b)):
+                s0 = min(s0, len(v) - 1); s1 = min(max(s1, s0 + 1), len(v))
+                out_sel[i] = v[s0:s1].max()
+            out[sel] = out_sel
+        else:
+            out[sel] = np.interp(freq[sel], ax, v)
     return out

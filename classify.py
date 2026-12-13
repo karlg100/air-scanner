@@ -50,7 +50,8 @@ DECT_EU = [1881.792 + 1.728 * n for n in range(10)]
 
 COLORS = {"wifi": "#2563eb", "wifi_dsss": "#0891b2", "ble_adv": "#db2777", "bt_hop": "#9333ea",
           "zigbee": "#16a34a", "cw": "#dc2626", "wideband": "#ea580c", "microwave": "#b45309",
-          "spur": "#64748b", "dect": "#7c3aed", "cell": "#0369a1", "unknown_burst": "#a16207"}
+          "spur": "#64748b", "dect": "#7c3aed", "cell": "#0369a1", "unknown_burst": "#a16207",
+          "halow": "#0ea5e9", "hop": "#65a30d", "meter": "#4d7c0f", "lora": "#84cc16", "known": "#475569"}
 
 
 def lin(db):
@@ -432,6 +433,10 @@ def classify(mean, mx, f_lo, step, ts=None, band="wifi", aps=None):
                              f"peaks {float(ex[r].max()):.0f} dB above its neighbours at {fpk:.2f} MHz" + (f", {w:.1f} MHz wide" if w >= 1.5 else "")))
             claim(fa - 0.5, fb + 0.5)
 
+    # ---------- 902-928 MHz: hopping networks (meters, LoRa) and Wi-Fi HaLow, before the generic pass ----------
+    if generic and g.f[0] < 928 and g.f[-1] > 902 and g.step < 0.1:
+        for d in ism900(g, M, X):
+            dets.append(d); claim(d["lo"], d["hi"]) if d.get("claim", True) else None
     # ---------- bands without a classifier of their own (sub-GHz ISM, ADS-B, a focus range away from 2.4 GHz) ----------
     if generic:
         dets += generic_band(g, M, X, band, is_claimed)
@@ -450,8 +455,104 @@ def classify(mean, mx, f_lo, step, ts=None, band="wifi", aps=None):
     return dict(floor=round(floor, 1), sweeps=int(M.shape[0]), detections=dets)
 
 
+HALOW_W = (1.0, 2.0, 4.0, 8.0, 16.0)
+
+
+def ism900(g, M, X, thr=8.0):
+    """902-928 MHz: what a single sweep can't show. A frequency-hopping network lights a different narrow channel each
+    time it transmits, so over many sweeps it appears as many slots, each lit now and then. Their grid and widths tell
+    utility-meter broadcasts (Itron ERT: narrow, 910-920 MHz), LoRa/Meshtastic (125 kHz chirps on LoRaWAN's 200 kHz grid)
+    and smart-meter mesh networks (hopping the whole band) apart. Wi-Fi HaLow (802.11ah) shows as bursty, flat-topped
+    1/2/4/8/16 MHz OFDM blocks."""
+    out = []
+    sel = (g.f >= 902) & (g.f <= 928)
+    if M.shape[0] < 5 or sel.sum() < 20: return out
+    f = g.f[sel]; Xs = X[:, sel]; step = g.step
+    base_r = np.median(Xs, 1, keepdims=True)                  # each sweep's own peak-hold noise level: peak-hold noise
+    hot = Xs - base_r >= thr                                   # sits well above the average spectrum's (sweeps x bins)
+    duty = hot.mean(0)
+    # --- wide flat bursty blocks: HaLow ---
+    wide_runs = []
+    for row in range(hot.shape[0]):
+        h = np.where(hot[row])[0]
+        if not len(h): continue
+        for r in np.split(h, np.where(np.diff(h) > 1)[0] + 1):
+            w = (r[-1] - r[0] + 1) * step
+            if w >= 0.8:
+                flat = float(np.std(Xs[row, r[len(r) // 8: len(r) - len(r) // 8 or None]]))
+                wide_runs.append((f[r[0]] - step / 2, f[r[-1]] + step / 2, w, flat))
+    if wide_runs:
+        # group by centre (within 0.5 MHz) and width class
+        groups = {}
+        for a, b, w, flat in wide_runs:
+            cls = min(HALOW_W, key=lambda c: abs(np.log2(w / c)))
+            key = (round((a + b) / 2 / 0.5) * 0.5, cls)
+            groups.setdefault(key, []).append((a, b, w, flat))
+        for (c, cls), rs in sorted(groups.items(), key=lambda kv: -len(kv[1])):
+            n = len(rs); dty = n / M.shape[0]
+            flat = float(np.median([r[3] for r in rs])); w = float(np.median([r[2] for r in rs]))
+            if dty > 0.9 or n < 2: continue                  # always on: not packet Wi-Fi (handled by the generic pass)
+            fits = abs(np.log2(w / cls)) < 0.35 and flat < 4
+            out.append(_det("halow", f"Wi-Fi HaLow (802.11ah) · {cls:g} MHz channel" if fits else f"Wideband bursts · {w:.1f} MHz",
+                            c - w / 2, c + w / 2, "likely" if fits and n >= 3 else "possible",
+                            f"{n} bursts {w:.2f} MHz wide around {c:.1f} MHz in {dty * 100:.0f}% of sweeps, "
+                            f"{'flat-topped like OFDM' if flat < 4 else 'uneven top'} (±{flat:.1f} dB)"
+                            + ("; HaLow uses 1, 2, 4, 8 or 16 MHz channels in 902-928 MHz" if fits else ""),
+                            duty=round(dty, 2)))
+    # --- narrow intermittent slots: hopping ---
+    narrow = []
+    for row in range(hot.shape[0]):
+        h = np.where(hot[row])[0]
+        if not len(h): continue
+        for r in np.split(h, np.where(np.diff(h) > 1)[0] + 1):
+            w = (r[-1] - r[0] + 1) * step
+            if w <= 0.4: narrow.append((float(f[r[0]] + f[r[-1]]) / 2, w))      # the burst's centre: flat chirps have no peak bin
+    if len(narrow) < 8: return out
+    cen = np.array([c for c, _ in narrow]); wid = np.array([w for _, w in narrow])
+    q = max(step, 0.025)
+    slots, counts = np.unique(np.round(cen / q) * q, return_counts=True)
+    steady = {float(s_) for s_ in slots if duty[np.argmin(np.abs(f - s_))] > 0.6}      # always-on carriers aren't hops
+    hop = np.array([s_ for s_ in slots if float(s_) not in steady])
+    if len(hop) < 8 or hop.max() - hop.min() < 2.0: return out
+    d = np.diff(np.sort(hop)); d = d[d > q * 0.5]
+    spacing = float(np.median(d)) if len(d) else 0.0
+    w_med = float(np.median(wid))
+    lora_grid = np.mean(np.abs(((hop - 902.3) / 0.2) - np.round((hop - 902.3) / 0.2)) < 0.2)
+    in_ert = np.mean((hop >= 909.8) & (hop <= 920.2))
+    lo_, hi_ = float(hop.min()) - w_med, float(hop.max()) + w_med
+    ev = (f"{len(hop)} different channels lit {len(cen)} times over {M.shape[0]} sweeps, {hop.min():.2f}-{hop.max():.2f} MHz, "
+          f"each about {w_med * 1000:.0f} kHz wide, typical spacing {spacing * 1000:.0f} kHz")
+    if lora_grid > 0.7 and 0.08 <= w_med <= 0.25:
+        out.append(_det("lora", "LoRa / LoRaWAN / Meshtastic (hopping on the 200 kHz grid)", lo_, hi_, "likely",
+                        ev + "; on LoRaWAN's US uplink grid (902.3 + 0.2 n MHz) with 125 kHz chirp widths"))
+    elif in_ert > 0.8 and w_med <= 0.15:
+        out.append(_det("meter", "Utility meters: ERT-style broadcasts (910-920 MHz)", lo_, hi_, "likely",
+                        ev + "; narrow bursts hopping 910-920 MHz are what Itron ERT gas, water and electric meters send "
+                        "(rtl_433 decodes them: SCM, SCM+, IDM)"))
+    else:
+        out.append(_det("hop", "Frequency-hopping network (likely a smart-meter mesh)", lo_, hi_, "likely" if len(hop) >= 15 else "possible",
+                        ev + "; meter mesh networks (Itron, Landis+Gyr Gridstream, Aclara) hop across 902-928 MHz like "
+                        "this. Capture one and use demodulate for its FSK rate and deviation"))
+    return out
+
+
 def _fmt_w(w):
     return f"{w * 1000:.0f} kHz" if w < 1 else f"{w:.2f} MHz"
+
+
+def us_tv_channel(f):
+    """US TV channel for a frequency in MHz (ATSC), or None."""
+    for lo, first, last in ((54, 2, 4), (76, 5, 6), (174, 7, 13), (470, 14, 36)):
+        n = first + int((f - lo) // 6)
+        if first <= n <= last and lo <= f: return n
+    return None
+
+
+def _fill(label, fpk, fc):
+    """known-signal label templates: {f} peak frequency (MHz), {tvch} US TV channel."""
+    if "{" not in label: return label
+    try: return label.format(f=fpk, tvch=us_tv_channel(fc) or "?")
+    except (KeyError, IndexError, ValueError): return label
 
 
 def generic_band(g, M, X, band, is_claimed=lambda a, b: False):
@@ -476,7 +577,7 @@ def generic_band(g, M, X, band, is_claimed=lambda a, b: False):
         w = fb - fa
         hit = next((kn for kn in known if kn[0] - step <= fpk <= kn[1] + step), None)
         if hit:
-            label, conf = hit[2], "likely" if on > 0.05 else "possible"
+            label, conf = _fill(hit[2], fpk, (fa + fb) / 2), "likely" if on > 0.05 else "possible"
             ev = f"{hit[3]}; " if len(hit) > 3 and hit[3] else ""
         elif steady and w <= max(0.05, 4 * step):
             label, conf, ev = "Continuous narrowband carrier", "likely", ""

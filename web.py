@@ -1146,6 +1146,11 @@ def band_coverage(dev):
             parts = [f"{max(lo, B['f_lo']):.0f}–{min(hi, B['f_hi']):.0f}" for lo, hi in BD.RECEIVERS[dev]["rx"] if min(hi, B["f_hi"]) > max(lo, B["f_lo"])]
             out.append(f"{name} ({', '.join(parts)} MHz only)")
         else: out.append(name)
+    if len(out) > 12:                                                    # a wide-range receiver: summarise by group
+        groups = {}
+        for b in BD.BAND_ORDER:
+            if BD.support(dev, b) != "no": groups[BD.BANDS[b].get("group") or "Other"] = groups.get(BD.BANDS[b].get("group") or "Other", 0) + 1
+        return f"{len(out)} bands: " + ", ".join(f"{g} ({n})" for g, n in sorted(groups.items(), key=lambda kv: BD.GROUP_ORDER.index(kv[0]) if kv[0] in BD.GROUP_ORDER else 99))
     return ", ".join(out) or "none of the configured bands (focus mode only)"
 
 
@@ -1181,11 +1186,17 @@ def hw_status(force=False):
         out_ = []
         for b in BD.BAND_ORDER:
             if not any(BD.support(d, b) != "no" for d in BD.RECEIVERS): continue
-            sup = BD.support(dev, b); owner = assign.get(b)
-            out_.append(dict(id=b, label=BD.BANDS[b]["short"], on=owner == dev, supported=sup, range=f"{BD.BANDS[b]['f_lo']:g}–{BD.BANDS[b]['f_hi']:g} MHz",
+            sup = BD.support(dev, b); owner = assign.get(b); B = BD.BANDS[b]
+            if sup == "no" and not B.get("auto", True): continue        # the catalogue only lists what this receiver hears
+            out_.append(dict(id=b, label=B["short"], on=owner == dev, supported=sup, range=f"{B['f_lo']:g}–{B['f_hi']:g} MHz",
+                             group=B.get("group") or "Other", region=B.get("region"), about=B.get("about", ""), title=B["label"],
+                             every_s=B.get("every_s"),
                              note=BD.support_note(dev, b) or (f"now swept by the {BD.RECEIVERS[owner]['name']}" if owner and owner != dev else "")))
+        gi = lambda g: BD.GROUP_ORDER.index(g) if g in BD.GROUP_ORDER else len(BD.GROUP_ORDER)
+        out_.sort(key=lambda o: gi(o["group"]))                       # stable: band order within each group
         return dict(key="bands", label="Bands to scan", type="pills", value=[b for b in BD.BAND_ORDER if assign.get(b) == dev], options=out_,
-                    help="Tap to give a band to this receiver (it moves from the other one). Greyed-out bands are outside what this receiver can hear.")
+                    help="Tap to give a band to this receiver (it moves from the other one). Greyed-out bands are outside what this receiver can hear. "
+                         "Each band adds tunings to the receiver's cycle, so pick the ones you want to follow; the survey runs every 10 minutes.")
 
     def bands_line(dev):
         bs = [BD.BANDS[b]["short"] for b in BD.BAND_ORDER if assign.get(b) == dev]

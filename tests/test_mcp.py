@@ -112,7 +112,7 @@ def test_end_to_end_against_a_running_scanner(tmp_path):
         sim = next(d for d in hw["devices"] if d["id"] == "sim0")
         assert sim["ranges"] == [[24, 6000]] and sim["range_label"] == "24–6000 MHz"
         det = dict(map(tuple, sim["details"]))
-        assert det["Can scan"] == "24–6000 MHz" and "433 MHz" in det["Bands it can sweep"] and "Receives" not in det
+        assert det["Can scan"] == "24–6000 MHz" and det["Bands it can sweep"].startswith("34 bands: Survey (1)") and "Sensors, remotes and meters (5)" in det["Bands it can sweep"] and "Receives" not in det
         assert all(o["range"].endswith(" MHz") for o in next(c for c in sim["config"] if c["type"] == "pills")["options"])
         err, h = call("get_hardware"); assert next(d for d in h["devices"] if d["id"] == "sim0")["can_scan_mhz"] == [[24, 6000]]
 

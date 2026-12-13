@@ -14,8 +14,12 @@ import numpy as np
 
 log = logging.getLogger("airscan.rtl433")
 
-# band -> (centre MHz, sample rate Hz). rtl_433's defaults: 433.92 at 250 kHz; 868/915 want 1 MHz for FSK sensors.
-LISTEN = {"ism433": (433.92, 250e3), "ism868": (868.3, 1.024e6), "ism915": (915.0, 1.024e6)}
+# band -> [(centre MHz, sample rate Hz)], taken in turn. rtl_433's defaults: 433.92 at 250 kHz; 868/915 want 1 MHz for
+# FSK sensors. Itron ERT meters (SCM, SCM+, IDM) hop across 910-920 MHz, so 915 rotates over four 1 MHz windows there.
+LISTEN = {"ism433": [(433.92, 250e3)], "ism868": [(868.3, 1.024e6)],
+          "ism915": [(915.0, 1.024e6), (912.6, 1.024e6), (917.4, 1.024e6), (910.6, 1.024e6)],
+          "ism315": [(315.0, 1.024e6)], "sec345": [(345.0, 1.024e6)]}
+_turn = {}
 STD = {"time", "model", "id", "channel", "mod", "freq", "freq1", "freq2", "rssi", "snr", "noise", "protocol"}
 
 
@@ -72,7 +76,8 @@ def decode_stream(chunks, fs, fc, timeout=15):
 
 def listen(rx, band, seconds):
     """Tune `rx` to the band's rtl_433 frequency and decode for `seconds`."""
-    fc_want, fs_want = LISTEN[band]
+    opts = LISTEN[band]; i = _turn.get(band, 0); _turn[band] = i + 1
+    fc_want, fs_want = opts[i % len(opts)]
     code, fs = _pick(rx.caps.rates, fs_want)
     fc = rx.tune(fc_want)
     return decode_stream(rx.stream(None, code, seconds), fs, fc)
