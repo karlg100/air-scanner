@@ -30,6 +30,8 @@ Each endpoint clamps the window to its own limits.
 | `GET /api/hw` | `force=1` to refresh | Hardware chips (receivers also carry `ranges` `[[lo, hi], …]` MHz and `range_label`, plus "Can scan" and "Bands it can sweep" detail rows): every receiver (`receiver: true`, built from its plugin's status, settings form and actions), devices the plugins found that aren't receivers yet (`candidate: true`, e.g. a new ESP32 to flash; `prompt: true` asks the user), Bluetooth, Pi Wi-Fi, touchscreen, power, USB; each with details, config fields, actions and a running `job` |
 | `GET /api/iq` | – | `{request, sessions}`: the current or last I/Q dwell request, and saved sessions (newest first) |
 | `GET /api/iq/result` | `id` | The full analysis of one I/Q session |
+| `GET /api/iq/demod` | `id`; a burst: `group` and `example` (from the analysis), or `cap`, `start`, `n`; optional `center_mhz`, `bw_khz`, `burst_only=1`, `mode=auto\|ook\|fsk\|fm\|am` | Demodulate a burst to pulses, symbols and bits (see [mcp.md](mcp.md): the `demodulate` tool) |
+| `GET /api/iq/samples` | as `/api/iq/demod`, plus `format=pairs\|base64`, `max_samples`, `raw=1` | Raw I/Q of a burst: tuned, filtered and decimated, or as captured |
 | `GET /api/iq/file` | `id`, `ext=sigmf-meta\|sigmf-data` | Download the SigMF files |
 
 ## Changing things

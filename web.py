@@ -256,6 +256,18 @@ def cross_check_decoded(dets, band, t0, t1):
     dets.sort(key=lambda d: (order.get(d["confidence"], 3), d["lo"]))
     return dets
 
+def iq_selection(q):
+    """Query string -> iqdemod.pick() keywords: a burst by analysis group/example, or by capture segment/start/n,
+    and optionally the centre and bandwidth to tune to."""
+    out = {}
+    for k in ("group", "example", "cap", "start", "n"):
+        if q.get(k) not in (None, ""): out[k] = int(q[k])
+    for k in ("center_mhz", "bw_khz"):
+        if q.get(k) not in (None, ""): out[k] = float(q[k])
+    if q.get("burst_only") == "1": out["burst_only"] = True
+    return out
+
+
 # ---- API tokens for the MCP endpoint (see apitokens.py) ----
 def token_list():
     import apitokens
@@ -1648,6 +1660,16 @@ class H(BaseHTTPRequestHandler):
                     res = iq_list()
                 elif u.path == "/api/iq/result":
                     res = iq_result(q.get("id", ""))
+                elif u.path in ("/api/iq/samples", "/api/iq/demod"):
+                    import iqdemod
+                    try:
+                        S = iqdemod.load(IQ_DIR, q.get("id", ""))
+                        sel = iq_selection(q)
+                        res = iqdemod.samples(S, fmt=q.get("format", "pairs"), max_samples=q.get("max_samples") and int(q["max_samples"]),
+                                              channelised=q.get("raw") != "1", **sel) if u.path == "/api/iq/samples" \
+                            else iqdemod.demodulate(S, mode=q.get("mode", "auto"), **sel)
+                    except iqdemod.DemodError as e:
+                        return self.send(400, json.dumps(dict(error=str(e))), "application/json")
                 elif u.path == "/api/iq/file":
                     i, ext = q.get("id", ""), q.get("ext", "")
                     if not i.replace("-", "").isdigit() or ext not in ("sigmf-data", "sigmf-meta"): return self.send(400, "bad file", "text/plain")

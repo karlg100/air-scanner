@@ -20,7 +20,8 @@ BASE = os.environ.get("AIRSCAN_URL", "http://127.0.0.1:%s" % os.environ.get("AIR
 INSTRUCTIONS = """ESP Air Scanner: a Raspberry Pi watching the radio spectrum with receiver plugins (ESP32 / ESP32-C5 running ESP-SDR,
 RTL-SDR dongles). Bands: Wi-Fi 2.4 GHz (wifi), Wi-Fi 5 GHz (wifi5), DECT, cellular n41, 433/868/915 MHz ISM, 1090 MHz ADS-B,
 plus a focus range. Levels are relative dB at fixed gain unless a band shows a dBm calibration.
-Start with get_status, then whats_on_the_air for a band. Detections carry a confidence: decoded / radio (confirmed from
+Start with get_status, then whats_on_the_air for a band. To identify an unknown signal: focus on it (set_scan_mode), capture_iq,
+then demodulate its bursts (and get_iq_samples for custom analysis). Detections carry a confidence: decoded / radio (confirmed from
 packets) > high > likely > possible (spectral shape only). Times are Unix seconds; most tools take `seconds` (a window
 ending now) or `t0`/`t1`. Actions change the live system: ask the user before flashing firmware, power-cycling USB,
 turning radios off or relabelling their networks."""
@@ -337,6 +338,44 @@ def t_iq_get(a):
         return x
     out = slim(r); out["files_url"] = {e: f"{BASE}/api/iq/file?id={a['id']}&ext={e}" for e in ("sigmf-meta", "sigmf-data")}
     return out
+
+
+SEL = dict(id=dict(type="string", description="Capture id from capture_iq / list_iq_captures"),
+           group=dict(type="integer", description="Burst group index in get_iq_capture's groups (default 0)"),
+           example=dict(type="integer", description="Example burst within the group (default 0)"),
+           cap=dict(type="integer", description="Or: capture segment index (per_capture.i), instead of group"),
+           start=dict(type="integer", description="With cap: first sample of the burst in that segment"),
+           n=dict(type="integer", description="With cap: burst length in samples"),
+           center_mhz=dict(type="number", description="Tune to this frequency (default: the group's centre)"),
+           bw_khz=dict(type="number", description="Filter bandwidth (default: 1.5x the group's width, at least 50 kHz)"),
+           burst_only=dict(type="boolean", description="Only the example burst, not its whole capture segment (default false: "
+                                                       "an on-off keyed packet is many short bursts, so the segment is what demodulates)"))
+
+
+def _sel(a):
+    return {k: (("1" if a[k] else None) if isinstance(a[k], bool) else a[k]) for k in SEL if a.get(k) is not None}
+
+
+@tool("demodulate", "Demodulate a burst", "Turn a burst from an I/Q capture into pulses, symbols and bits, to work out a signal the "
+      "built-in decoders don't know. Tunes to the burst, filters and decimates, then: OOK/ASK -> pulse and gap widths "
+      "(clustered, like rtl_433 -A), line code (PWM / PPM / NRZ, with a Manchester decode when it fits), bits per packet "
+      "with repeats; FSK -> frequency levels, deviation, symbol rate, bits, preamble and the sync word after it. Narrow "
+      "OOK/FSK bursts also go to rtl_433 (if installed) to try its 200+ device decoders. Envelope (and frequency) traces "
+      "are included. Bit conventions follow rtl_433 (PWM short pulse = 1). Use after capture_iq / get_iq_capture.",
+      dict(SEL, mode=dict(type="string", enum=["auto", "ook", "fsk", "fm", "am"], description="Default auto")), ["id"])
+def t_demod(a):
+    return api("GET", "/api/iq/demod", dict(_sel(a), mode=a.get("mode")), timeout=90)
+
+
+@tool("get_iq_samples", "Raw I/Q samples", "Raw complex samples of a burst from an I/Q capture, tuned to its centre, filtered and "
+      "decimated (or raw=true for the receiver's samples as captured). 'pairs': up to 1024 [I, Q] int8 pairs; 'base64': up "
+      "to 16384 samples as SigMF ci8. Includes the sample rate, centre and scale. For custom analysis when demodulate "
+      "isn't enough; the full recording is the SigMF file (get_iq_capture's files_url).",
+      dict(SEL, format=dict(type="string", enum=["pairs", "base64"]), max_samples=dict(type="integer"),
+           raw=dict(type="boolean", description="Unfiltered samples at the capture rate")), ["id"])
+def t_samples(a):
+    return api("GET", "/api/iq/samples", dict(_sel(a), format=a.get("format"), max_samples=a.get("max_samples"),
+                                              raw="1" if a.get("raw") else None), timeout=60)
 
 
 @tool("configure_receiver", "Configure a receiver or device", "Change a setting shown on a hardware card: key 'enabled' (true/false), "
