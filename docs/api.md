@@ -19,7 +19,7 @@ Each endpoint clamps the window to its own limits.
 | `GET /api/classify` | `band`, `seconds` (20–1800, default 120) | Detections from the spectral classifier, cross-checked with decoders and the radio |
 | `GET /api/classify_timeline` | `band`, window | Detections per time slice (waterfall outlines, "What's on the air") |
 | `GET /api/rawcap` | window (default 15 min) | Decoder results from raw captures, summarised per band; `decoded.devices` lists what listeners (rtl_433) decoded per band |
-| `GET /api/modem` | window (default 30 min) | C5 radio survey: `networks`, `channels`, `labels`, `zigbee` (the 802.15.4 survey always looks back 6 h) |
+| `GET /api/modem` | window (default 30 min) | C5 radio survey: `networks` (each with `owner`, `owner_why`, `ap_id`, `ap_name`, `ssid_name`), `owners` (`aps`, `ssids`, `pi`: who owns what), `channels`, `labels`, `zigbee` (the 802.15.4 survey always looks back 6 h) |
 | `GET /api/ble` | window (default 5 min) | Passive BLE scan summary |
 | `GET /api/pilink` | `seconds` | Pi Wi-Fi link history |
 | `GET /api/quiet` | `seconds` | Quiet-radio periods |
@@ -40,6 +40,7 @@ Each endpoint clamps the window to its own limits.
 | `POST /api/quiet/end` | – | Turn them back on now |
 | `POST /api/events` | JSON `{text, ts}` adds; `{id, text?, ts?}` edits | Event tags |
 | `POST /api/events/delete` | JSON `{id}` | Delete a tag |
+| `POST /api/netlabel` | JSON `{kind, key, owner?, name?}` | Label a network: `kind` `ap` (key = `ap_id` from `owners.aps`), `ssid` or `bssid`; `owner` `mine`, `neighbour` or `auto`; `name` (`""` clears it) |
 | `POST /api/hw/config` | JSON `{device, key, value}` | `enabled` (receiver on/off), `bands` (assignment), or any key in that receiver's settings form (validated against the plugin's min/max; e.g. `gain`, `dwell_ms`, `raw_every`, the C5's survey intervals, the RTL-SDR's `ppm` and `bias_tee`) |
 | `POST /api/hw/action` | JSON `{device, action, confirm?}` | For receivers and devices: `identify`, `flash` (needs `confirm`), `reset`, `hard_reset`, `restart` (its scanner worker), `recover` (USB power-cycle), `ignore`/`unignore`, or a plugin's own action. These are queued for the supervisor (`rx_cmd`); progress shows as the device's `job`. Others: `restart` (Bluetooth scan, touchscreen app), `quiet15`, `radio_on`, `backlight`. |
 | `POST /api/sdr/recover` | – | Power-cycle USB and reconnect the ESP32 |

@@ -38,8 +38,8 @@ git clone https://github.com/karlg100/air-scanner.git ~/air-scanner-src
 
 `scripts/install.sh` is idempotent. It:
 - copies the application files and `firmware/` to `~/air-scanner` (data and logs are left alone);
-- creates `ap_names.json` and `ap_radios.json` from the `.example` files if they don't exist. Edit them to name your
-  own access points: BSSID octets 2–5 to a name, and each AP's channels. They stay on the Pi and aren't committed;
+- leaves any existing `ap_names.json` / `ap_radios.json` alone. Neither is needed: your access points are found
+  automatically and you name them on the web page ([user-guide.md](user-guide.md#your-networks));
 - installs `systemd/*.service` into `/etc/systemd/system` and rewrites `/home/pi` and `User=pi` to the current user;
   replaces the two capture services from before plugins (`airscan-capture`, `airscan-capture5`) with `airscan-rx`;
 - installs the files under `system/`: the touch-driver module, persistent journald, the hardware watchdog, udev rules

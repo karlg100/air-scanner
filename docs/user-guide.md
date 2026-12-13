@@ -95,6 +95,26 @@ Tips:
 - **Automatic tags:** the system adds its own for gain changes, band moves and receivers switched on or off, because
   those change what the levels mean.
 
+### Your networks
+
+Under the 2.4 GHz **Networks heard by the radio** table, **Your networks** lists every access point and SSID the
+receiver's own radio has heard (an ESP32-C5 receiver is needed for this), and which ones are yours.
+
+- **Found automatically:** the Pi's own Wi-Fi link tells it which network is yours.
+  - The SSID the Pi is connected to is yours.
+  - So is every access point broadcasting that SSID, and everything else those APs broadcast (an IoT or hidden SSID).
+  - Everything else counts as a neighbour.
+  - It works with any brand of AP: an AP's several BSSIDs are grouped by how close their addresses are.
+  - On Ethernet with Wi-Fi off, nothing is marked as yours until you mark it.
+- **Change it:** set an AP or an SSID to **yours** or **neighbour**, or back to **auto**.
+  - Marking an SSID as yours makes every AP carrying it yours.
+  - Marking an AP as a neighbour (a flat downstairs on the same SSID name, say) overrides that.
+- **Name things:** give your APs names (Basement, 2nd Floor), and label neighbours' APs and SSIDs if you like. The
+  names show in the networks tables, the decoded-address tables and the classifier's evidence.
+
+An old `ap_names.json` (BSSID bytes 2–5 → name) is imported once as names. Labels are stored in the database
+(`net_labels`), not in a file.
+
 ### Hardware bar and settings
 Click a chip to see its details, settings and actions. Receivers are plug and play: plug one in and it appears here within
 a few seconds, gets the bands nobody else sweeps, and starts scanning. Each one is run by a plugin

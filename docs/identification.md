@@ -31,7 +31,9 @@ It works on the sweeps in the selected window, at 0.3125 MHz resolution.
 - **DECT:** carriers snapped to the 1.728 MHz grid (EU 0–9, US DECT 6.0 1–5).
 - **n41:** detected blocks with the nearest standard width; wider than 20 MHz is labelled 5G NR.
 - **Receiver spurs:** steady narrow lines at the LO and at n×40 MHz (ESP32) or n×48 MHz (C5), labelled "ignore".
-- **Matching to your APs:** detections are matched to AP names using live survey results, falling back to `ap_radios.json`.
+- **Matching to your APs:** detections are matched to your APs' channels from live survey results (which APs are yours
+  is worked out by `netlabels.py`; see [user-guide.md](user-guide.md#your-networks)), falling back to an optional
+  `ap_radios.json`.
 - **Limitation:** overlapping Wi-Fi channels in a crowded 2.4 GHz band can't be separated from the spectrum shape. The
   decoders and the radio survey settle it.
 
