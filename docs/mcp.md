@@ -9,7 +9,9 @@ refused, and flashing needs an explicit confirmation, just as on the page.
 
 ## Connecting
 
-The server is `mcp_server.py`. It has no dependencies beyond the app's own and speaks two transports.
+The server is `mcp_server.py`. It has no dependencies beyond the app's own and speaks two transports. Setup for each
+harness (Claude Code, Claude Desktop, Codex, ChatGPT, OpenCode) is in the
+[README](../README.md#connect-your-assistant); the two routes are explained here.
 
 ### Claude Desktop (or any stdio client), through SSH
 
