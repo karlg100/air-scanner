@@ -132,3 +132,11 @@ Not in the repository:
 - `data/`: SQLite database, I/Q sessions, touchscreen state.
 - `logs/`: flasher logs.
 - SSH keys.
+
+## License
+
+ESP Air Scanner is free software under the [GNU General Public License v3.0](LICENSE): you can use, study, share and
+change it, and if you distribute a modified version you share its source under the same licence. The firmware images
+in `firmware/` are builds of ESP-SDR, also GPL-3.0; [firmware/README.md](firmware/README.md) links the exact source of
+each one.
+

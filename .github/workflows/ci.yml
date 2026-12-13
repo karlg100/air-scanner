@@ -52,7 +52,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Package firmware images
         run: |
-          cd firmware && for d in esp32*; do zip -qr "../esp-sdr-$d.zip" "$d"; done
+          cd firmware && for d in esp32*; do zip -qr "../esp-sdr-$d.zip" "$d" README.md && zip -qj "../esp-sdr-$d.zip" ../LICENSE; done   # GPL-3.0: licence and source links go with the binaries
       - uses: softprops/action-gh-release@v2
         with:
           files: esp-sdr-*.zip
