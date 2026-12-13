@@ -1,0 +1,445 @@
+#!/usr/bin/env python3
+"""MCP server for ESP Air Scanner: lets an AI assistant query and control everything the web page can.
+
+Two ways to connect (see docs/mcp.md):
+  - stdio, e.g. from Claude Desktop through SSH:   ssh pi@air-scanner.local ~/venv/bin/python ~/air-scanner/mcp_server.py
+  - Streamable HTTP, served by the web server:     http://air-scanner.local:8080/mcp
+
+Every tool calls the same HTTP API the web page uses (AIRSCAN_URL, default http://127.0.0.1:8080), so the AI sees and
+does exactly what a person at the page can, through the same checks. Responses are trimmed for an AI: spectra are
+summarised (floor, peaks, a downsampled trace) instead of sent as encoded arrays, and times come with ISO strings.
+
+No dependencies beyond the standard library and numpy. Protocol: MCP 2025-06-18 (tools), JSON-RPC 2.0.
+"""
+import os, sys, json, time, base64, urllib.request, urllib.parse, urllib.error
+
+VERSION = "1.0"
+PROTOCOL = "2025-06-18"
+BASE = os.environ.get("AIRSCAN_URL", "http://127.0.0.1:%s" % os.environ.get("AIRSCAN_HTTP_PORT", "8080"))
+
+INSTRUCTIONS = """ESP Air Scanner: a Raspberry Pi watching the radio spectrum with receiver plugins (ESP32 / ESP32-C5 running ESP-SDR,
+RTL-SDR dongles). Bands: Wi-Fi 2.4 GHz (wifi), Wi-Fi 5 GHz (wifi5), DECT, cellular n41, 433/868/915 MHz ISM, 1090 MHz ADS-B,
+plus a focus range. Levels are relative dB at fixed gain unless a band shows a dBm calibration.
+Start with get_status, then whats_on_the_air for a band. Detections carry a confidence: decoded / radio (confirmed from
+packets) > high > likely > possible (spectral shape only). Times are Unix seconds; most tools take `seconds` (a window
+ending now) or `t0`/`t1`. Actions change the live system: ask the user before flashing firmware, power-cycling USB,
+turning radios off or relabelling their networks."""
+
+
+# ---------------- HTTP client to the web API ----------------
+def api(method, path, params=None, body=None, timeout=60):
+    url = BASE + path + ("?" + urllib.parse.urlencode({k: v for k, v in (params or {}).items() if v is not None}) if params else "")
+    data = json.dumps(body).encode() if body is not None else (b"" if method == "POST" else None)
+    req = urllib.request.Request(url, data=data, method=method, headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return json.loads(r.read() or b"null")
+    except urllib.error.HTTPError as e:
+        try: msg = json.loads(e.read()).get("error")
+        except Exception: msg = None
+        raise ToolError(msg or f"{e.code} {e.reason}")
+    except urllib.error.URLError as e:
+        raise ToolError(f"the air-scanner web server isn't reachable at {BASE} ({e.reason})")
+
+
+class ToolError(Exception):
+    pass
+
+
+def iso(t):
+    return time.strftime("%Y-%m-%dT%H:%M:%S%z", time.localtime(t)) if t else None
+
+
+def win(a, default=None):
+    """Window params for the web API from tool arguments."""
+    if a.get("t0") is not None and a.get("t1") is not None: return dict(t0=a["t0"], t1=a["t1"])
+    s = a.get("seconds", default)
+    return dict(seconds=s) if s is not None else {}
+
+
+def dec(s):
+    """The web API's spectra: base64 uint8 at 0.5 dB steps."""
+    import numpy as np
+    return np.frombuffer(base64.b64decode(s), dtype=np.uint8).astype(np.float32) / 2.0
+
+
+def band_grid(band):
+    m = api("GET", "/api/meta")
+    if band == "focus":
+        g = (api("GET", "/api/scan").get("grid")) or {}
+        if not g: raise ToolError("focus mode isn't on")
+        return g["f_lo"], g["step"], m
+    b = (m.get("bands") or {}).get(band)
+    if not b: raise ToolError(f"unknown band {band}; bands: {', '.join(m.get('bands') or {})}")
+    return b["f_lo"], b["step"], m
+
+
+def summarise_spectrum(mean, mx, f_lo, step, points, offset=0.0):
+    import numpy as np
+    n = len(mx); f = f_lo + np.arange(n) * step
+    floor = float(np.percentile(mean, 10))
+    # peaks: local maxima of peak-hold 6 dB or more above the floor, merged within ~1% of the band
+    hot = np.where(mx - floor >= 6)[0]; peaks = []
+    if len(hot):
+        runs = np.split(hot, np.where(np.diff(hot) > max(1, n // 100))[0] + 1)
+        for r in runs:
+            k = r[np.argmax(mx[r])]
+            peaks.append(dict(freq_mhz=round(float(f[k]), 4), from_mhz=round(float(f[r[0]]), 4), to_mhz=round(float(f[r[-1]]), 4),
+                              peak_db=round(float(mx[k]) + offset, 1), avg_db=round(float(mean[r].max()) + offset, 1),
+                              over_floor_db=round(float(mx[k] - floor), 1)))
+        peaks.sort(key=lambda p: -p["over_floor_db"])
+    m = max(8, min(int(points), n)); idx = np.array_split(np.arange(n), m)
+    trace = [[round(float(f[i].mean()), 4), round(float(mean[i].mean()) + offset, 1), round(float(mx[i].max()) + offset, 1)] for i in idx]
+    return dict(floor_db=round(floor + offset, 1), peaks=peaks[:20], trace_columns=["freq_mhz", "mean_db", "max_db"], trace=trace,
+                f_lo=f_lo, f_hi=round(float(f[-1]), 4), bin_mhz=step)
+
+
+# ---------------- tools ----------------
+TOOLS = {}
+
+
+def tool(name, title, description, props=None, required=(), read_only=True, destructive=False, idempotent=None):
+    def wrap(fn):
+        TOOLS[name] = dict(fn=fn, spec=dict(
+            name=name, title=title, description=description,
+            inputSchema=dict(type="object", properties=props or {}, required=list(required), additionalProperties=False),
+            annotations=dict(title=title, readOnlyHint=read_only, destructiveHint=destructive,
+                             idempotentHint=read_only if idempotent is None else idempotent, openWorldHint=False)))
+        return fn
+    return wrap
+
+
+BAND = dict(type="string", description="Band key: wifi, wifi5, dect, n41, ism433, ism868, ism915, adsb, focus (or one a plugin added; see list_bands)")
+SECONDS = dict(type="number", description="Window length in seconds, ending now")
+T0 = dict(type="number", description="Window start (Unix seconds); use with t1 instead of seconds")
+T1 = dict(type="number", description="Window end (Unix seconds)")
+WIN = dict(seconds=SECONDS, t0=T0, t1=T1)
+
+
+@tool("get_status", "Scanner status", "Overview: receivers and their health, which receiver sweeps which band, last sweep, scan mode, "
+      "dBm calibration, Pi power warnings, your APs' 5 GHz channels.")
+def t_status(a):
+    m = api("GET", "/api/meta")
+    rx = {"sdr24": m.get("sdr"), "sdr5": m.get("sdr5"), **(m.get("rx") or {})}
+    recv = {}
+    for k, v in (m.get("receivers") or {}).items():
+        st = rx.get(k) or {}
+        recv[k] = dict(name=v.get("name"), chip=v.get("chip"), driver=v.get("driver"), tunes_mhz=v.get("rx"), state=st.get("state"),
+                       last_ok=iso(st.get("last_ok")), error=st.get("err"), bands=[b for b, d in (m.get("assign") or {}).items() if d == k])
+    return dict(now=iso(m.get("now")), last_sweep=iso(m.get("last_ts")), seconds_since_sweep=round(m["now"] - m["last_ts"]) if m.get("last_ts") else None,
+                scan=m.get("scan"), band_assignment=m.get("assign"), receivers=recv, dbm_calibration=m.get("dbm_cal"),
+                power=m.get("power") or (m.get("sdr") or {}).get("power"), your_ap_5ghz_blocks=m.get("my_ap5"), units=m.get("units"))
+
+
+@tool("list_bands", "Bands", "Every band: frequency range, bin width, which receiver sweeps it, which receivers could, and its named regions.")
+def t_bands(a):
+    m = api("GET", "/api/meta"); hw = api("GET", "/api/hw")
+    out = {}
+    for k, b in (m.get("bands") or {}).items():
+        out[k] = dict(label=b.get("label"), f_lo=b.get("f_lo"), f_hi=b.get("f_hi") or round(b["f_lo"] + b["step"] * (b["n"] - 1), 3),
+                      bin_mhz=b.get("step"), swept_by=(m.get("assign") or {}).get(k), about=b.get("about") or None,
+                      regions={c: r[0] for c, r in (b.get("regions") or {}).items()} or None)
+    can = {}
+    for d in hw.get("devices", []):
+        for c in d.get("config", []):
+            if c.get("type") == "pills":
+                for o in c.get("options", []):
+                    if o.get("supported") != "no": can.setdefault(o["id"], []).append(f"{d['id']}" + (" (partial)" if o.get("supported") == "partial" else ""))
+    for k in out: out[k]["receivers_that_can"] = can.get(k, [])
+    return out
+
+
+@tool("get_hardware", "Hardware", "Every hardware item the page shows (receivers, devices found but not set up yet, Bluetooth, the Pi's Wi-Fi, "
+      "touchscreen, power, USB): state, details, current settings with their limits, and available actions.",
+      dict(refresh=dict(type="boolean", description="Re-check now instead of using the last few seconds' result")))
+def t_hw(a):
+    hw = api("GET", "/api/hw", dict(force="1" if a.get("refresh") else None))
+    out = []
+    for d in hw.get("devices", []):
+        cfg = []
+        for c in d.get("config", []):
+            e = {k: c.get(k) for k in ("key", "label", "type", "value", "min", "max", "step", "help") if c.get(k) is not None}
+            if c.get("type") == "pills": e["options"] = [dict(band=o["id"], on=o["on"], supported=o["supported"], note=o.get("note") or None) for o in c["options"]]
+            cfg.append(e)
+        out.append(dict(id=d["id"], name=d.get("name"), state=d.get("state"), summary=d.get("summary"), receiver=d.get("receiver", False),
+                        candidate=d.get("candidate", False), details=d.get("details"), settings=cfg,
+                        actions=[dict(id=x["id"], label=x["label"], needs_confirm=bool(x.get("confirm"))) for x in d.get("actions", [])],
+                        job=d.get("job")))
+    return dict(devices=out)
+
+
+@tool("whats_on_the_air", "What's on the air", "Signals identified in a band over a recent window: label, frequency range, confidence "
+      "(decoded/radio = confirmed from packets; high/likely/possible = from the spectrum), evidence, when seen.",
+      dict(band=BAND, seconds=dict(type="number", description="How far back to look, 20-1800 s (default 120)")), ["band"])
+def t_air(a):
+    r = api("GET", "/api/classify", dict(band=a["band"], seconds=a.get("seconds", 120)), timeout=120)
+    dets = [dict(label=d.get("label"), from_mhz=round(d["lo"], 4), to_mhz=round(d["hi"], 4), confidence=d.get("confidence"), kind=d.get("kind"),
+                 evidence=d.get("evidence"), first_seen=iso(d.get("t0")), last_seen=iso(d.get("t1")),
+                 **({"decoded": [dict(model=e.get("model"), id=e.get("id"), readings=e.get("brief"), packets=e.get("n")) for e in d["decoded"]]} if d.get("decoded") else {}))
+            for d in r.get("detections", [])]
+    return dict(band=a["band"], floor_db=r.get("floor"), sweeps=r.get("sweeps"), window=[iso(r.get("t0")), iso(r.get("t1"))], detections=dets)
+
+
+@tool("detection_timeline", "Detection timeline", "When each kind of signal was present in a band over a longer window (the page's "
+      "'on the air' timeline): per label, the spans it was seen.", dict(band=BAND, **WIN), ["band"])
+def t_timeline(a):
+    r = api("GET", "/api/classify_timeline", dict(band=a["band"], **win(a, 3600)), timeout=180)
+    return r
+
+
+@tool("get_spectrum", "Spectrum", "A band's spectrum, summarised: noise floor, the strongest peaks, and a downsampled trace of average and "
+      "peak-hold levels. Latest sweeps by default, or averaged over t0..t1.",
+      dict(band=BAND, t0=T0, t1=T1, points=dict(type="integer", description="Trace points (default 120, max 1000)")), ["band"])
+def t_spectrum(a):
+    f_lo, step, m = band_grid(a["band"])
+    if a.get("t0") is not None and a.get("t1") is not None:
+        r = api("GET", "/api/spectrum_at", dict(band=a["band"], t0=a["t0"], t1=a["t1"]))
+        if not r: raise ToolError("no sweeps in that window")
+        mean, mx, when = dec(r["mean_avg"]), dec(r["max_hold"]), dict(t0=iso(r["t0"]), t1=iso(r["t1"]), sweeps=r["sweeps"])
+    else:
+        r = api("GET", "/api/latest", dict(band=a["band"]))
+        if not r: raise ToolError(f"no sweeps of {a['band']} yet (is a receiver assigned to it?)")
+        mean, mx, when = dec(r["mean_avg"]), dec(r["max_hold"]), dict(latest=iso(r["ts"]), over_seconds=round(r.get("window_s") or 0))
+    cal = ((m.get("dbm_cal") or {}).get(a["band"]) or {}).get("offset") if isinstance(m.get("dbm_cal"), dict) else None
+    out = summarise_spectrum(mean, mx, f_lo, step, min(int(a.get("points") or 120), 1000), offset=cal or 0.0)
+    out.update(band=a["band"], units="dBm (approx.)" if cal else m.get("units"), **when)
+    return out
+
+
+@tool("get_channel_metrics", "Noise floor and levels", "Per-channel / per-region noise floor (10th percentile), average level and peak "
+      "over time: 2.4 GHz channels 1-13, 5 GHz channels (1000+ch), DECT EU/US (101/102), n41 (141), sub-GHz bands (4433, 4868, 4915, 5090), "
+      "focus (900). Returns a summary per channel and, if asked, the time series.",
+      dict(**WIN, channels=dict(type="array", items=dict(type="string"), description="Codes to include (default all)"),
+           series=dict(type="boolean", description="Include the bucketed time series"), buckets=dict(type="integer", description="Time buckets (default 48)")))
+def t_metrics(a):
+    r = api("GET", "/api/metrics", dict(**win(a, 86400), buckets=a.get("buckets", 48)))
+    want = set(map(str, a.get("channels") or [])) or None
+    out = {}
+    for ch, rows in (r.get("series") or {}).items():
+        if want and ch not in want or not rows: continue
+        fl = [x[1] for x in rows]; lv = [x[2] for x in rows]; pk = [x[3] for x in rows]
+        e = dict(floor_now=fl[-1], floor_min=min(fl), floor_max=max(fl), level_avg=round(sum(lv) / len(lv), 1), peak_max=max(pk), last=iso(rows[-1][0]))
+        if a.get("series"): e["series"] = [[iso(x[0]), x[1], x[2], x[3]] for x in rows]
+        out[ch] = e
+    return dict(window=[iso(r.get("t0")), iso(r.get("t1"))], columns=["time", "floor", "level", "peak"] if a.get("series") else None, channels=out)
+
+
+@tool("list_wifi_networks", "Wi-Fi networks", "Wi-Fi networks the receiver's own radio heard (ESP32-C5 survey): SSID, BSSID, AP name, "
+      "yours or a neighbour's (and why), channel and width, signal in dBm, clients, BSS colour. Plus the grouped access points and SSIDs.",
+      dict(seconds=dict(type="number", description="Window (default 1800)"), band=dict(type="string", enum=["2.4", "5"], description="Only this band"),
+           owner=dict(type="string", enum=["mine", "neighbour"], description="Only yours or only neighbours'")))
+def t_wifi(a):
+    m = api("GET", "/api/modem", dict(seconds=a.get("seconds", 1800)))
+    nets = [dict(ssid=n.get("ssid"), ssid_label=n.get("ssid_name"), bssid=n["bssid"], ap=n.get("ap_name"), ap_id=n.get("ap_id"), owner=n.get("owner"),
+                 why=n.get("owner_why"), band=n.get("band"), channel=n.get("channel"), width_mhz=n.get("width"), rssi_dbm=n.get("rssi"),
+                 clients=n.get("clients"), bss_color=n.get("color"), last_heard=iso(n.get("last")))
+            for n in m.get("networks", []) if (not a.get("band") or n.get("band") == a["band"]) and (not a.get("owner") or n.get("owner") == a["owner"])]
+    o = m.get("owners") or {}
+    return dict(last_survey=iso(m.get("last_survey")), pi_connected_to=o.get("pi"), networks=nets, access_points=o.get("aps"), ssids=o.get("ssids"))
+
+
+@tool("list_zigbee_networks", "Zigbee / Thread networks", "802.15.4 networks (Zigbee, Thread, Matter) the receiver's own 802.15.4 radio "
+      "heard in the last 6 hours: PAN IDs, channel, devices, frames, signal.")
+def t_zigbee(a):
+    return api("GET", "/api/modem", dict(seconds=1800)).get("zigbee")
+
+
+@tool("list_bluetooth_devices", "Bluetooth devices", "BLE devices the Pi's Bluetooth adapter heard (passive scan): address, name, maker, kind, "
+      "signal. Phones rotate addresses every ~15 min, so counts over long windows run high.", dict(**WIN))
+def t_ble(a):
+    return api("GET", "/api/ble", win(a, 300))
+
+
+@tool("get_decoded_packets", "Decoded from raw captures", "What the packet decoders found in raw I/Q captures: 802.11 headers and rates, "
+      "BLE, 802.15.4 frames, DECT base stations, LTE/NR checks, burst inventory per band, and devices rtl_433 decoded on the ISM bands.",
+      dict(seconds=dict(type="number", description="Window (default 900, max 86400)")))
+def t_decoded(a):
+    r = api("GET", "/api/rawcap", dict(seconds=a.get("seconds", 900)))
+    return dict(decoded=r.get("decoded"), ble_packets=r.get("ble"), ofdm=r.get("ofdm"), recent_packets=(r.get("packets") or [])[:20])
+
+
+@tool("get_pi_wifi_link", "The Pi's Wi-Fi link", "The scanner Pi's own Wi-Fi connection over time (it transmits right next to the receivers), "
+      "and periods when its radio was turned off ('quiet').", dict(seconds=dict(type="number", description="Window (default 86400)")))
+def t_pilink(a):
+    s = a.get("seconds", 86400)
+    return dict(link=api("GET", "/api/pilink", dict(seconds=s)), quiet=api("GET", "/api/quiet", dict(seconds=s)))
+
+
+@tool("list_events", "Event tags", "Event tags on the timeline (e.g. 'microwave on'), and recently used texts.", dict(**WIN))
+def t_events(a):
+    r = api("GET", "/api/events", win(a, 86400))
+    for e in r.get("events", []): e["time"] = iso(e.get("ts"))
+    return r
+
+
+@tool("add_event", "Add or edit an event tag", "Tag a moment on the timeline (shown on every waterfall). Without id: adds a tag "
+      "(ts defaults to now). With id: changes that tag's text and/or time.",
+      dict(text=dict(type="string", description="What happened (max 200 characters)"), ts=dict(type="number", description="When (Unix seconds)"),
+           id=dict(type="integer", description="An existing tag to edit")), read_only=False, idempotent=False)
+def t_event_add(a):
+    body = {k: a[k] for k in ("text", "ts", "id") if a.get(k) is not None}; body["source"] = "ai"
+    return api("POST", "/api/events", body=body)
+
+
+@tool("delete_event", "Delete an event tag", "Remove an event tag by id.", dict(id=dict(type="integer")), ["id"], read_only=False, destructive=True)
+def t_event_del(a):
+    return api("POST", "/api/events/delete", body=dict(id=a["id"]))
+
+
+@tool("get_scan_mode", "Scan mode", "Full scan (every assigned band) or focus mode (one range at fine resolution), and the focus grid.")
+def t_scan_get(a):
+    return api("GET", "/api/scan")
+
+
+@tool("set_scan_mode", "Set scan mode", "Switch to focus mode on lo..hi MHz (0.05-300 MHz wide; the receiver that covers it sweeps only that, "
+      "at fine resolution), or back to full scan.",
+      dict(mode=dict(type="string", enum=["full", "focus"]), lo=dict(type="number", description="MHz"), hi=dict(type="number", description="MHz")),
+      ["mode"], read_only=False, idempotent=True)
+def t_scan_set(a):
+    return api("POST", "/api/scan", {k: a[k] for k in ("mode", "lo", "hi") if a.get(k) is not None})
+
+
+@tool("capture_iq", "Capture I/Q", "Take raw I/Q captures of lo..hi MHz with the receiver that covers it, analyse them (bursts, modulation, "
+      "decoded frames) and save SigMF files. With wait (default true) it returns the analysis when done (up to ~2 min).",
+      dict(lo=dict(type="number", description="MHz"), hi=dict(type="number", description="MHz"),
+           n=dict(type="integer", description="Active captures wanted (2-60, default 24)"), seconds=dict(type="number", description="Capture time limit (3-120, default 20)"),
+           wait=dict(type="boolean", description="Wait for the analysis (default true)")), ["lo", "hi"], read_only=False, idempotent=False)
+def t_iq(a):
+    req = api("POST", "/api/iq", {k: a[k] for k in ("lo", "hi", "n", "seconds") if a.get(k) is not None})
+    if a.get("wait") is False: return dict(request=req, note="poll list_iq_captures, then get_iq_capture with this id")
+    end = time.time() + float(req.get("seconds", 20)) + 90
+    while time.time() < end:
+        time.sleep(2)
+        st = (api("GET", "/api/iq").get("request") or {})
+        if st.get("id") == req["id"] and st.get("state") in ("done", "failed"):
+            if st["state"] == "failed": raise ToolError("capture failed: " + str(st.get("error")))
+            return t_iq_get(dict(id=req["id"]))
+    return dict(request=req, note="still running; call get_iq_capture later")
+
+
+@tool("list_iq_captures", "I/Q captures", "Saved I/Q capture sessions (newest first) and the state of the one in progress.")
+def t_iq_list(a):
+    r = api("GET", "/api/iq")
+    for s in r.get("sessions", []): s["time"] = iso(s.get("ts"))
+    return r
+
+
+@tool("get_iq_capture", "I/Q capture result", "The analysis of one I/Q capture: verdict, groups of similar bursts (label, centre, width, "
+      "modulation guess, examples), decoded frames, and the SigMF file names.", dict(id=dict(type="string")), ["id"])
+def t_iq_get(a):
+    r = api("GET", "/api/iq/result", dict(id=a["id"]))
+    def slim(x, depth=0):
+        if isinstance(x, dict): return {k: slim(v, depth + 1) for k, v in x.items()
+                                        if not k.startswith("img") and k not in ("spectrogram", "psd", "png", "trace", "mag")}
+        if isinstance(x, list): return [slim(v, depth + 1) for v in x[:30]] if not (x and isinstance(x[0], (int, float)) and len(x) > 64) else f"[{len(x)} values]"
+        return x
+    out = slim(r); out["files_url"] = {e: f"{BASE}/api/iq/file?id={a['id']}&ext={e}" for e in ("sigmf-meta", "sigmf-data")}
+    return out
+
+
+@tool("configure_receiver", "Configure a receiver or device", "Change a setting shown on a hardware card: key 'enabled' (true/false), "
+      "'bands' (list of band keys this receiver should sweep), or any key from that receiver's settings in get_hardware (gain, dwell_ms, "
+      "raw_every, survey intervals, ppm, bias_tee, listen_s, ...). Device 'ble' with key 'scan' turns the Bluetooth scan on or off.",
+      dict(device=dict(type="string", description="Receiver id (sdr24, sdr5, rtl0, ...) or 'ble'"), key=dict(type="string"), value={}),
+      ["device", "key", "value"], read_only=False, idempotent=True)
+def t_config(a):
+    return api("POST", "/api/hw/config", body=dict(device=a["device"], key=a["key"], value=a["value"]))
+
+
+@tool("assign_band", "Assign a band", "Give a band to a receiver (it moves from the receiver that had it), or stop a receiver sweeping it.",
+      dict(device=dict(type="string"), band=BAND, on=dict(type="boolean", description="true: sweep it here; false: stop")),
+      ["device", "band", "on"], read_only=False, idempotent=True)
+def t_assign(a):
+    return api("POST", "/api/hw/config", body=dict(device=a["device"], key="bands", value=dict(band=a["band"], on=a["on"])))
+
+
+@tool("hardware_action", "Hardware action", "Run an action from a hardware card (see get_hardware for each device's actions): identify, "
+      "flash (installs firmware: needs confirm=true and the user's OK), reset, hard_reset, restart (that receiver's scanner), recover "
+      "(power-cycles every USB socket), ignore/unignore, plugin actions; 'ble'/'tft' restart, 'tft' backlight. Flash and identify run in "
+      "the background: watch the device's job in get_hardware.",
+      dict(device=dict(type="string"), action=dict(type="string"), confirm=dict(type="boolean", description="Required true for flash")),
+      ["device", "action"], read_only=False, destructive=True, idempotent=False)
+def t_action(a):
+    body = dict(device=a["device"], action=a["action"])
+    if a.get("confirm"): body["confirm"] = "1"
+    return api("POST", "/api/hw/action", body=body, timeout=90)
+
+
+@tool("quiet_pi_radio", "Quiet the Pi's radios", "Turn the Pi's own Wi-Fi and Bluetooth off for 1-240 minutes so they don't show up "
+      "in the spectrum (the Pi stays reachable only over Ethernet meanwhile!), or end a quiet period early.",
+      dict(minutes=dict(type="integer", description="1-240"), end=dict(type="boolean", description="true: turn the radios back on now")),
+      read_only=False, destructive=True, idempotent=False)
+def t_quiet(a):
+    if a.get("end"): return api("POST", "/api/quiet/end")
+    if not a.get("minutes"): raise ToolError("give minutes (1-240), or end=true")
+    return api("POST", "/api/quiet", dict(minutes=a["minutes"]))
+
+
+@tool("label_network", "Label a network", "Mark a Wi-Fi access point or SSID as yours or a neighbour's (or back to automatic), and/or name it. "
+      "kind 'ap' takes an ap_id from list_wifi_networks; 'ssid' takes the SSID; 'bssid' one BSSID.",
+      dict(kind=dict(type="string", enum=["ap", "ssid", "bssid"]), key=dict(type="string"),
+           owner=dict(type="string", enum=["mine", "neighbour", "auto"]), name=dict(type="string", description="A name; empty string clears it")),
+      ["kind", "key"], read_only=False, idempotent=True)
+def t_label(a):
+    return api("POST", "/api/netlabel", body={k: a[k] for k in ("kind", "key", "owner", "name") if a.get(k) is not None})
+
+
+# ---------------- JSON-RPC / MCP ----------------
+def _result(rid, result): return {"jsonrpc": "2.0", "id": rid, "result": result}
+def _error(rid, code, msg): return {"jsonrpc": "2.0", "id": rid, "error": {"code": code, "message": msg}}
+
+
+def handle(msg):
+    """One JSON-RPC message -> response dict, or None for notifications."""
+    if not isinstance(msg, dict) or msg.get("jsonrpc") != "2.0": return _error(None, -32600, "invalid request")
+    rid, method, p = msg.get("id"), msg.get("method"), msg.get("params") or {}
+    if rid is None and method: return None                       # notification (initialized, cancelled, ...)
+    try:
+        if method == "initialize":
+            v = p.get("protocolVersion") or PROTOCOL
+            return _result(rid, dict(protocolVersion=v if v in ("2024-11-05", "2025-03-26", "2025-06-18") else PROTOCOL,
+                                     capabilities=dict(tools=dict(listChanged=False)), serverInfo=dict(name="air-scanner", title="ESP Air Scanner", version=VERSION),
+                                     instructions=INSTRUCTIONS))
+        if method == "ping": return _result(rid, {})
+        if method == "tools/list": return _result(rid, dict(tools=[t["spec"] for t in TOOLS.values()]))
+        if method == "tools/call":
+            t = TOOLS.get(p.get("name"))
+            if not t: return _error(rid, -32602, f"unknown tool {p.get('name')}")
+            try:
+                out = t["fn"](p.get("arguments") or {})
+                text = json.dumps(out, default=str)
+                res = dict(content=[dict(type="text", text=text)], isError=False)
+                if isinstance(out, dict): res["structuredContent"] = json.loads(text)
+                return _result(rid, res)
+            except (ToolError, ValueError, KeyError) as e:
+                return _result(rid, dict(content=[dict(type="text", text=f"Error: {e}")], isError=True))
+        if method in ("resources/list", "prompts/list"): return _result(rid, {method.split("/")[0]: []})
+        return _error(rid, -32601, f"method not found: {method}")
+    except Exception as e:
+        return _error(rid, -32603, str(e))
+
+
+def handle_http(body):
+    """Streamable HTTP (POST /mcp): JSON in, (status, JSON or None) out. Batches allowed."""
+    try: msg = json.loads(body or b"null")
+    except ValueError: return 400, _error(None, -32700, "parse error")
+    if isinstance(msg, list):
+        out = [r for r in (handle(m) for m in msg) if r is not None]
+        return (200, out) if out else (202, None)
+    r = handle(msg)
+    return (200, r) if r is not None else (202, None)
+
+
+def serve_stdio():
+    for line in sys.stdin:
+        line = line.strip()
+        if not line: continue
+        try: msg = json.loads(line)
+        except ValueError:
+            sys.stdout.write(json.dumps(_error(None, -32700, "parse error")) + "\n"); sys.stdout.flush(); continue
+        out = [r for r in (handle(m) for m in msg) if r is not None] if isinstance(msg, list) else handle(msg)
+        if out: sys.stdout.write(json.dumps(out, default=str) + "\n"); sys.stdout.flush()
+
+
+if __name__ == "__main__":
+    serve_stdio()

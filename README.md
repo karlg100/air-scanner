@@ -40,6 +40,7 @@ Everything is listen-only.
 | Area | Summary |
 | --- | --- |
 | Receivers | **Plug-and-play plugins** ([docs/plugins.md](docs/plugins.md)): ESP-SDR boards (original ESP32 1.85–2.85 GHz on a CH340; Seeed XIAO ESP32-C5 2.2–2.65 + 5.15–5.9 GHz on native USB) and RTL-SDR dongles (24–1766 MHz). Each plugin manages its own discovery, firmware, resets and settings. Each band is assigned to one receiver from the web page. |
+| AI assistants | An MCP server ([docs/mcp.md](docs/mcp.md)): Claude or any MCP client can query everything and do anything the web page can, over SSH or `http://…:8080/mcp`. |
 | Bands | Wi-Fi 2.4 GHz, Wi-Fi 5 GHz (UNII-1…4, DFS marked), DECT (EU + US 6.0), cellular n41; with an RTL-SDR, 433/868/915 MHz ISM and 1090 MHz ADS-B; plugins can add more. Plus *focus mode* on any range. |
 | Levels | Relative dB at fixed gain; **approximate dBm** on C5-swept bands, calibrated from the C5 modem's noise floor. |
 | Identification | Spectral classifier (Wi-Fi channels and widths, BLE, Bluetooth hopping, Zigbee/Thread, DECT, LTE/NR blocks, microwave ovens, receiver spurs). |
@@ -96,6 +97,7 @@ To deploy changes from a checkout of this repo: `scripts/deploy.sh pi@air-scanne
 | [docs/howto.md](docs/howto.md) | Recipes: add a receiver, move bands, capture I/Q, find a device, update, back up, troubleshoot |
 | [docs/architecture.md](docs/architecture.md) | Processes, file map, data flow, database tables, configuration keys, environment variables |
 | [docs/identification.md](docs/identification.md) | Classifier, packet decoders, modem layer (Wi-Fi + 802.15.4 surveys), dBm calibration, I/Q analysis, confidence tiers |
+| [docs/mcp.md](docs/mcp.md) | AI assistants: the MCP server (Claude Desktop, Claude Code), its tools, security |
 | [docs/api.md](docs/api.md) | HTTP API reference |
 | [docs/tools.md](docs/tools.md) | Developer and bench-test scripts in `tools/` |
 | [docs/development.md](docs/development.md) | Branches, releases, CI, tests, running the page without a Pi, screenshots |

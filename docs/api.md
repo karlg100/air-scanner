@@ -11,6 +11,7 @@ Each endpoint clamps the window to its own limits.
 
 | Endpoint | Parameters | Returns |
 | --- | --- | --- |
+| `POST /mcp` | JSON-RPC (MCP) | The MCP server for AI assistants: every capability of this API as tools ([mcp.md](mcp.md)) |
 | `GET /api/meta` | – | Bands with grid, `last_ts`, `dbm_offset`/`dbm_cal`; receivers (name, chip, ranges, driver); band assignment; receiver health (`sdr`, `sdr5`, and `rx` for plugin receivers); gains; scan mode; Pi power flags |
 | `GET /api/latest` | `band` | Latest spectrum (mean and peak) for a band |
 | `GET /api/spectrum_at` | `band`, `t0`, `t1` | Spectrum averaged over a time span (hover replay) |

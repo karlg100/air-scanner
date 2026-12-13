@@ -34,6 +34,12 @@ The full narrative, with measurements and dead ends, is in [docs/history.md](doc
   - failed probes are retried after a minute;
   - pruning deletes in small batches so workers never hit "database is locked".
 - **Hardware list** shows which bands each receiver covers.
+- **MCP server** (`mcp_server.py`, docs/mcp.md): AI assistants can query and control everything the web page can.
+  - 25 tools: status, hardware, detections, spectra, metrics, networks, Bluetooth, decoded packets, events, I/Q capture,
+    scan mode, receiver settings, band assignment, hardware actions, quiet mode, network labels.
+  - Two transports: stdio (e.g. Claude Desktop through SSH) and Streamable HTTP at `/mcp` on the web server, with an
+    Origin check.
+  - Every tool goes through the web API, so the same checks apply.
 - **Your networks** (`netlabels.py`): which APs and SSIDs are yours is worked out automatically from the Pi's own Wi-Fi
   link, with BSSIDs grouped into APs by address (any brand; nothing vendor-specific). On the page you can mark APs and
   SSIDs as yours or a neighbour's, name your APs, and label neighbours. Labels live in the database (`net_labels`).

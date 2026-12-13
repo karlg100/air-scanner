@@ -1558,6 +1558,8 @@ class H(BaseHTTPRequestHandler):
 
     def do_GET(self):
         u = urlparse(self.path); q = {k: v[0] for k, v in parse_qs(u.query).items()}
+        if u.path == "/mcp":                       # no server-initiated stream: POST only
+            self.send_response(405); self.send_header("Allow", "POST"); self.send_header("Content-Length", "0"); self.end_headers(); return
         try:
             if u.path in ("/", "/index.html"):
                 return self.send(200, page_html(), "text/html; charset=utf-8")
@@ -1627,8 +1629,23 @@ class H(BaseHTTPRequestHandler):
         except Exception as e:
             self.send(500, json.dumps(dict(error=str(e))), "application/json")
 
+    def _origin_ok(self):
+        """MCP over HTTP: refuse requests a web page on another site makes through someone's browser (DNS rebinding)."""
+        o = self.headers.get("Origin")
+        if not o: return True
+        host = urlparse(o).hostname or ""
+        return host in ("localhost", "127.0.0.1", "::1") or host == (self.headers.get("Host") or "").split(":")[0]
+
     def do_POST(self):
         u = urlparse(self.path); q = {k: v[0] for k, v in parse_qs(u.query).items()}
+        if u.path == "/mcp":                       # MCP (Streamable HTTP): AI assistants, see mcp_server.py / docs/mcp.md
+            import mcp_server
+            if not self._origin_ok(): return self.send(403, "origin not allowed", "text/plain")
+            n = int(self.headers.get("Content-Length") or 0)
+            code, out = mcp_server.handle_http(self.rfile.read(n) if n else b"")
+            if out is None:
+                self.send_response(202); self.send_header("Content-Length", "0"); self.end_headers(); return
+            return self.send(code, json.dumps(out, default=str), "application/json")
         try:
             if u.path == "/api/quiet":
                 return self.send(200, json.dumps(quiet_start(q.get("minutes", "15"))), "application/json")

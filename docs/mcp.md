@@ -1,0 +1,94 @@
+# AI assistants (MCP)
+
+The scanner includes an [MCP](https://modelcontextprotocol.io) server, so an AI assistant (Claude Desktop, Claude Code,
+or any other MCP client) can ask what's on the air and do anything the web page can. Ask it things like "what's using
+channel 6 right now?", "capture I/Q on that 433 MHz signal", or "give the 915 MHz band to the RTL-SDR".
+
+Every tool goes through the same HTTP API the web page uses, with the same checks and limits. A setting out of range is
+refused, and flashing needs an explicit confirmation, just as on the page.
+
+## Connecting
+
+The server is `mcp_server.py`. It has no dependencies beyond the app's own and speaks two transports.
+
+### Claude Desktop (or any stdio client), through SSH
+
+Works from any computer that can SSH to the Pi with a key (no password prompt). Add this to Claude Desktop's config
+(Settings → Developer → Edit Config), with your user and host:
+
+```json
+{
+  "mcpServers": {
+    "air-scanner": {
+      "command": "ssh",
+      "args": ["pi@air-scanner.local", "/home/pi/venv/bin/python", "/home/pi/air-scanner/mcp_server.py"]
+    }
+  }
+}
+```
+
+Restart Claude Desktop. The server talks to the web server on the Pi itself (`http://127.0.0.1:8080`), so nothing
+extra is exposed on the network.
+
+### Streamable HTTP: `http://air-scanner.local:8080/mcp`
+
+The web server answers MCP at `/mcp` (POST; JSON responses). For Claude Code:
+
+```sh
+claude mcp add --transport http air-scanner http://air-scanner.local:8080/mcp
+```
+
+Other clients that take a URL work the same way. On the Pi itself, or anywhere that can reach the web server, run the
+stdio server against a URL instead:
+
+```sh
+AIRSCAN_URL=http://air-scanner.local:8080 python3 mcp_server.py
+```
+
+### Security
+
+- **No login, like the web page:** anyone who can reach port 8080 can use `/mcp`, exactly as they can use the page.
+  Keep the Pi on a trusted network, or use the SSH route above and firewall 8080.
+- **Browser protection:** requests that carry a browser `Origin` from another site are refused, so a web page can't
+  drive the scanner through someone's browser.
+- **Actions are labelled:** tools that change things are marked as such (`readOnlyHint: false`, and
+  `destructiveHint` for hardware actions, quieting the Pi's radios and deleting tags), so clients can ask before
+  running them.
+
+## Tools
+
+| Tool | What it does | Changes things |
+| --- | --- | --- |
+| `get_status` | Receivers and their health, band assignment, last sweep, scan mode, dBm calibration, power warnings | |
+| `list_bands` | Every band: range, bin width, who sweeps it, who could | |
+| `get_hardware` | Every hardware card: state, details, settings with limits, available actions, running jobs | |
+| `whats_on_the_air` | Signals identified in a band (label, range, confidence, evidence) | |
+| `detection_timeline` | When each kind of signal was present over a longer window | |
+| `get_spectrum` | A band's spectrum, summarised: floor, strongest peaks, downsampled trace; latest or over a window | |
+| `get_channel_metrics` | Noise floor / level / peak per channel or region over time | |
+| `list_wifi_networks` | Networks the radio heard: SSID, BSSID, AP name, yours or a neighbour's, channel, width, dBm, clients | |
+| `list_zigbee_networks` | Zigbee / Thread PANs heard | |
+| `list_bluetooth_devices` | BLE devices the Pi heard | |
+| `get_decoded_packets` | Packet decoder results from raw captures, and rtl_433 decodes | |
+| `get_pi_wifi_link` | The Pi's own Wi-Fi link over time, and quiet periods | |
+| `list_events` | Event tags | |
+| `list_iq_captures`, `get_iq_capture` | Saved I/Q captures and their analysis | |
+| `get_scan_mode` | Full scan or focus | |
+| `add_event`, `delete_event` | Add, edit or delete an event tag | yes |
+| `set_scan_mode` | Focus on a range, or back to full scan | yes |
+| `capture_iq` | Capture and analyse I/Q on a range; waits for the result | yes |
+| `configure_receiver` | Any receiver setting, on/off, bands; the Bluetooth scan on/off | yes |
+| `assign_band` | Move a band to a receiver, or stop sweeping it | yes |
+| `hardware_action` | Identify, flash (needs `confirm`), reset, restart, USB power-cycle, ignore, plugin actions | yes |
+| `quiet_pi_radio` | The Pi's Wi-Fi and Bluetooth off for a while, or back on | yes |
+| `label_network` | Mark an AP or SSID as yours or a neighbour's, name it | yes |
+
+**Output:** spectra are summarised rather than sent as raw arrays, and times are Unix seconds plus ISO strings, to
+keep replies small enough for an AI's context. The full data is still on the web page and in the HTTP API
+([api.md](api.md)).
+
+## Extending
+
+Add a tool to `mcp_server.py` with the `@tool(name, title, description, properties, required, read_only=...)`
+decorator. Have it call the web API (`api("GET" | "POST", path, params, body)`) rather than the database, so the page
+and the AI keep doing the same thing. `tests/test_mcp.py` runs the server end to end against a simulated receiver.
