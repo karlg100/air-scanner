@@ -185,8 +185,8 @@ class Receiver:
         The default strings captures together, with small gaps between them; receivers that can stream override it."""
         import time
         if fc is not None: self.tune(fc)
-        end = time.time() + seconds
-        while time.time() < end:
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
             x, fs, raw = self.capture_iq(None, rate, chunk)
             if x is not None: yield x, raw
 

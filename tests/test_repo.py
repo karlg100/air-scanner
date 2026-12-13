@@ -54,3 +54,13 @@ def test_no_site_specific_files_tracked():
     if not tracked:
         return  # not a git checkout (e.g. a release zip)
     assert "ap_names.json" not in tracked and "ap_radios.json" not in tracked
+
+
+def test_host_allowlist(monkeypatch):
+    import web
+    for ok in ("", "192.168.2.132", "::1", "fe80::1", "localhost", "air-scanner", "air-scanner.local", "pi.home.arpa", "box.lan"):
+        assert web.host_allowed(ok), ok
+    for bad in ("evil.example", "air-scanner.local.evil.com", "1.2.3.4.nip.io", "attacker.com"):
+        assert not web.host_allowed(bad), bad
+    monkeypatch.setenv("AIRSCAN_HOSTS", "scanner.example.org")
+    assert web.host_allowed("scanner.example.org") and not web.host_allowed("other.example.org")

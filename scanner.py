@@ -182,7 +182,7 @@ class Worker:
         self.sched = rawjobs.Scheduler()
         self.focus = {}
         self.n = 0
-        self.listen_state = dict(last=0.0, i=0)
+        self.listen_state = dict(last=float("-inf"), i=0)   # monotonic clock
         self.stop = False
         self.ctx = Ctx(self)
 
@@ -367,11 +367,11 @@ class Worker:
     def listen(self, mine):
         secs = float(self.settings.get("listen_s") or 0); every = float(self.settings.get("listen_every_s") or 60)
         L = self.listen_state
-        if not secs or time.time() - L["last"] < every: return
+        if not secs or time.monotonic() - L["last"] < every: return
         jobs = [(b, name, fn) for b in mine for name, fn in receivers.LISTENERS.get(b, [])
                 if getattr(fn, "available", lambda: True)()]
         if not jobs: return
-        b, name, fn = jobs[L["i"] % len(jobs)]; L["i"] += 1; L["last"] = time.time()
+        b, name, fn = jobs[L["i"] % len(jobs)]; L["i"] += 1; L["last"] = time.monotonic()
         try:
             decs = fn(self.rx, b, secs)
         finally:
@@ -403,8 +403,8 @@ class Worker:
             log.info("I/Q dwell %.3f-%.3f MHz: LO %.3f MHz, %.3g MS/s, filter %.3g MHz, up to %d active captures in %.0f s", lo, hi, fc, fs / 1e6, bw, want, max_s)
             caps_, idle, tried = [], [], 0
             off = ((lo + hi) / 2 - fc) * 1e6; span = max((hi - lo) * 1e6, 50e3)
-            t_end = time.time() + max_s
-            while time.time() < t_end and len(caps_) < want and tried < want * 8:
+            t_end = time.monotonic() + max_s          # monotonic: the Pi's clock jumps when NTP syncs after boot
+            while time.monotonic() < t_end and len(caps_) < want and tried < want * 8:
                 x, fs, _ = self.rx.capture_iq(None, code, n); tried += 1
                 if x is None: continue
                 x = x.astype(np.complex64); ts = time.time()
@@ -431,8 +431,8 @@ class Worker:
             time.sleep(1)
 
     def wait_s(self, s):
-        end = time.time() + s
-        while not self.stop and time.time() < end: time.sleep(min(0.5, end - time.time()))
+        end = time.monotonic() + s
+        while not self.stop and time.monotonic() < end: time.sleep(max(0.0, min(0.5, end - time.monotonic())))
 
     def cycle(self):
         meta = self._meta()
@@ -460,7 +460,7 @@ class Worker:
             self.sweep_focus(focus); self.state("ok"); return
         if self.focus.get("key") is not None:
             self.focus.clear(); self.rx.set_bandwidth(self.rx.caps.bw_max); log.info("back to full scan")
-        self.n += 1; t0 = time.time(); nff = 0
+        self.n += 1; t0 = time.monotonic(); nff = 0      # durations on the monotonic clock (NTP steps the wall clock after boot)
         primary = [b for b in mine if b in PRIMARY]
         extra = [b for b in mine if b not in PRIMARY]
         every = int(self.settings.get("extra_every") or 0)
@@ -478,10 +478,10 @@ class Worker:
         if not replaced: self.raw_jobs(mine)
         self.listen(mine)
         self.state("ok")
-        rest = MIN_CYCLE_S - (time.time() - t0)
+        rest = MIN_CYCLE_S - (time.monotonic() - t0)
         if rest > 0: self.wait_s(rest)
         if self.n % 300 == 1:
-            log.info("cycle %d ok (%s, %.1fs, %d FFTs)", self.n, "+".join(mine), time.time() - t0, nff)
+            log.info("cycle %d ok (%s, %.1fs, %d FFTs)", self.n, "+".join(mine), time.monotonic() - t0, nff)
 
     def run(self):
         backoff = 2

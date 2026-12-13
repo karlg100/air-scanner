@@ -524,7 +524,8 @@ class EspModem:
     modem_label, which web.py uses to confirm detections ("radio ✓") and list networks."""
     def __init__(self, rx):
         self.rx = rx; self.cfg = dict(MODEM_DEFAULTS)
-        self.state = dict(last_survey=0.0, last_zsurvey=0.0, busy=[], label_i=0, n=0, zrot=0)
+        self.state = dict(last_survey=float("-inf"), last_zsurvey=float("-inf"),   # monotonic clock
+                           busy=[], label_i=0, n=0, zrot=0)
 
     def configure(self, settings):
         for k, (lo, hi) in MODEM_LIMITS.items():
@@ -537,10 +538,10 @@ class EspModem:
         if not ({"wifi", "wifi5"} & set(ctx.bands)): return None
         S, C = self.state, self.cfg
         S["n"] += 1
-        if C["survey_every_s"] and time.time() - S["last_survey"] >= C["survey_every_s"]:
+        if C["survey_every_s"] and time.monotonic() - S["last_survey"] >= C["survey_every_s"]:
             self.survey(ctx); return ("survey", False)
         if ("z154_survey" in self.rx.caps.features and "wifi" in ctx.bands and C["zsurvey_every_s"]
-                and time.time() - S["last_zsurvey"] >= C["zsurvey_every_s"]):
+                and time.monotonic() - S["last_zsurvey"] >= C["zsurvey_every_s"]):
             self.zsurvey(ctx); return ("zsurvey", False)
         if C["label_caps"] and S["n"] % C["label_every"] == 0 and self.label(ctx):
             return ("label", True)                 # a labelled run replaces that cycle's plain raw captures
@@ -557,7 +558,7 @@ class EspModem:
         ctx.db.commit()
         busy = sorted((c for c in res if c.get("totals")), key=lambda c: -c["totals"]["frames"])
         self.state["busy"] = [c["channel"] for c in busy if c["totals"]["frames"] >= 20][:8]
-        self.state["last_survey"] = ts
+        self.state["last_survey"] = time.monotonic()
         ctx.log.info("survey: %d channels, %d networks heard, %.1f s; busiest %s", len(res),
                      sum(len(c.get("bss", [])) for c in res), ts - t0, self.state["busy"][:5])
 
@@ -580,7 +581,7 @@ class EspModem:
         ts = time.time()
         ctx.db.executemany("INSERT OR REPLACE INTO modem_zsurvey VALUES (?,?,?,?)", [(c.get("ts", ts), c["channel"], json.dumps(c), ctx.device) for c in res])
         ctx.db.commit()
-        self.state["last_zsurvey"] = ts
+        self.state["last_zsurvey"] = time.monotonic()
         ctx.log.info("802.15.4 survey: %d channels, %d frames, %.1f s; busiest %s", len(res), sum(c.get("n", 0) for c in res), ts - t0,
                      sorted(((c.get("n", 0), c["channel"]) for c in res), reverse=True)[:3])
 

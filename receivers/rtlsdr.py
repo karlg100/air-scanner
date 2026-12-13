@@ -237,6 +237,7 @@ class RtlSdrReceiver(Receiver):
         if reset: self.L.rtlsdr_reset_buffer(self.dev)
         r = self.L.rtlsdr_read_sync(self.dev, buf, nbytes, ctypes.byref(got))
         if r < 0: raise DeviceGone(f"read_sync failed ({r})")
+        if got.value < 2: raise DeviceGone("read_sync returned no samples")      # what an unplugged dongle does
         a = np.frombuffer(buf, dtype=np.uint8, count=got.value)
         raw = a.reshape(-1, 2).astype(np.int16) - 128
         return (raw[:, 0] + 1j * raw[:, 1]).astype(np.complex64)[:n], raw[:n]
@@ -266,8 +267,8 @@ class RtlSdrReceiver(Receiver):
         import time
         self._set_rate(rate)
         if fc is not None: self.tune(fc)
-        end = time.time() + seconds; first = True
-        while time.time() < end:
+        end = time.monotonic() + seconds; first = True
+        while time.monotonic() < end:
             x, raw = self._read(chunk, reset=first); first = False
             yield x, raw
 
@@ -295,9 +296,11 @@ class RtlSdrReceiver(Receiver):
                ([["Bias tee", "on"]] if self.bias else [])
 
     def close(self):
+        dev, self.dev = getattr(self, "dev", None), None      # closing twice would free the handle twice (a crash)
+        if not dev: return
         try:
-            if self.bias: self.L.rtlsdr_set_bias_tee(self.dev, 0)
-            self.L.rtlsdr_close(self.dev)
+            if self.bias: self.L.rtlsdr_set_bias_tee(dev, 0)
+            self.L.rtlsdr_close(dev)
         except Exception:
             pass
 

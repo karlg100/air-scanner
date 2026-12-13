@@ -142,6 +142,20 @@ def test_end_to_end_against_a_running_scanner(tmp_path):
         assert e.value.code == 401
         post(api + "/revoke", dict(id=full["id"]))
         assert "result" in rpc("ping")                                   # last one gone: open again
+
+        # CSRF / DNS rebinding / oversized bodies on the whole web API, not just /mcp
+        def status(url, data=None, hd=None, method=None):
+            try: return urllib.request.urlopen(urllib.request.Request(url, data=data, headers=hd or {}, method=method), timeout=30).status
+            except urllib.error.HTTPError as e: return e.code
+        base = f"http://127.0.0.1:{port}"
+        assert status(base + "/api/scan?mode=full", b"", {"Origin": "http://evil.example"}, "POST") == 403
+        assert status(base + "/api/quiet?minutes=1", b"", {"Origin": "http://evil.example", "Content-Type": "text/plain"}, "POST") == 403
+        assert status(base + "/api/meta", hd={"Host": "rebind.evil.example"}) == 421
+        assert status(base + "/api/meta", hd={"Host": f"air-scanner.local:{port}"}) == 200
+        import socket
+        with socket.create_connection(("127.0.0.1", port), timeout=30) as sk:   # announce a 2 MB body, send none of it
+            sk.sendall(b"POST /api/events HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: 2097152\r\n\r\n")
+            assert sk.recv(200).split(b" ")[1] == b"413"
     finally:
         for p in procs: p.terminate()
         for p in procs:

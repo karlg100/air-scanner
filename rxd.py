@@ -54,7 +54,7 @@ class Supervisor:
         self.stop = False
         self.worker_cmd = worker_cmd or [PY, "-u", os.path.join(HERE, "scanner.py")]
         self._link = {"t": 0, "key": None}
-        self._prune = time.time() - 3600 + 300          # first pass 5 min after start, then hourly
+        self._prune = time.monotonic() - 3600 + 300          # first pass 5 min after start, then hourly
         self._migrate()
 
     def _migrate(self):
@@ -127,9 +127,9 @@ class Supervisor:
 
     def start_worker(self, rid, c):
         w = self.workers.setdefault(rid, dict(proc=None, restarts=0, backoff=2, backoff_until=0, last_exit=None))
-        if time.time() < w["backoff_until"]: return
+        if time.monotonic() < w["backoff_until"]: return
         cmd = self.worker_cmd + ["--rx", rid, "--driver", c.driver, "--key", c.key, "--address", c.address, "--profile", c.profile or ""]
-        w.update(proc=subprocess.Popen(cmd), uid=c.uid, started=time.time(), address=c.address)
+        w.update(proc=subprocess.Popen(cmd), uid=c.uid, started=time.monotonic(), address=c.address)
         log.info("started worker for %s (%s on %s), pid %d", rid, c.label, c.address, w["proc"].pid)
 
     def stop_worker(self, rid, timeout=10):
@@ -145,11 +145,11 @@ class Supervisor:
         for rid, w in self.workers.items():
             p = w["proc"]
             if p is None or p.poll() is None: continue
-            rc = p.returncode; up = time.time() - w["started"]
+            rc = p.returncode; up = time.monotonic() - w["started"]
             w.update(proc=None, last_exit=dict(rc=rc, ts=time.time(), uptime=round(up)))
             w["restarts"] += 1
             w["backoff"] = 2 if up > 600 else min(w["backoff"] * 2, 60)
-            w["backoff_until"] = time.time() + (0 if rc == 3 else w["backoff"])     # 3 = "restart me fresh"
+            w["backoff_until"] = time.monotonic() + (0 if rc == 3 else w["backoff"])     # 3 = "restart me fresh"
             log.warning("worker for %s exited (rc %s after %ds); restarting%s", rid, rc, up, "" if rc == 3 else f" in {w['backoff']}s")
 
     def owned(self):
@@ -188,7 +188,7 @@ class Supervisor:
         meta_set(self.db, "rxd", dict(pid=os.getpid(), ts=time.time(), drivers=sorted(self.drivers),
                                       plugins=[dict(source=s, name=n, error=e) for s, n, e in receivers.LOADED]))
         self.poll_link()
-        if time.time() - self._prune > 3600: self.prune(); self._prune = time.time()
+        if time.monotonic() - self._prune > 3600: self.prune(); self._prune = time.monotonic()
 
     def publish_inventory(self, cands, ids):
         ignored = set(meta_get(self.db, "rx_ignored", []) or [])
@@ -334,9 +334,9 @@ class Supervisor:
     def prune(self, batch=2000, budget_s=5):
         """Delete data older than KEEP_DAYS in small batches, so the scanners never wait long for the database. Whatever
         doesn't fit in this pass's time budget goes next hour."""
-        cut = time.time() - KEEP_DAYS * 86400; t_end = time.time() + budget_s
+        cut = time.time() - KEEP_DAYS * 86400; t_end = time.monotonic() + budget_s
         for t in ("sweeps", "metrics", "band_sweeps", "rawcap", "modem_survey", "modem_label", "modem_zsurvey", "decodes"):
-            while time.time() < t_end:
+            while time.monotonic() < t_end:
                 n = self.db.execute(f"DELETE FROM {t} WHERE rowid IN (SELECT rowid FROM {t} WHERE ts < ? LIMIT ?)", (cut, batch)).rowcount
                 self.db.commit()
                 if n < batch: break
@@ -346,12 +346,12 @@ class Supervisor:
 
     def run(self):
         log.info("supervisor up: drivers %s", ", ".join(self.drivers) or "none")
-        last = 0
+        last = float("-inf")
         while not self.stop:
             try:
                 self.commands()
-                if time.time() - last >= SCAN_S:
-                    last = time.time(); self.tick()
+                if time.monotonic() - last >= SCAN_S:
+                    last = time.monotonic(); self.tick()
             except Exception as e:
                 log.exception("supervisor tick failed: %s", e)
             time.sleep(0.5)
