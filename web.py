@@ -514,7 +514,7 @@ def modem_summary(t0, t1):
                 w.close()
         except Exception:
             pass
-    owners = netlabels.resolve(list(nets.values()), labels, pi_bssid)
+    owners = netlabels.resolve(list(nets.values()), labels, pi_bssid, netlabels.legacy_names())
     nm = {b.lower(): e for b, e in nets.items()}
     for cl in clients.values():
         for k in cl.values(): k["label"] = mac_label(k["addr"], nm)
