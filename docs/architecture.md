@@ -79,6 +79,7 @@ The worker knows nothing about the hardware; everything goes through the `Receiv
 | `scanner.py` | Scanner worker (above): drives one receiver through the plugin interface. Also `open_db()` (the schema), focus sweeps and I/Q dwell. |
 | `receivers/` | Plugins and their interface: `base.py` (Driver, Receiver, Caps, generic_plan), `esp_sdr.py`, `rtlsdr.py`, `sim.py`, `hostdsp.py` (spectra from I/Q, stitching, spur and DC patching), `usbutil.py`. See [plugins.md](plugins.md). |
 | `receivers/rtl433.py` | The rtl_433 listener: streams I/Q as cu8 into `rtl_433 -F json`, stores the decodes. |
+| `mcp_server.py` | MCP server for AI assistants: tools over the web API; stdio, and Streamable HTTP at `/mcp` in web.py. See [mcp.md](mcp.md). |
 | `netlabels.py` | Which networks are yours: groups BSSIDs into APs (vendor-neutral), works out ownership from the Pi's own link, applies your labels. |
 | `rawjobs.py` | Raw-capture schedule per band and the analysis run in the decoder process (plus plugin decoders). |
 | `espsdr.py` | (used by the esp_sdr plugin) ESP-SDR serial client: SYNC/INFO/CAPS, `cmd`, `cap16` (raw I/Q with CRC), `spec_run` (on-chip FFT, mirror-corrected). |

@@ -1,0 +1,99 @@
+"""The MCP server: protocol handling, and end to end against a running scanner (simulated receiver, real web server)
+over both Streamable HTTP (/mcp) and stdio."""
+import os, sys, json, time, socket, subprocess, urllib.request, urllib.error
+import pytest
+
+import mcp_server as M
+
+HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(HERE)
+
+
+def test_protocol_basics():
+    r = M.handle(dict(jsonrpc="2.0", id=1, method="initialize", params=dict(protocolVersion="2025-06-18", capabilities={})))["result"]
+    assert r["protocolVersion"] == "2025-06-18" and "tools" in r["capabilities"] and r["serverInfo"]["name"] == "air-scanner"
+    assert M.handle(dict(jsonrpc="2.0", method="notifications/initialized")) is None
+    assert M.handle(dict(jsonrpc="2.0", id=2, method="ping"))["result"] == {}
+    assert M.handle(dict(jsonrpc="2.0", id=3, method="nope"))["error"]["code"] == -32601
+    assert M.handle(dict(jsonrpc="2.0", id=4, method="tools/call", params=dict(name="nope")))["error"]["code"] == -32602
+    assert M.handle_http(b"{not json")[0] == 400
+    assert M.handle_http(b'{"jsonrpc":"2.0","method":"notifications/initialized"}') == (202, None)
+
+
+def test_every_tool_has_a_usable_schema():
+    tools = M.handle(dict(jsonrpc="2.0", id=1, method="tools/list"))["result"]["tools"]
+    names = {t["name"] for t in tools}
+    # everything the web page can do
+    assert {"get_status", "get_hardware", "whats_on_the_air", "get_spectrum", "list_wifi_networks", "capture_iq", "set_scan_mode",
+            "configure_receiver", "assign_band", "hardware_action", "quiet_pi_radio", "label_network", "add_event", "delete_event"} <= names
+    for t in tools:
+        s = t["inputSchema"]
+        assert s["type"] == "object" and set(s.get("required", [])) <= set(s["properties"]), t["name"]
+        assert t["description"] and t["annotations"]["readOnlyHint"] in (True, False)
+    writes = {t["name"] for t in tools if not t["annotations"]["readOnlyHint"]}
+    assert {"hardware_action", "quiet_pi_radio", "capture_iq", "configure_receiver"} <= writes and "get_status" not in writes
+
+
+def test_unreachable_web_server_is_a_tool_error(monkeypatch):
+    monkeypatch.setattr(M, "BASE", "http://127.0.0.1:9")
+    r = M.handle(dict(jsonrpc="2.0", id=1, method="tools/call", params=dict(name="get_status", arguments={})))["result"]
+    assert r["isError"] and "isn't reachable" in r["content"][0]["text"]
+
+
+def _free_port():
+    s = socket.socket(); s.bind(("127.0.0.1", 0)); p = s.getsockname()[1]; s.close(); return p
+
+
+def test_end_to_end_against_a_running_scanner(tmp_path):
+    port = _free_port()
+    env = dict(os.environ, AIRSCAN_DB=str(tmp_path / "a.db"), AIRSCAN_SIM="1", AIRSCAN_DRIVERS="sim", AIRSCAN_DISCOVER_S="1",
+               AIRSCAN_MIN_CYCLE_S="1", AIRSCAN_HTTP_PORT=str(port), AIRSCAN_PLUGIN_DIR=str(tmp_path / "none"))
+    procs = [subprocess.Popen([sys.executable, os.path.join(ROOT, f)], env=env, cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+             for f in ("rxd.py", "web.py")]
+    url = f"http://127.0.0.1:{port}/mcp"
+
+    def rpc(method, params=None, headers=None):
+        req = urllib.request.Request(url, data=json.dumps(dict(jsonrpc="2.0", id=1, method=method, params=params or {})).encode(),
+                                     method="POST", headers={"Content-Type": "application/json", **(headers or {})})
+        return json.load(urllib.request.urlopen(req, timeout=120))
+
+    def call(name, **args):
+        r = rpc("tools/call", dict(name=name, arguments=args))["result"]
+        return r["isError"], json.loads(r["content"][0]["text"]) if not r["isError"] else r["content"][0]["text"]
+    try:
+        end = time.time() + 40
+        while time.time() < end:
+            try:
+                err, st = call("get_status")
+                if not err and (st["receivers"].get("sim0") or {}).get("state") == "ok" and st.get("last_sweep"): break
+            except (urllib.error.URLError, ConnectionError, KeyError):
+                pass
+            time.sleep(1)
+        else:
+            pytest.fail("the scanner didn't come up")
+        assert st["band_assignment"]["ism433"] == "sim0"
+        time.sleep(4)
+        err, air = call("whats_on_the_air", band="ism433", seconds=300)
+        assert not err and any("433.92" in d["label"] for d in air["detections"])
+        err, sp = call("get_spectrum", band="ism433", points=30)
+        assert not err and abs(sp["peaks"][0]["freq_mhz"] - 433.92) < 0.02 and len(sp["trace"]) == 30
+        err, ev = call("add_event", text="kettle on"); assert not err and ev["source"] == "ai"
+        assert call("delete_event", id=ev["id"]) == (False, {"ok": True})
+        err, msg = call("configure_receiver", device="sim0", key="gain", value=999); assert err and "0–50" in msg
+        err, msg = call("hardware_action", device="sim0", action="flash"); assert err and "confirmation" in msg
+        err, fm = call("set_scan_mode", mode="focus", lo=433.85, hi=434.0); assert not err and fm["device"] == "sim0"
+        call("set_scan_mode", mode="full")
+        err, iq = call("capture_iq", lo=433.90, hi=433.95, n=4, seconds=4)
+        assert not err and iq["captures"] >= 1 and len(json.dumps(iq)) < 20000 and "img_spectrogram" not in iq
+        with pytest.raises(urllib.error.HTTPError) as e:
+            rpc("ping", headers={"Origin": "http://evil.example"})
+        assert e.value.code == 403
+        out = subprocess.run([sys.executable, os.path.join(ROOT, "mcp_server.py")], env=dict(env, AIRSCAN_URL=f"http://127.0.0.1:{port}"),
+                             capture_output=True, text=True, timeout=60,
+                             input='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}\n{"jsonrpc":"2.0","method":"notifications/initialized"}\n'
+                                   '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"get_scan_mode","arguments":{}}}\n').stdout.splitlines()
+        assert [json.loads(l)["id"] for l in out] == [1, 2] and json.loads(json.loads(out[1])["result"]["content"][0]["text"])["mode"] == "full"
+    finally:
+        for p in procs: p.terminate()
+        for p in procs:
+            try: p.wait(10)
+            except subprocess.TimeoutExpired: p.kill()
