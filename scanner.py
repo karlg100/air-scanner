@@ -69,6 +69,9 @@ def _open_db():
     CREATE TABLE IF NOT EXISTS modem_zsurvey (ts REAL, channel INTEGER, result TEXT, device TEXT, PRIMARY KEY (ts, channel));
     CREATE INDEX IF NOT EXISTS modem_zsurvey_ts ON modem_zsurvey(ts);
     CREATE TABLE IF NOT EXISTS pi_link (ts REAL PRIMARY KEY, state TEXT, freq REAL, channel INTEGER, bssid TEXT, ap TEXT, signal REAL);
+    CREATE TABLE IF NOT EXISTS decodes (ts REAL, device TEXT, band TEXT, source TEXT, freq REAL, model TEXT, dev_id TEXT,
+                                        rssi REAL, snr REAL, data TEXT);
+    CREATE INDEX IF NOT EXISTS decodes_band_ts ON decodes(band, ts);
     """)
     W = BD.BANDS["wifi"]
     for k, v in dict(bands=json.dumps(BD.bands_meta()), f_lo=W["f_lo"], step=W["step"], n=len(W["freq"]),
@@ -179,6 +182,7 @@ class Worker:
         self.sched = rawjobs.Scheduler()
         self.focus = {}
         self.n = 0
+        self.listen_state = dict(last=0.0, i=0)
         self.stop = False
         self.ctx = Ctx(self)
 
@@ -359,6 +363,24 @@ class Worker:
         self.db.execute("INSERT OR REPLACE INTO rawcap VALUES (?,?,?,?,?)", (ts, j["kind"], j["target"], fc, json.dumps(res, default=rawjobs._jsonable)))
         self.db.commit()
 
+    # -- listeners: continuous decoding for a few seconds (rtl_433 on the ISM bands) --
+    def listen(self, mine):
+        secs = float(self.settings.get("listen_s") or 0); every = float(self.settings.get("listen_every_s") or 60)
+        L = self.listen_state
+        if not secs or time.time() - L["last"] < every: return
+        jobs = [(b, name, fn) for b in mine for name, fn in receivers.LISTENERS.get(b, [])
+                if getattr(fn, "available", lambda: True)()]
+        if not jobs: return
+        b, name, fn = jobs[L["i"] % len(jobs)]; L["i"] += 1; L["last"] = time.time()
+        try:
+            decs = fn(self.rx, b, secs)
+        finally:
+            self.rx.set_bandwidth(self.rx.caps.bw_max)
+        from receivers import rtl433
+        rtl433.store(self.db, self.dev, b, decs, source=name)
+        if decs:
+            log.info("%s on %s: %d decode(s): %s", name, b, len(decs), ", ".join(sorted({str(d.get("model")) for d in decs}))[:200])
+
     # -- "Capture I/Q" from the page --
     def iq_request(self, meta):
         try: q = json.loads(meta.get("iq_req") or "null")
@@ -454,6 +476,7 @@ class Worker:
             r = job(self.ctx)
             if r and r[1]: replaced = True
         if not replaced: self.raw_jobs(mine)
+        self.listen(mine)
         self.state("ok")
         rest = MIN_CYCLE_S - (time.time() - t0)
         if rest > 0: self.wait_s(rest)

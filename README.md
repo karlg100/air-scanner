@@ -51,19 +51,19 @@ Everything is listen-only.
 
 ## Hardware
 
-| Part | Buy |
-| --- | --- |
-| Raspberry Pi 5 4 GB (recommended), or a Pi 3 Model B (the reference build) | [Pi 5](https://www.amazon.com/Raspberry-Pi-4GB-Board-Only/dp/B0HRMW8Q7L) · [Pi 3](https://www.amazon.com/Raspberry-Pi-3-Model-B/dp/B082QN6L1N) |
-| Official power supply | [Pi 5 27 W](https://www.amazon.com/Official-Type-C-Supply-Raspberry-Length/dp/B0D2XRWQZL) · [Pi 3 12.5 W](https://www.amazon.com/Raspberry-Pi-12-5W-Micro-Supply/dp/B0HSFM2X44) |
-| Seeed Studio XIAO ESP32-C5: the main receiver (2.4 + 5 GHz) | [Amazon](https://www.amazon.com/clp/B0GWQ8K461) · [pre-soldered](https://www.amazon.com/clp/B0GWPZR8C6) · [3-pack](https://www.amazon.com/Studio-ESP32-C5-Development-Bluetooth-Projects/dp/B0HMR2FVG6) |
-| ESP32 CH340 dev board (optional: DECT, n41) | [Amazon](https://www.amazon.com/AITRIP-Development-Microcontroller-Integrated-Amplifiers/dp/B0B19KRPRC) |
-| RTL-SDR dongle (optional: 433/868/915 MHz, ADS-B; not 2.4/5 GHz) | [Amazon (Nooelec NESDR Smart)](https://www.amazon.com/dp/B01HA642SW) |
-| Adafruit PiTFT Plus 3.5" touchscreen (optional) | [Amazon](https://www.amazon.com/480x320-Touchscreen-Raspberry-Pi-assembled/dp/B01MZ2PMNS) |
-| Powered USB hub (recommended on a Pi 3) | [Amazon](https://www.amazon.com/Plugable-Charging-Adapter-Support-Android/dp/B005P2BY5I) |
-| 32 GB high-endurance microSD | [Amazon](https://www.amazon.com/SanDisk-Endurance-microSDHC-Adapter-Monitoring/dp/B07P14QHB7) |
+| Part | Bands | Buy |
+| --- | --- | --- |
+| Raspberry Pi 5 4 GB (recommended), or a Pi 3 Model B (the reference build) | – (its Bluetooth: passive BLE scan) | [Pi 5](https://www.amazon.com/Raspberry-Pi-4GB-Board-Only/dp/B0HRMW8Q7L) · [Pi 3](https://www.amazon.com/Raspberry-Pi-3-Model-B/dp/B082QN6L1N) |
+| Official power supply | – | [Pi 5 27 W](https://www.amazon.com/Official-Type-C-Supply-Raspberry-Length/dp/B0D2XRWQZL) · [Pi 3 12.5 W](https://www.amazon.com/Raspberry-Pi-12-5W-Micro-Supply/dp/B0HSFM2X44) |
+| Seeed Studio XIAO ESP32-C5: the main receiver | Wi-Fi 2.4 GHz, Wi-Fi 5 GHz, n41 (to 2650 MHz); its own radio also surveys Wi-Fi networks and Zigbee/Thread | [Amazon](https://www.amazon.com/clp/B0GWQ8K461) · [pre-soldered](https://www.amazon.com/clp/B0GWPZR8C6) · [3-pack](https://www.amazon.com/Studio-ESP32-C5-Development-Bluetooth-Projects/dp/B0HMR2FVG6) |
+| ESP32 CH340 dev board (optional) | Wi-Fi 2.4 GHz, DECT, n41 | [Amazon](https://www.amazon.com/AITRIP-Development-Microcontroller-Integrated-Amplifiers/dp/B0B19KRPRC) |
+| RTL-SDR dongle (optional): Nooelec NESDR SMArt v5 | 433, 868 and 915 MHz ISM (with rtl_433 decoding), 1090 MHz ADS-B; not 2.4/5 GHz | [Amazon](https://www.amazon.com/dp/B01HA642SW) |
+| Adafruit PiTFT Plus 3.5" touchscreen (optional) | – | [Amazon](https://www.amazon.com/480x320-Touchscreen-Raspberry-Pi-assembled/dp/B01MZ2PMNS) |
+| Powered USB hub (recommended on a Pi 3) | – | [Amazon](https://www.amazon.com/Plugable-Charging-Adapter-Support-Android/dp/B005P2BY5I) |
+| 32 GB high-endurance microSD | – | [Amazon](https://www.amazon.com/SanDisk-Endurance-microSDHC-Adapter-Monitoring/dp/B07P14QHB7) |
 
 These links come from a search on 12 Dec 2026. They aren't affiliate links, and any equivalent part works. Notes on
-each part are in [docs/hardware.md](docs/hardware.md#shopping-list).
+each part, and a band-by-receiver table, are in [docs/hardware.md](docs/hardware.md#shopping-list).
 
 ## Getting started
 

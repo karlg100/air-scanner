@@ -49,7 +49,9 @@ class SimDriver(Driver):
     def settings(self, cand):
         return [dict(key="gain", label="Gain (dB)", type="number", default=30, min=0, max=50),
                 dict(key="dwell_ms", label="Dwell per tuning (ms)", type="number", default=20, min=5, max=500),
-                dict(key="raw_every", label="Raw I/Q captures per sweep", type="number", default=1, min=0, max=10)]
+                dict(key="raw_every", label="Raw I/Q captures per sweep", type="number", default=1, min=0, max=10),
+                dict(key="listen_s", label="rtl_433 listen time (s)", type="number", default=0, min=0, max=60),
+                dict(key="listen_every_s", label="rtl_433 listen every (s)", type="number", default=60, min=10, max=3600)]
 
 
 class SimReceiver(Receiver):

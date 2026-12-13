@@ -85,6 +85,7 @@ hardware card and the touchscreen.
 | `iq_plan(lo, hi)` | LO, rate and filter for a **Capture I/Q** selection |
 | `focus_plan(lo, hi)` | Fine-resolution sweep of a focus range |
 | `jobs()` | On-device extras run between sweeps: `[fn(ctx) -> (tag, replaces_raw) or None]` |
+| `stream(fc, rate, seconds, chunk)` | Continuous I/Q for listeners: yields `(samples, raw_int16 or None)`. The default strings captures together; override it if the device can stream (the RTL-SDR plugin does). |
 | `status()` | Extra `[label, value]` rows for the hardware card |
 | `close()` | Let go of the device |
 
@@ -170,6 +171,23 @@ def register(api):
     api.add_decoder("pager", lambda x, fs, fc, raw: {"pocsag": decode(x, fs)})
     # where to take raw captures in a band: fn(state) -> (kind, target, fc_mhz, min_rate_hz)
     api.add_raw_jobs("pager", lambda st: ("band", "pager", 929.65, 1e6))
+```
+
+### Listeners
+
+A **listener** decodes from continuous I/Q for a few seconds at a time. The worker pauses sweeping for it: `listen_s`
+seconds every `listen_every_s`, one assigned band per turn. It calls `fn(rx, band, seconds)`; the function tunes with
+`rx.tune()`, reads `rx.stream(fc, rate, seconds)` (gap-free on an RTL-SDR, strung-together captures elsewhere) and
+returns decodes as dicts with `model`, `id`, `freq_mhz`, `ts` and any readings. They're stored in the `decodes` table,
+and `web.py` marks the matching detections **decoded ✓**. Give the function an `available()` attribute if it depends
+on an external program.
+
+The built-in one is `receivers/rtl433.py`: it pipes the I/Q as cu8 into `rtl_433 -r cu8:- -F json` for the 433, 868
+and 915 MHz bands. rtl_433 is GPL-2.0 and runs as a separate process, so nothing of it is linked in.
+
+```python
+def register(api):
+    api.add_listener("adsb", "dump1090", my_dump1090_listener)   # e.g. pipe 2 MS/s cu8 into dump1090 --ifile -
 ```
 
 Installed Python packages can register the same way, through an `airscan.plugins` entry point that names a

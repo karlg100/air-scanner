@@ -18,7 +18,7 @@ Each endpoint clamps the window to its own limits.
 | `GET /api/metrics` | window (default 24 h), `buckets` (≤2000) | Per-channel floor, level and peak over time |
 | `GET /api/classify` | `band`, `seconds` (20–1800, default 120) | Detections from the spectral classifier, cross-checked with decoders and the radio |
 | `GET /api/classify_timeline` | `band`, window | Detections per time slice (waterfall outlines, "What's on the air") |
-| `GET /api/rawcap` | window (default 15 min) | Decoder results from raw captures, summarised per band |
+| `GET /api/rawcap` | window (default 15 min) | Decoder results from raw captures, summarised per band; `decoded.devices` lists what listeners (rtl_433) decoded per band |
 | `GET /api/modem` | window (default 30 min) | C5 radio survey: `networks`, `channels`, `labels`, `zigbee` (the 802.15.4 survey always looks back 6 h) |
 | `GET /api/ble` | window (default 5 min) | Passive BLE scan summary |
 | `GET /api/pilink` | `seconds` | Pi Wi-Fi link history |

@@ -180,6 +180,16 @@ class Receiver:
         raw_int16 (shape n×2) is the wire values, used for clipping checks; None if not available."""
         raise NotImplementedError
 
+    def stream(self, fc, rate, seconds, chunk=65536):
+        """Continuous I/Q for `seconds` (for listeners such as rtl_433): yields (complex64 samples, raw_int16 or None).
+        The default strings captures together, with small gaps between them; receivers that can stream override it."""
+        import time
+        if fc is not None: self.tune(fc)
+        end = time.time() + seconds
+        while time.time() < end:
+            x, fs, raw = self.capture_iq(None, rate, chunk)
+            if x is not None: yield x, raw
+
     # -- planning (defaults suit most receivers; override to hand-tune) --
     def plan(self, band_key, band):
         """How to sweep a band: dict(los=[MHz], bw=MHz, join="nearest"|"split", split=MHz, spurs=bool, cover=(lo, hi))."""

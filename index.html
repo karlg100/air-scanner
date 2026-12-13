@@ -222,7 +222,7 @@ section{scroll-margin-top:120px}
 .det b{font-weight:600}
 .det small{grid-column:2/4;color:var(--muted);font-size:12px;line-height:1.35}
 .conf{font-size:11px;border-radius:999px;padding:1px 7px;border:1px solid var(--line);color:var(--muted);white-space:nowrap}
-.conf.high{border-color:#2fb344;color:#2fb344}.conf.radio{border-color:#7c3aed;background:#7c3aed;color:#fff;font-weight:700}
+.conf.high{border-color:#2fb344;color:#2fb344}.conf.decoded{border-color:#7c3aed;background:#7c3aed;color:#fff;font-weight:700}.conf.radio{border-color:#7c3aed;background:#7c3aed;color:#fff;font-weight:700}
 .nettbl td.ssid b{font-weight:600}.nettbl .chw{font-variant-numeric:tabular-nums;white-space:nowrap}.nettbl .ap{color:#7c3aed;font-weight:600}.conf.likely{border-color:#e5a00d;color:#c78a05}
 .tbl{width:100%;border-collapse:collapse;font-size:12.5px;font-variant-numeric:tabular-nums}
 .tbl td,.tbl th{padding:3px 4px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
@@ -1127,7 +1127,7 @@ function drawBoxes(g, name, B, WF, T, x0, x1, y0, y1){
 }
 function detDetailsHTML(d){
   const span = d.t0 && d.t1 ? `<br><span class="mutedc">seen ${fmtD(d.t0)} – ${fmtD(d.t1)}${d.chunks ? ` (${d.chunks} × ${Math.round((d.t1 - d.t0) / d.chunks / 60)} min windows)` : ""}</span>` : "";
-  return `<b>${esc(d.label)}</b> <span class="conf ${d.confidence}">${d.confidence === "radio" ? "radio ✓" : d.confidence}</span><br>${fmtF(d.lo, d.hi)}${span}<div style="margin-top:4px">${esc(d.evidence)}</div>`;
+  return `<b>${esc(d.label)}</b> <span class="conf ${d.confidence}">${d.confidence === "radio" ? "radio ✓" : d.confidence === "decoded" ? "decoded ✓" : d.confidence}</span><br>${fmtF(d.lo, d.hi)}${span}<div style="margin-top:4px">${esc(d.evidence)}</div>`;
 }
 let popTimer = null, popKey = null;
 function showPop(c, html, color, px, py){
@@ -1226,7 +1226,7 @@ function renderDetList(band, dets){
   const el = $("#dets-" + band); if (!el) return;
   el.innerHTML = dets.length ? dets.map((d, i) => `<div class="det" data-i="${i}"><i style="background:${d.color}"></i>
       <span><b>${esc(d.label)}</b> <span class="mutedc">· ${fmtF(d.lo, d.hi)}${d.band !== "wifi" ? " · " + esc(bandOf(d.band)?.label || d.band) : ""}</span></span>
-      <span class="conf ${d.confidence}" title="${d.confidence === "radio" ? "Confirmed by the ESP32-C5's own Wi-Fi receiver (decoded, checksum-verified beacons)" : ""}">${d.confidence === "radio" ? "radio ✓" : d.confidence}</span><small>seen ${fmtT(d.t0)}–${fmtT(d.t1)} · ${esc(d.evidence)}</small></div>`).join("")
+      <span class="conf ${d.confidence}" title="${d.confidence === "radio" ? "Confirmed by the ESP32-C5's own Wi-Fi receiver (decoded, checksum-verified beacons)" : d.confidence === "decoded" ? "Decoded from the radio signal (rtl_433 or another listener), checksum-verified" : ""}">${d.confidence === "radio" ? "radio ✓" : d.confidence === "decoded" ? "decoded ✓" : d.confidence}</span><small>seen ${fmtT(d.t0)}–${fmtT(d.t1)} · ${esc(d.evidence)}</small></div>`).join("")
     : `<span class="mutedc">${AIRF && AIRF.band === band ? "nothing identified at this frequency" : TL[band] ? "nothing identified in this window" : "analysing…"}</span>`;
   el.querySelectorAll(".det").forEach(row => {
     const d = dets[+row.dataset.i];
@@ -1351,10 +1351,13 @@ function renderDecoded(D){
 function renderDecodedGeneric(D){
   for (const b of GENERIC) {
     const el = $("#dec-" + b); if (!el) continue;
-    const G = ((D || {}).bands || {})[b];
-    if (!G || !G.captures) { el.innerHTML = `<span class="mutedc">no raw captures in this band yet</span>`; continue; }
+    const G = ((D || {}).bands || {})[b], devs = (((D || {}).devices || {})[b]) || [];
+    const dt = devs.length ? `<table class="tbl"><tr><th>decoded device</th><th>MHz</th><th>#</th><th>last</th></tr>` + devs.slice(0, 20).map(e =>
+      `<tr><td><b>${esc(e.model || "?")}</b>${e.id ? ` #${esc(e.id)}` : ""}<br><span class="mutedc">${esc(e.brief || "")}${e.rssi != null ? ` · RSSI ${e.rssi.toFixed(1)} dB` : ""} · ${esc(e.source)}</span></td>
+       <td>${e.freq.toFixed(3)}</td><td>${e.n}</td><td>${fmtT(e.last)}</td></tr>`).join("") + `</table>` : "";
+    if (!G || !G.captures) { el.innerHTML = dt + `<span class="mutedc">${devs.length ? "" : "nothing decoded yet; "}no raw captures in this band yet</span>`; continue; }
     const outs = Object.entries(G.outputs || {});
-    el.innerHTML = `<p class="decsum">${G.captures} capture(s), last ${fmtT(G.last)}.${outs.length ? " Decoded: " + outs.map(([k, n]) => `${esc(k)} <b>${n}</b>`).join(" · ") : " No plugin decoder for this band yet: bursts are measured and classified by shape."}</p>` +
+    el.innerHTML = dt + `<p class="decsum">${G.captures} capture(s), last ${fmtT(G.last)}.${outs.length ? " Decoded: " + outs.map(([k, n]) => `${esc(k)} <b>${n}</b>`).join(" · ") : " No plugin decoder for this band yet: bursts are measured and classified by shape."}</p>` +
       invLine((D.inventory || {})[b]) + (G.errors ? `<div class="inv">${G.errors} capture(s) had decoder errors</div>` : "");
   }
 }
