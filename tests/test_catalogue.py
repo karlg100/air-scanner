@@ -116,3 +116,15 @@ def test_rtl433_rotates_915_windows():
         rtl433.decode_stream = old
     assert seen[:4] == [915.0, 912.6, 917.4, 910.6] and seen[4] == 915.0
     assert rtl433.LISTEN["ism315"] and rtl433.LISTEN["sec345"]
+
+
+def test_neighbouring_fm_stations_are_separate():
+    B = BD.BANDS["fm"]; f = B["freq"]; rng = np.random.default_rng(5)
+    M = -90 + rng.normal(0, 0.5, (20, len(f)))
+    for st in (93.7, 94.1, 94.5, 99.5, 104.5):                    # stations 400 kHz apart: no quiet gap between them
+        M[:, np.abs(f - st) <= 0.1] = -50 - 6 * np.abs(f[np.abs(f - st) <= 0.1] - st) / 0.1
+    M[:, (f > 93.6) & (f < 94.6)] = np.maximum(M[:, (f > 93.6) & (f < 94.6)], -75)   # skirts fill the gaps
+    X = M + 3
+    r = C.classify(M, X, B["f_lo"], B["step"], band="fm")
+    labels = sorted(d["label"] for d in r["detections"])
+    assert labels == ["FM station 104.5 MHz", "FM station 93.7 MHz", "FM station 94.1 MHz", "FM station 94.5 MHz", "FM station 99.5 MHz"], labels
