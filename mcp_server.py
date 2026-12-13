@@ -175,7 +175,8 @@ def t_air(a):
     r = api("GET", "/api/classify", dict(band=a["band"], seconds=a.get("seconds", 120)), timeout=120)
     dets = [dict(label=d.get("label"), from_mhz=round(d["lo"], 4), to_mhz=round(d["hi"], 4), confidence=d.get("confidence"), kind=d.get("kind"),
                  evidence=d.get("evidence"), first_seen=iso(d.get("t0")), last_seen=iso(d.get("t1")),
-                 **({"decoded": [dict(model=e.get("model"), id=e.get("id"), readings=e.get("brief"), packets=e.get("n")) for e in d["decoded"]]} if d.get("decoded") else {}))
+                 **({"decoded": [dict(model=e.get("model"), id=e.get("id"), readings=e.get("brief"), packets=e.get("n")) for e in d["decoded"]]}
+                    if isinstance(d.get("decoded"), list) else {"packet_confirmed": d["decoded"]} if isinstance(d.get("decoded"), bool) else {}))
             for d in r.get("detections", [])]
     return dict(band=a["band"], floor_db=r.get("floor"), sweeps=r.get("sweeps"), window=[iso(r.get("t0")), iso(r.get("t1"))], detections=dets)
 
