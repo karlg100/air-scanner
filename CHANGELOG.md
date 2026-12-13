@@ -3,6 +3,8 @@
 The full narrative, with measurements and dead ends, is in [docs/history.md](docs/history.md).
 
 ## Unreleased (dev)
+- **README: AI assistants (MCP)**: what the tools cover; setup for Claude Code, Claude Desktop, Codex, ChatGPT (via
+  Secure MCP Tunnel) and OpenCode; an example agent session; use cases.
 - **Demodulating captured bursts** (`iqdemod.py`; MCP tools `demodulate` and `get_iq_samples`; `/api/iq/demod`,
   `/api/iq/samples`), so an AI can work out a signal the built-in decoders don't know.
   - OOK: pulse and gap widths clustered like `rtl_433 -A`, line code (PWM, PPM, NRZ, Manchester), bits per packet

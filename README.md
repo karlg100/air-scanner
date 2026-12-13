@@ -84,6 +84,205 @@ journalctl -u airscan-rx -f                                          # live rece
 
 To deploy changes from a checkout of this repo: `scripts/deploy.sh pi@air-scanner.local` (see [docs/install.md](docs/install.md#deploying-changes)).
 
+## AI assistants (MCP)
+
+The scanner has a built-in [MCP](https://modelcontextprotocol.io) server, so an AI agent (Claude, Codex, ChatGPT,
+OpenCode, or any MCP client) can read everything the web page shows and do everything it can do. It can watch the
+spectrum, look up networks, capture and decode signals, and change receiver settings.
+
+The server runs two ways:
+
+- **Over HTTP:** `http://air-scanner.local:8080/mcp`, served by the web server.
+- **Over SSH:** run `mcp_server.py` as a local (stdio) server. This needs no token, because SSH already
+  authenticates you.
+
+### What the tools cover
+
+| Area | Tools |
+| --- | --- |
+| Overview | `get_status`, `list_bands`, `get_hardware` (each receiver's state, frequency range, settings and actions) |
+| What's on the air | `whats_on_the_air`, `detection_timeline`, `get_spectrum`, `get_channel_metrics` |
+| Networks and devices | `list_wifi_networks` (yours vs neighbours'), `list_zigbee_networks`, `list_bluetooth_devices`, `get_decoded_packets` (802.11, BLE, 802.15.4, DECT, rtl_433 sensors), `get_pi_wifi_link` |
+| Signal forensics | `set_scan_mode` (focus on a range), `capture_iq`, `list_iq_captures`, `get_iq_capture`, `demodulate` (pulses, symbols and bits), `get_iq_samples` (raw I/Q) |
+| Notes | `list_events`, `add_event`, `delete_event` |
+| Control | `configure_receiver`, `assign_band`, `hardware_action`, `quiet_pi_radio`, `label_network` |
+
+Tools that change something are marked that way in their metadata, so clients can ask you before running them.
+Flashing firmware also needs an explicit `confirm`. The full list is in [docs/mcp.md](docs/mcp.md).
+
+### Connect your assistant
+
+**1. Make a token (optional, recommended).** On the web page, open **AI access** at the end of the Hardware bar and
+choose **Create**. A token is either *Full access* or *Read-only*; read-only tokens only see the tools that change
+nothing. A token is shown once, so copy it then. Once the first token exists, `/mcp` requires one; while there are
+none, it's open to your whole network. Keep the token in an environment variable rather than in the config file:
+
+```sh
+export AIRSCAN_TOKEN=airscan_…
+```
+
+**2. Add the server to your harness.** The examples use `pi@air-scanner.local`; use your own user and host.
+
+<details open><summary><b>Claude Code</b></summary>
+
+```sh
+claude mcp add --transport http air-scanner http://air-scanner.local:8080/mcp \
+  --header "Authorization: Bearer $AIRSCAN_TOKEN"
+```
+</details>
+
+<details><summary><b>Claude Desktop</b></summary>
+
+Settings → Developer → Edit Config. Claude Desktop starts local servers, so bridge to the HTTP endpoint with
+[`mcp-remote`](https://www.npmjs.com/package/mcp-remote), which needs Node.js. `--allow-http` is needed because the
+Pi serves plain HTTP. The space in `Bearer …` goes in `env` rather than `args`, which avoids trouble with spaces in
+arguments.
+
+```json
+{
+  "mcpServers": {
+    "air-scanner": {
+      "command": "npx",
+      "args": ["-y", "mcp-remote", "http://air-scanner.local:8080/mcp", "--allow-http",
+               "--header", "Authorization:${AIRSCAN_AUTH}"],
+      "env": { "AIRSCAN_AUTH": "Bearer airscan_…" }
+    }
+  }
+}
+```
+
+Or skip the token and go over SSH. This needs key-based login to the Pi:
+
+```json
+{
+  "mcpServers": {
+    "air-scanner": {
+      "command": "ssh",
+      "args": ["pi@air-scanner.local", "/home/pi/venv/bin/python", "/home/pi/air-scanner/mcp_server.py"]
+    }
+  }
+}
+```
+
+Quit Claude Desktop fully (⌘Q) and reopen it after editing. If it doesn't connect,
+`~/Library/Logs/Claude/mcp-server-air-scanner.log` says why.
+</details>
+
+<details><summary><b>Codex (CLI and IDE extension)</b></summary>
+
+In `~/.codex/config.toml`:
+
+```toml
+[mcp_servers.air-scanner]
+url = "http://air-scanner.local:8080/mcp"
+bearer_token_env_var = "AIRSCAN_TOKEN"
+```
+
+Or over SSH, with no token:
+
+```toml
+[mcp_servers.air-scanner]
+command = "ssh"
+args = ["pi@air-scanner.local", "/home/pi/venv/bin/python", "/home/pi/air-scanner/mcp_server.py"]
+```
+
+Check it with `codex mcp list`.
+</details>
+
+<details><summary><b>ChatGPT (web)</b></summary>
+
+ChatGPT's custom MCP servers (Plugins → **+** → *Add custom MCP server*) connect from OpenAI's cloud, and offer
+OAuth or no authentication rather than a bearer token. So they can't reach a Pi on your home network directly. Use
+OpenAI's [Secure MCP Tunnel](https://developers.openai.com/api/docs/guides/secure-mcp-tunnels): its `tunnel-client`
+runs on the Pi, opens an outbound connection to OpenAI and starts the scanner's stdio server itself. There's no port
+to open and no token to manage. You need a tunnel id from OpenAI's Platform tunnel settings and a runtime API key:
+
+```sh
+export CONTROL_PLANE_API_KEY=sk-…
+tunnel-client init --profile air-scanner --tunnel-id tunnel_… \
+  --mcp-command "/home/pi/venv/bin/python /home/pi/air-scanner/mcp_server.py"
+tunnel-client run --profile air-scanner
+```
+
+Then choose **Tunnel** under *Connection* when you add the server in ChatGPT. Which plans and workspaces get tunnels
+is up to OpenAI; see their docs. Don't open port 8080 to the internet instead: the web page itself has no login.
+</details>
+
+<details><summary><b>OpenCode</b></summary>
+
+In `opencode.json` (in the project, or `~/.config/opencode/`):
+
+```jsonc
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "servers": {
+      "air-scanner": {
+        "type": "remote",
+        "url": "http://air-scanner.local:8080/mcp",
+        "oauth": false,
+        "headers": { "Authorization": "Bearer {env:AIRSCAN_TOKEN}" }
+      }
+    }
+  }
+}
+```
+
+Or over SSH: `"type": "local", "command": ["ssh", "pi@air-scanner.local", "/home/pi/venv/bin/python",
+"/home/pi/air-scanner/mcp_server.py"]`.
+</details>
+
+**Any other client:** use the Streamable HTTP URL with an `Authorization: Bearer` header, or the stdio command
+`ssh pi@air-scanner.local /home/pi/venv/bin/python /home/pi/air-scanner/mcp_server.py`.
+
+The Claude Desktop (HTTP with a token, and SSH) and Claude Code setups were tested against a live scanner. The
+Codex, OpenCode and ChatGPT entries follow those projects' documentation as of December 2026.
+
+### What an agent can do with it
+
+You ask in plain language; the agent picks the tools and reads the results. For example:
+
+> **You:** Why does my Wi-Fi feel slow upstairs in the evening?
+>
+> **Agent:**
+> - `get_status`: both receivers are healthy and sweeping.
+> - `whats_on_the_air` (2.4 GHz): your AP is on channel 6, confirmed by 40 decoded packet headers and beacons. Seven
+>   other networks share that channel. There's also Bluetooth hopping across the band.
+> - `list_wifi_networks` (neighbours): the strongest neighbour is on channel 6 too, at −58 dBm.
+> - `detection_timeline` (24 h): traffic on channel 6 rises from about 6 pm. Short wideband bursts at 7:10 pm look
+>   like a microwave oven.
+> - `get_pi_wifi_link`: the Pi's own link dropped to a lower rate in the same window.
+>
+> *"Channel 6 is crowded in the evening, and something like a microwave adds bursts around dinner time. Channel 1 is
+> the quietest 2.4 GHz channel here. Your upstairs AP's 5 GHz channel (52–64) is clear, so steering clients to 5 GHz
+> would help most. Want me to tag 7:10 pm as 'microwave?' on the charts?"*
+
+Signal forensics works the same way. Ask *"What's that burst near 433.9 MHz?"* and the agent focuses on it, runs
+`capture_iq`, then `demodulate`. It reports something like *"on-off keyed, PWM, 225/415 µs pulses, an 88-bit packet
+sent 3 times; rtl_433 identifies an Acurite 00275rm temperature sensor, id 3253, 16.7 °C"*. When nothing recognises
+the signal, it compares the repeated packets itself to find the fixed ID and the changing fields.
+
+### Use cases
+
+- **Wi-Fi channel planning:** find the quietest 2.4 and 5 GHz channels from real occupancy rather than one scan. Your
+  AP controller's own MCP server, if it has one, can then apply the change.
+- **Interference hunting:** "Wi-Fi drops every night at 7" becomes a timeline query, plus a capture to identify the
+  culprit: a microwave oven, a baby monitor, an analogue video sender, a DECT base.
+- **Identify unknown signals:** find, focus, capture, demodulate, explain. There's a ready-made prompt in
+  [docs/mcp.md](docs/mcp.md#identifying-an-unknown-signal).
+- **Device inventory:** what's transmitting nearby: Wi-Fi networks and clients, Zigbee/Thread networks, BLE devices,
+  and 433/868/915 MHz sensors and remotes decoded by rtl_433 (with an RTL-SDR).
+- **Labelling the neighbourhood:** "these three SSIDs are mine, that one is the neighbour's printer". The agent calls
+  `label_network`, and the labels show on the web page and the touchscreen.
+- **Before/after experiments:** tag an event, change something (move an AP, power off a device, `quiet_pi_radio`),
+  then compare the channel metrics either side of the tag.
+- **Scheduled reports:** a daily or weekly agent run with a read-only token: new networks, busiest hours, anything
+  unusual.
+- **Keeping the hardware healthy:** "is everything working?" checks receiver state and power warnings, and can restart
+  a stuck scanner. Anything disruptive, like flashing or a USB power cycle, asks you first.
+
+The full tool reference, transport details and security notes are in [docs/mcp.md](docs/mcp.md).
+
 ## Documentation
 
 | Document | Contents |
