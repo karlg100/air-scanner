@@ -482,6 +482,9 @@ def modem_summary(t0, t1):
         labels = netlabels.load_labels(c)
         try: pi_bssid = (json.loads((c.execute("SELECT value FROM meta WHERE key = 'pi_link_now'").fetchone() or ["null"])[0]) or {}).get("bssid")
         except Exception: pi_bssid = None
+        if not pi_bssid:          # Wi-Fi off for now (quiet mode, Ethernet): the last network it was on is still yours
+            try: pi_bssid = (c.execute("SELECT bssid FROM pi_link WHERE state = 'connected' AND bssid IS NOT NULL ORDER BY ts DESC LIMIT 1").fetchone() or [None])[0]
+            except sqlite3.OperationalError: pi_bssid = None
     finally:
         c.close()
     nets, chans, clients = {}, {}, {}
