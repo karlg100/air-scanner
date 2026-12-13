@@ -128,3 +128,19 @@ def test_neighbouring_fm_stations_are_separate():
     r = C.classify(M, X, B["f_lo"], B["step"], band="fm")
     labels = sorted(d["label"] for d in r["detections"])
     assert labels == ["FM station 104.5 MHz", "FM station 93.7 MHz", "FM station 94.1 MHz", "FM station 94.5 MHz", "FM station 99.5 MHz"], labels
+
+
+def test_custom_ranges_load_and_unload():
+    import json
+    try:
+        BD.load_custom({"custom_bands": json.dumps([dict(id=1, key="u1", label="Baby monitor", lo=462.0, hi=463.5)])})
+        b = BD.BANDS["u1"]
+        assert "u1" in BD.BAND_ORDER and b["group"] == "Custom" and not b["auto"] and b["step"] == 0.001 and 8001 in b["regions"]
+        assert BD.bands_meta()["u1"]["custom"] is True
+        BD.load_custom({})                                                 # no key: nothing changes (the supervisor's meta)
+        assert "u1" in BD.BANDS
+        BD.load_custom({"custom_bands": "[]"})
+        assert "u1" not in BD.BANDS and "u1" not in BD.BAND_ORDER
+    finally:
+        BD.load_custom({"custom_bands": "[]"})
+    assert BD.custom_step(462, 463.5) == 0.001 and BD.custom_step(100, 200) == 0.05 and BD.custom_step(24, 1766) == 1.0

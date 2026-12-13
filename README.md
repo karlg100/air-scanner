@@ -100,12 +100,12 @@ The server runs two ways:
 
 | Area | Tools |
 | --- | --- |
-| Overview | `get_status`, `list_bands`, `get_hardware` (each receiver's state, frequency range, settings and actions) |
+| Overview | `get_status`, `get_band_overview` (a summary per band), `list_bands`, `get_hardware` (each receiver's state, frequency range, settings and actions) |
 | What's on the air | `whats_on_the_air`, `detection_timeline`, `get_spectrum`, `get_channel_metrics` |
 | Networks and devices | `list_wifi_networks` (yours vs neighbours'), `list_zigbee_networks`, `list_bluetooth_devices`, `get_decoded_packets` (802.11, BLE, 802.15.4, DECT, rtl_433 sensors), `get_pi_wifi_link` |
 | Signal forensics | `set_scan_mode` (focus on a range), `capture_iq`, `list_iq_captures`, `get_iq_capture`, `demodulate` (pulses, symbols and bits), `get_iq_samples` (raw I/Q) |
 | Notes | `list_events`, `add_event`, `delete_event` |
-| Control | `configure_receiver`, `assign_band`, `hardware_action`, `quiet_pi_radio`, `label_network` |
+| Control | `configure_receiver`, `assign_band`, `add_scan_range` / `delete_scan_range` (your own bands), `hardware_action`, `quiet_pi_radio`, `label_network` |
 
 Tools that change something are marked that way in their metadata, so clients can ask you before running them.
 Flashing firmware also needs an explicit `confirm`. The full list is in [docs/mcp.md](docs/mcp.md).

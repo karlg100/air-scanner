@@ -272,8 +272,45 @@ def receiver_entry(dev, caps, name, driver, profile=""):
                 features=list(c.get("features") or []))
 
 
+# ---- custom ranges: bands the user defines (web page "Bands" dialog, MCP add_scan_range), kept in meta custom_bands ----
+CUSTOM = set()
+_CUSTOM_RAW = {"v": None}
+NICE_STEPS = (0.001, 0.0025, 0.005, 0.00625, 0.01, 0.0125, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0)
+
+
+def custom_step(lo, hi):
+    """A resolution for a custom range: the finest common channel step giving at most ~2000 bins."""
+    w = float(hi) - float(lo)
+    return next((s for s in NICE_STEPS if w / s <= 2000), NICE_STEPS[-1])
+
+
+def load_custom(meta):
+    """Define the user's custom ranges from meta (no-op when meta has no custom_bands key, or nothing changed)."""
+    raw = meta.get("custom_bands") if meta else None
+    if raw is None or raw == _CUSTOM_RAW["v"]: return
+    _CUSTOM_RAW["v"] = raw
+    try: rows = json.loads(raw) if isinstance(raw, str) else raw
+    except ValueError: rows = []
+    keep = set()
+    for r in rows or []:
+        try:
+            k = str(r["key"]); lo, hi = float(r["lo"]), float(r["hi"])
+            add_band(k, str(r["label"])[:60], lo, hi, short=str(r.get("short") or r["label"])[:14], step=float(r.get("step") or custom_step(lo, hi)),
+                     regions={8000 + int(r["id"]): (str(r["label"])[:24], lo, hi)}, group="Custom", auto=False,
+                     about=f"Your custom range, {lo:g}-{hi:g} MHz.", color=r.get("color") or "#0f766e", chan=r.get("chan"))
+            keep.add(k)
+        except (KeyError, TypeError, ValueError):
+            continue
+    for k in CUSTOM - keep:                                # deleted ranges
+        BANDS.pop(k, None)
+        if k in BAND_ORDER: BAND_ORDER.remove(k)
+    CUSTOM.clear(); CUSTOM.update(keep)
+
+
 def load_receivers(meta):
-    """Refresh RECEIVERS from meta["rx_caps"] ({id: entry}) written by the supervisor. Returns RECEIVERS."""
+    """Refresh RECEIVERS from meta["rx_caps"] ({id: entry}) written by the supervisor, and the user's custom ranges
+    from meta["custom_bands"]. Returns RECEIVERS."""
+    load_custom(meta)
     try: extra = json.loads((meta or {}).get("rx_caps") or "{}")
     except Exception: extra = {}
     for k in [k for k in RECEIVERS if k not in BUILTIN_RX and k not in extra]: RECEIVERS.pop(k)
@@ -350,7 +387,7 @@ def bands_meta():
         b = BANDS[k]
         out[k] = dict(label=b["label"], short=b["short"], f_lo=b["f_lo"], step=b["step"], n=len(b["freq"]),
                       f_hi=b["f_hi"], about=b.get("about", ""), color=b.get("color"), group=b.get("group"),
-                      region=b.get("region"), auto=b.get("auto", True), every_s=b.get("every_s"))
+                      region=b.get("region"), auto=b.get("auto", True), every_s=b.get("every_s"), custom=k in CUSTOM)
         if b.get("regions"):
             out[k]["regions"] = {str(c): [r[0], r[1], r[2]] for c, r in b["regions"].items()}
         if b.get("known"): out[k]["known"] = b["known"]

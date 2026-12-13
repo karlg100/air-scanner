@@ -8,7 +8,8 @@
   - The chip's ✕ returns to live.
 - **Peak / Avg:** shows peak-hold or average levels.
 - **⚑ Event:** tags "now". See [Event tags](#event-tags).
-- **Band pills:** 2.4 GHz · 5 GHz · DECT · n41. These show or hide each band section; at least one stays on.
+- **Band pills:** one per band with charts available (2.4 GHz · 5 GHz · DECT · n41, plus any other band in use). Each
+  opens or closes that band's charts, the same as **Charts** on its card. The page starts with none open.
   - The band you're looking at gets a ring.
   - The channel pills follow that band.
 - **Channel pills:**
@@ -24,6 +25,37 @@
 
 On phones the bar becomes two rows that scroll sideways. Touch devices get larger targets, and a tap gives the same
 readout as a mouse hover.
+
+### Band cards
+
+The page opens on a card per band: every band a receiver sweeps, plus any with data in the time range. A card shows:
+
+- the band's range, the receiver sweeping it and its state;
+- a small peak spectrum (the strongest level across the band over the window);
+- **Last sweep**, how often it **repeats**, and how long one **sweep** takes (measured once it has run; ≈ while estimated);
+- **Sweeps** in the window, the strongest **peak** over the band's floor, and how **busy** the band is (the share of it
+  with peaks 8 dB or more over the floor);
+- the classifier's findings by confidence, the top few signals, and how many devices rtl_433 decoded.
+
+**Charts** opens the band's full section below (spectrum, waterfall, what's on the air, noise floor). Bands whose
+receiver isn't connected shrink to one line.
+
+### Choosing bands (the Bands dialog)
+
+**Choose bands…** (on the cards, or in a receiver's hardware card) lists every band a receiver here can hear.
+
+- **Groups:** Survey, Wi-Fi and Bluetooth, sensors and meters, phones and cellular, aviation, maritime and weather,
+  amateur and personal radio, broadcast, satellites, and your own ranges.
+- **Per band:** its range and what's there. A menu chooses which receiver sweeps it (or **Off**); "(part)" means the
+  receiver covers only part of the band. The time it adds to that receiver's cycle is measured once it has run (≈ while
+  estimated). The survey runs on its own schedule.
+- **At the top:** each receiver with its range, band count and cycle time. Search box, a US / EU / All filter
+  (remembered per browser), and "only bands being scanned".
+- **+ Your own range:** a name, From and To in MHz and a receiver. Any range a receiver here can tune works, from 20 kHz
+  to 3000 MHz wide. The resolution is picked from the width (about 2000 points). It's swept from the receiver's next
+  cycle; its charts appear after a page reload. **Delete** removes it.
+
+Every band a receiver sweeps lengthens its cycle, so pick the ones you want to follow.
 
 ### Each band section
 - **Spectrum:**

@@ -81,7 +81,10 @@ can see when each was last used and revoke one without touching the others.
 | Tool | What it does | Changes things |
 | --- | --- | --- |
 | `get_status` | Receivers and their health, band assignment, last sweep, scan mode, dBm calibration, power warnings | |
-| `list_bands` | Every band: range, bin width, who sweeps it, who could | |
+| `list_bands` | Every band: range, bin width, who sweeps it, who could, group, region, custom | |
+| `get_band_overview` | One summary per band (the page's band cards): receiver, last sweep, sweep time, peak, busy share, detections by confidence, decodes; receivers' cycle times | |
+| `add_scan_range` | Define your own band (name, lo, hi MHz, optional step and receiver) | yes |
+| `delete_scan_range` | Remove a custom range | yes |
 | `get_hardware` | Every hardware card: state, details, settings with limits, available actions, running jobs | |
 | `whats_on_the_air` | Signals identified in a band (label, range, confidence, evidence) | |
 | `detection_timeline` | When each kind of signal was present over a longer window | |

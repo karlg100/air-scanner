@@ -3,6 +3,16 @@
 The full narrative, with measurements and dead ends, is in [docs/history.md](docs/history.md).
 
 ## Unreleased (dev)
+- **Band cards:** the page opens on one summary card per band instead of every band's charts. Each card shows the
+  receiver, last sweep, repeat interval, measured sweep time, peak, how busy the band is, a peak spectrum, the
+  classifier's findings and decodes. **Charts** opens a band's full section.
+- **Bands dialog:** every band a receiver can hear, grouped and searchable, with a US/EU filter. Each band has a
+  receiver menu (or Off) and the time it adds to that receiver's cycle; each receiver shows its cycle time. Replaces
+  the band pills in the hardware card.
+- **Your own scan ranges:** name, From and To MHz, a receiver. They're swept, classified and charted like any band;
+  stored in meta `custom_bands` and picked up by every process without a restart. MCP: `add_scan_range`,
+  `delete_scan_range`; plus `get_band_overview` (the cards).
+- Scanners record each band's measured sweep time and their cycle time (meta `band_times`).
 - **Band catalogue for the RTL-SDR (and any wide-range I/Q receiver):** 26 opt-in bands in groups, including a
   whole-range survey (24–1766 MHz every 10 minutes), 315/345 MHz, airband, marine/AIS, NOAA weather, satellites, CB,
   amateur, FRS/MURS, FM and TV, pagers, LTE downlinks, trunked radio, GPS, Inmarsat and Iridium (docs/hardware.md).
