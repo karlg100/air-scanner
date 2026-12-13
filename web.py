@@ -1606,6 +1606,24 @@ def metrics(c, t0, t1, buckets):
         out[str(ch)] = [[t0 + (b + 0.5) * width, round(f, 2), round(l, 2), round(p, 2)] for b, f, l, p in rows]
     return dict(t0=t0, t1=t1, series=out)
 
+class BodyTooLarge(ValueError):
+    pass
+
+
+_PRIVATE_SUFFIXES = (".local", ".lan", ".home", ".home.arpa", ".internal", ".localdomain", ".intranet", ".corp", ".private")
+
+
+def host_allowed(name):
+    """Is this Host-header name one a LAN device is reached by? (See H._host_ok.)"""
+    import ipaddress
+    n = (name or "").strip().lower().rstrip(".")
+    if not n: return True                                  # HTTP/1.0 clients send no Host
+    try: ipaddress.ip_address(n); return True
+    except ValueError: pass
+    extra = {h.strip().lower() for h in os.environ.get("AIRSCAN_HOSTS", "").split(",") if h.strip()}
+    return n == "localhost" or "." not in n or n.endswith(_PRIVATE_SUFFIXES) or n in extra or any(n.endswith("." + h) for h in extra)
+
+
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
@@ -1620,6 +1638,7 @@ class H(BaseHTTPRequestHandler):
         self.wfile.write(b)
 
     def do_GET(self):
+        if not self._host_ok(): return self.send(421, "unknown host name (set AIRSCAN_HOSTS to allow it)", "text/plain")
         u = urlparse(self.path); q = {k: v[0] for k, v in parse_qs(u.query).items()}
         if u.path == "/mcp":                       # no server-initiated stream: POST only
             self.send_response(405); self.send_header("Allow", "POST"); self.send_header("Content-Length", "0"); self.end_headers(); return
@@ -1704,20 +1723,42 @@ class H(BaseHTTPRequestHandler):
         except Exception as e:
             self.send(500, json.dumps(dict(error=str(e))), "application/json")
 
+    def _host_ok(self):
+        """DNS rebinding: a site can point its own name at this Pi and then read and drive the API from a visitor's
+        browser. Its requests carry that public name in Host, so only answer to names a LAN device is reached by: IP
+        addresses, localhost, bare hostnames, mDNS (.local) and private suffixes, plus any in AIRSCAN_HOSTS."""
+        return host_allowed(self._host())
+
+    def _host(self):
+        """The Host header's name, without port or IPv6 brackets."""
+        try: return urlparse("//" + (self.headers.get("Host") or "")).hostname or ""
+        except ValueError: return ""
+
     def _origin_ok(self):
-        """MCP over HTTP: refuse requests a web page on another site makes through someone's browser (DNS rebinding)."""
+        """Refuse state changes that a web page on another site makes through someone's browser (CSRF). Requests with no
+        Origin (curl, scripts, MCP clients) are allowed; browsers always send one on POST."""
         o = self.headers.get("Origin")
         if not o: return True
         host = urlparse(o).hostname or ""
-        return host in ("localhost", "127.0.0.1", "::1") or host == (self.headers.get("Host") or "").split(":")[0]
+        return host in ("localhost", "127.0.0.1", "::1") or host == self._host()
+
+    def _body(self, limit=1 << 20):
+        n = int(self.headers.get("Content-Length") or 0)
+        if n < 0 or n > limit: raise BodyTooLarge(f"request body over {limit} bytes")
+        return self.rfile.read(n) if n else b""
+
+    def _json_body(self):
+        b = self._body()
+        return json.loads(b) if b else {}
 
     def do_POST(self):
+        if not self._host_ok(): return self.send(421, "unknown host name (set AIRSCAN_HOSTS to allow it)", "text/plain")
+        if not self._origin_ok(): return self.send(403, "origin not allowed", "text/plain")    # every POST changes something
         u = urlparse(self.path); q = {k: v[0] for k, v in parse_qs(u.query).items()}
         if u.path == "/mcp":                       # MCP (Streamable HTTP): AI assistants, see mcp_server.py / docs/mcp.md
             import mcp_server, apitokens
-            if not self._origin_ok(): return self.send(403, "origin not allowed", "text/plain")
-            n = int(self.headers.get("Content-Length") or 0)
-            body = self.rfile.read(n) if n else b""
+            try: body = self._body()
+            except BodyTooLarge as e: return self.send(413, str(e), "text/plain")
             c = db_rw()
             try: ok, scope, why = apitokens.check(c, self.headers.get("Authorization"), self.client_address[0])
             finally: c.close()
@@ -1739,23 +1780,18 @@ class H(BaseHTTPRequestHandler):
             if u.path == "/api/scan":
                 return self.send(200, json.dumps(scan_set(q)), "application/json")
             if u.path in ("/api/tokens", "/api/tokens/revoke"):
-                if not self._origin_ok(): return self.send(403, "origin not allowed", "text/plain")
-                n = int(self.headers.get("Content-Length") or 0)
-                body = json.loads(self.rfile.read(n) or b"{}") if n else {}
+                body = self._json_body()
                 return self.send(200, json.dumps(token_create(body) if u.path == "/api/tokens" else token_revoke(body)), "application/json")
             if u.path == "/api/netlabel":
-                n = int(self.headers.get("Content-Length") or 0)
-                body = json.loads(self.rfile.read(n) or b"{}") if n else {}
+                body = self._json_body()
                 return self.send(200, json.dumps(netlabel_set(body)), "application/json")
             if u.path in ("/api/hw/config", "/api/hw/action"):
-                n = int(self.headers.get("Content-Length") or 0)
-                body = json.loads(self.rfile.read(n) or b"{}") if n else {}
+                body = self._json_body()
                 body.update({k: v for k, v in q.items() if k not in body})
                 res = hw_config(body) if u.path == "/api/hw/config" else hw_action(body)
                 return self.send(200, json.dumps(res), "application/json")
             if u.path in ("/api/events", "/api/events/delete"):
-                n = int(self.headers.get("Content-Length") or 0)
-                body = json.loads(self.rfile.read(n) or b"{}") if n else {}
+                body = self._json_body()
                 body.update({k: v for k, v in q.items() if k not in body})
                 res = event_save(body) if u.path == "/api/events" else event_delete(body)
                 return self.send(200, json.dumps(res), "application/json")
@@ -1764,6 +1800,8 @@ class H(BaseHTTPRequestHandler):
             if u.path == "/api/sdr/recover":
                 return self.send(200, json.dumps(sdr_recover()), "application/json")
             self.send(404, "not found", "text/plain")
+        except BodyTooLarge as e:
+            self.send(413, json.dumps(dict(error=str(e))), "application/json")
         except Exception as e:
             self.send(400, json.dumps(dict(error=str(e))), "application/json")
 
