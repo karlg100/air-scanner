@@ -256,6 +256,32 @@ def cross_check_decoded(dets, band, t0, t1):
     dets.sort(key=lambda d: (order.get(d["confidence"], 3), d["lo"]))
     return dets
 
+# ---- API tokens for the MCP endpoint (see apitokens.py) ----
+def token_list():
+    import apitokens
+    c = db_rw()
+    try: toks = apitokens.list_tokens(c)
+    finally: c.close()
+    return dict(tokens=toks, required=bool(toks), scopes=list(apitokens.SCOPES))
+
+
+def token_create(body):
+    import apitokens
+    c = db_rw()
+    try: row, token = apitokens.create(c, body.get("name"), body.get("scope") or "full")
+    finally: c.close()
+    return dict(row, token=token, note="Copy it now: only a hash is kept, so it can't be shown again.")
+
+
+def token_revoke(body):
+    import apitokens
+    c = db_rw()
+    try: ok = apitokens.revoke(c, body.get("id"))
+    finally: c.close()
+    if not ok: raise ValueError("no such token")
+    return dict(ok=True)
+
+
 def netlabel_set(body):
     """Label a network from the page. kind 'ap' (key = ap_id: applies to all the AP's BSSIDs heard in the last day),
     'ssid' or 'bssid'; owner 'mine' | 'neighbour' | 'auto' (back to automatic); name '' clears it."""
@@ -1088,6 +1114,29 @@ def _ago(t, now):
     return "never" if not t else f"{now - t:.0f} s ago" if now - t < 120 else f"{(now - t) / 60:.0f} min ago" if now - t < 7200 else f"{(now - t) / 3600:.1f} h ago"
 
 _HW = {"t": 0, "v": None}
+def fmt_ranges(rr, short=False):
+    """[(1850, 2850)] -> '1850–2850 MHz'; short=True gives GHz when the whole range is above 1 GHz ('1.85–2.85 GHz')."""
+    rr = [tuple(r) for r in rr or []]
+    if not rr: return ""
+    if short and all(a >= 1000 for a, _ in rr):
+        return " + ".join(f"{a / 1000:g}–{b / 1000:g}" for a, b in rr) + " GHz"
+    return (" + " if short else " and ").join(f"{a:g}–{b:g}" for a, b in rr) + " MHz"
+
+
+def band_coverage(dev):
+    """The bands a receiver can sweep, with the part it hears when only part: '2.4 GHz, 5 GHz, n41 (2496–2650 MHz only)'."""
+    out = []
+    for b in BD.BAND_ORDER:
+        s = BD.support(dev, b)
+        if s == "no": continue
+        B = BD.BANDS[b]; name = B["short"] + (" MHz" if B["short"].isdigit() else "")
+        if s == "partial":
+            parts = [f"{max(lo, B['f_lo']):.0f}–{min(hi, B['f_hi']):.0f}" for lo, hi in BD.RECEIVERS[dev]["rx"] if min(hi, B["f_hi"]) > max(lo, B["f_lo"])]
+            out.append(f"{name} ({', '.join(parts)} MHz only)")
+        else: out.append(name)
+    return ", ".join(out) or "none of the configured bands (focus mode only)"
+
+
 def hw_status(force=False):
     if not force and time.time() - _HW["t"] < 3: return _HW["v"]
     now = time.time(); c = db()
@@ -1121,7 +1170,7 @@ def hw_status(force=False):
         for b in BD.BAND_ORDER:
             if not any(BD.support(d, b) != "no" for d in BD.RECEIVERS): continue
             sup = BD.support(dev, b); owner = assign.get(b)
-            out_.append(dict(id=b, label=BD.BANDS[b]["short"], on=owner == dev, supported=sup,
+            out_.append(dict(id=b, label=BD.BANDS[b]["short"], on=owner == dev, supported=sup, range=f"{BD.BANDS[b]['f_lo']:g}–{BD.BANDS[b]['f_hi']:g} MHz",
                              note=BD.support_note(dev, b) or (f"now swept by the {BD.RECEIVERS[owner]['name']}" if owner and owner != dev else "")))
         return dict(key="bands", label="Bands to scan", type="pills", value=[b for b in BD.BAND_ORDER if assign.get(b) == dev], options=out_,
                     help="Tap to give a band to this receiver (it moves from the other one). Greyed-out bands are outside what this receiver can hear.")
@@ -1155,14 +1204,15 @@ def hw_status(force=False):
             state = {"ok": "ok", "error": "warn", "stalled": "bad", "disconnected": "bad", "idle": "off", "stopped": "off"}.get(s, "warn")
             summ = {"ok": "receiving · " + bands_line(rid), "error": "not answering", "stalled": "no new sweeps", "idle": "idle · no bands assigned",
                     "disconnected": "dropped off USB", "stopped": "worker stopped"}.get(s, s or "starting")
-        details = list(st.get("details") or cand.get("details") or [])
+        details = [x for x in (st.get("details") or cand.get("details") or []) if x[0] != "Receives"]   # replaced by the two rows below
+        if R.get("rx"): details[:0] = [["Can scan", fmt_ranges(R["rx"])], ["Bands it can sweep", band_coverage(rid)]]
         details += [["Scanning", bands_line(rid)], ["Last sweep", ago(st.get("last_ok"))]]
         if d: details.append(["Worker", (f"running (pid {d['pid']})" if d.get("running") else "not running") +
                               (f" · restarted {d['restarts']}×" if d.get("restarts") else "")])
         fw = (d or {}).get("firmware") or {}
         if fw.get("managed"): details.append(["Firmware image", fw.get("available") or "none for this chip"])
         if st.get("err") and s != "ok": details.append(["Last error", st["err"]])
-        if not present: details = [["Status", "Not plugged in. Plug it in and it starts on its own."], ["Last sweep", ago(st.get("last_ok"))]]
+        if not present: details = [["Status", "Not plugged in. Plug it in and it starts on its own."]] + details[:2 if R.get("rx") else 0] + [["Last sweep", ago(st.get("last_ok"))]]
         config = [dict(key="enabled", label="Receiver", type="toggle", value=s != "disabled",
                        help="Off: not used, no 'offline' warnings, and the scanner never power-cycles USB for it. Its bands stay assigned for when it's back."),
                   band_pills(rid)] if rid in BD.RECEIVERS else []
@@ -1178,6 +1228,7 @@ def hw_status(force=False):
         out.append(dict(id=rid, name=R.get("name") or cand.get("label") or rid, receiver=True,
                         title=f"{R.get('name') or cand.get('label') or rid} · " + (", ".join(f"{a:g}–{b:g}" for a, b in R.get("rx", [])) + " MHz" if R.get("rx") else "") +
                               (f" ({(d or {}).get('title')})" if d else ""),
+                        ranges=[list(r) for r in R.get("rx", [])], range_label=fmt_ranges(R.get("rx"), short=True),
                         state=state, enabled=s != "disabled", summary=summ, details=details, config=config, actions=acts,
                         job=job_for(uid, rid) if uid else None, uid=uid))
     # devices the drivers found that aren't receivers (yet): new boards to identify or flash, dongles missing a library...
@@ -1612,6 +1663,8 @@ class H(BaseHTTPRequestHandler):
                     res = rawcap_summary(*win_of(q, 900, 60, 86400))
                 elif u.path == "/api/scan":
                     res = scan_get()
+                elif u.path == "/api/tokens":
+                    res = token_list()
                 elif u.path == "/api/quiet":
                     res = quiet_list(min(float(q.get("seconds", 86400)), 14 * 86400))
                 elif u.path == "/api/metrics":
@@ -1639,10 +1692,20 @@ class H(BaseHTTPRequestHandler):
     def do_POST(self):
         u = urlparse(self.path); q = {k: v[0] for k, v in parse_qs(u.query).items()}
         if u.path == "/mcp":                       # MCP (Streamable HTTP): AI assistants, see mcp_server.py / docs/mcp.md
-            import mcp_server
+            import mcp_server, apitokens
             if not self._origin_ok(): return self.send(403, "origin not allowed", "text/plain")
             n = int(self.headers.get("Content-Length") or 0)
-            code, out = mcp_server.handle_http(self.rfile.read(n) if n else b"")
+            body = self.rfile.read(n) if n else b""
+            c = db_rw()
+            try: ok, scope, why = apitokens.check(c, self.headers.get("Authorization"), self.client_address[0])
+            finally: c.close()
+            if not ok:
+                b = json.dumps(dict(jsonrpc="2.0", id=None, error=dict(code=-32001, message=f"unauthorized: {why}. "
+                                    "Send 'Authorization: Bearer <token>'; tokens are made on the web page (Hardware → AI assistants).")))
+                self.send_response(401); self.send_header("WWW-Authenticate", 'Bearer realm="air-scanner"')
+                self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(b))); self.end_headers()
+                self.wfile.write(b.encode()); return
+            code, out = mcp_server.handle_http(body, scope)
             if out is None:
                 self.send_response(202); self.send_header("Content-Length", "0"); self.end_headers(); return
             return self.send(code, json.dumps(out, default=str), "application/json")
@@ -1653,6 +1716,11 @@ class H(BaseHTTPRequestHandler):
                 return self.send(200, json.dumps(quiet_end()), "application/json")
             if u.path == "/api/scan":
                 return self.send(200, json.dumps(scan_set(q)), "application/json")
+            if u.path in ("/api/tokens", "/api/tokens/revoke"):
+                if not self._origin_ok(): return self.send(403, "origin not allowed", "text/plain")
+                n = int(self.headers.get("Content-Length") or 0)
+                body = json.loads(self.rfile.read(n) or b"{}") if n else {}
+                return self.send(200, json.dumps(token_create(body) if u.path == "/api/tokens" else token_revoke(body)), "application/json")
             if u.path == "/api/netlabel":
                 n = int(self.headers.get("Content-Length") or 0)
                 body = json.loads(self.rfile.read(n) or b"{}") if n else {}

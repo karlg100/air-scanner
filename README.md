@@ -40,7 +40,7 @@ Everything is listen-only.
 | Area | Summary |
 | --- | --- |
 | Receivers | **Plug-and-play plugins** ([docs/plugins.md](docs/plugins.md)): ESP-SDR boards (original ESP32 1.85–2.85 GHz on a CH340; Seeed XIAO ESP32-C5 2.2–2.65 + 5.15–5.9 GHz on native USB) and RTL-SDR dongles (24–1766 MHz). Each plugin manages its own discovery, firmware, resets and settings. Each band is assigned to one receiver from the web page. |
-| AI assistants | An MCP server ([docs/mcp.md](docs/mcp.md)): Claude or any MCP client can query everything and do anything the web page can, over SSH or `http://…:8080/mcp`. |
+| AI assistants | An MCP server ([docs/mcp.md](docs/mcp.md)): Claude or any MCP client can query everything and do anything the web page can, over SSH or `http://…:8080/mcp` (with optional API tokens, full or read-only, made on the web page). |
 | Bands | Wi-Fi 2.4 GHz, Wi-Fi 5 GHz (UNII-1…4, DFS marked), DECT (EU + US 6.0), cellular n41; with an RTL-SDR, 433/868/915 MHz ISM and 1090 MHz ADS-B; plugins can add more. Plus *focus mode* on any range. |
 | Levels | Relative dB at fixed gain; **approximate dBm** on C5-swept bands, calibrated from the C5 modem's noise floor. |
 | Identification | Spectral classifier (Wi-Fi channels and widths, BLE, Bluetooth hopping, Zigbee/Thread, DECT, LTE/NR blocks, microwave ovens, receiver spurs). |
@@ -52,15 +52,15 @@ Everything is listen-only.
 
 ## Hardware
 
-| Part | Bands | Buy |
-| --- | --- | --- |
-| Raspberry Pi 5 4 GB (recommended), or a Pi 3 Model B (the reference build) | – (its Bluetooth: passive BLE scan) | [Pi 5](https://www.amazon.com/Raspberry-Pi-4GB-Board-Only/dp/B0HRMW8Q7L) · [Pi 3](https://www.amazon.com/Raspberry-Pi-3-Model-B/dp/B082QN6L1N) |
-| Official power supply | – | [Pi 5 27 W](https://www.amazon.com/Official-Type-C-Supply-Raspberry-Length/dp/B0D2XRWQZL) · [Pi 3 12.5 W](https://www.amazon.com/Raspberry-Pi-12-5W-Micro-Supply/dp/B0HSFM2X44) |
-| Seeed Studio XIAO ESP32-C5: the main receiver | Wi-Fi 2.4 GHz, Wi-Fi 5 GHz, n41 (to 2650 MHz); its own radio also surveys Wi-Fi networks and Zigbee/Thread | [Amazon](https://www.amazon.com/clp/B0GWQ8K461) · [pre-soldered](https://www.amazon.com/clp/B0GWPZR8C6) · [3-pack](https://www.amazon.com/Studio-ESP32-C5-Development-Bluetooth-Projects/dp/B0HMR2FVG6) |
-| ESP32 CH340 dev board (optional) | Wi-Fi 2.4 GHz, DECT, n41 | [Amazon](https://www.amazon.com/AITRIP-Development-Microcontroller-Integrated-Amplifiers/dp/B0B19KRPRC) |
-| RTL-SDR dongle (optional): Nooelec NESDR SMArt v5 | 433, 868 and 915 MHz ISM (with rtl_433 decoding), 1090 MHz ADS-B; not 2.4/5 GHz | [Amazon](https://www.amazon.com/dp/B01HA642SW) |
-| Adafruit PiTFT Plus 3.5" touchscreen (optional) | – | [Amazon](https://www.amazon.com/480x320-Touchscreen-Raspberry-Pi-assembled/dp/B01MZ2PMNS) |
-| Powered USB hub (recommended on a Pi 3) | – | [Amazon](https://www.amazon.com/Plugable-Charging-Adapter-Support-Android/dp/B005P2BY5I) |
+| Part | Tunes | Bands | Buy |
+| --- | --- | --- | --- |
+| Raspberry Pi 5 4 GB (recommended), or a Pi 3 Model B (the reference build) | – | – (its Bluetooth: passive BLE scan) | [Pi 5](https://www.amazon.com/Raspberry-Pi-4GB-Board-Only/dp/B0HRMW8Q7L) · [Pi 3](https://www.amazon.com/Raspberry-Pi-3-Model-B/dp/B082QN6L1N) |
+| Official power supply | – | – | [Pi 5 27 W](https://www.amazon.com/Official-Type-C-Supply-Raspberry-Length/dp/B0D2XRWQZL) · [Pi 3 12.5 W](https://www.amazon.com/Raspberry-Pi-12-5W-Micro-Supply/dp/B0HSFM2X44) |
+| Seeed Studio XIAO ESP32-C5: the main receiver | 2200–2650 and 5150–5900 MHz | Wi-Fi 2.4 GHz, Wi-Fi 5 GHz, n41 (to 2650 MHz); its own radio also surveys Wi-Fi networks and Zigbee/Thread | [Amazon](https://www.amazon.com/clp/B0GWQ8K461) · [pre-soldered](https://www.amazon.com/clp/B0GWPZR8C6) · [3-pack](https://www.amazon.com/Studio-ESP32-C5-Development-Bluetooth-Projects/dp/B0HMR2FVG6) |
+| ESP32 CH340 dev board (optional) | 1850–2850 MHz | Wi-Fi 2.4 GHz, DECT, n41 | [Amazon](https://www.amazon.com/AITRIP-Development-Microcontroller-Integrated-Amplifiers/dp/B0B19KRPRC) |
+| RTL-SDR dongle (optional): Nooelec NESDR SMArt v5 | about 24–1766 MHz | 433, 868 and 915 MHz ISM (with rtl_433 decoding), 1090 MHz ADS-B; not 2.4/5 GHz | [Amazon](https://www.amazon.com/dp/B01HA642SW) |
+| Adafruit PiTFT Plus 3.5" touchscreen (optional) | – | – | [Amazon](https://www.amazon.com/480x320-Touchscreen-Raspberry-Pi-assembled/dp/B01MZ2PMNS) |
+| Powered USB hub (recommended on a Pi 3) | – | – | [Amazon](https://www.amazon.com/Plugable-Charging-Adapter-Support-Android/dp/B005P2BY5I) |
 | 32 GB high-endurance microSD | – | [Amazon](https://www.amazon.com/SanDisk-Endurance-microSDHC-Adapter-Monitoring/dp/B07P14QHB7) |
 
 These links come from a search on 12 Dec 2026. They aren't affiliate links, and any equivalent part works. Notes on

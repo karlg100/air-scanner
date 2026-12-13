@@ -3,6 +3,13 @@
 The full narrative, with measurements and dead ends, is in [docs/history.md](docs/history.md).
 
 ## Unreleased (dev)
+- **API tokens for the MCP endpoint,** managed from the web page (Hardware bar → AI access).
+  - Make as many as you like, each full access or read-only; see when each was last used; revoke any.
+  - Only a hash is stored, so a token is shown once.
+  - `/mcp` stays open until the first token exists, then requires `Authorization: Bearer`. The SSH route needs none.
+- **Hardware list shows frequency ranges:** each receiver's chip shows what it can tune; its card has "Can scan" and
+  "Bands it can sweep" rows, and band pills show each band's range. `get_hardware` (MCP) returns `can_scan_mhz`.
+- **Fix:** the MCP `whats_on_the_air` tool failed on bands with packet-confirmed Wi-Fi or Zigbee detections.
 - **Receiver plugins:** every receiver is now managed by a plugin (`receivers/`), plug and play.
   - A plugin finds its hardware, identifies it, manages its firmware, resets it, and supplies its own settings form
     and actions.

@@ -103,6 +103,42 @@ def test_end_to_end_against_a_running_scanner(tmp_path):
                              input='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}\n{"jsonrpc":"2.0","method":"notifications/initialized"}\n'
                                    '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"get_scan_mode","arguments":{}}}\n').stdout.splitlines()
         assert [json.loads(l)["id"] for l in out] == [1, 2] and json.loads(json.loads(out[1])["result"]["content"][0]["text"])["mode"] == "full"
+
+        # the hardware list says what each receiver can tune
+        hw = json.load(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/hw?force=1", timeout=30))
+        sim = next(d for d in hw["devices"] if d["id"] == "sim0")
+        assert sim["ranges"] == [[24, 6000]] and sim["range_label"] == "24–6000 MHz"
+        det = dict(map(tuple, sim["details"]))
+        assert det["Can scan"] == "24–6000 MHz" and "433 MHz" in det["Bands it can sweep"] and "Receives" not in det
+        assert all(o["range"].endswith(" MHz") for o in next(c for c in sim["config"] if c["type"] == "pills")["options"])
+        err, h = call("get_hardware"); assert next(d for d in h["devices"] if d["id"] == "sim0")["can_scan_mhz"] == [[24, 6000]]
+
+        # API tokens: open until the first one exists, then required; read-only ones see and run only read-only tools
+        api = f"http://127.0.0.1:{port}/api/tokens"
+        post = lambda u, b, hd=None: json.load(urllib.request.urlopen(urllib.request.Request(u, data=json.dumps(b).encode(), method="POST",
+                                                                       headers={"Content-Type": "application/json", **(hd or {})}), timeout=30))
+        assert json.load(urllib.request.urlopen(api, timeout=30)) == dict(tokens=[], required=False, scopes=["read", "full"])
+        with pytest.raises(urllib.error.HTTPError) as e:                 # another site can't mint one through your browser
+            post(api, dict(name="x"), {"Origin": "http://evil.example"})
+        assert e.value.code == 403
+        full = post(api, dict(name="laptop", scope="full")); ro = post(api, dict(name="dashboard", scope="read"))
+        assert full["token"].startswith("airscan_") and full["token"] not in json.dumps(json.load(urllib.request.urlopen(api, timeout=30)))
+        for hd in ({}, {"Authorization": "Bearer airscan_wrong"}):
+            with pytest.raises(urllib.error.HTTPError) as e:
+                rpc("tools/list", headers=hd)
+            assert e.value.code == 401 and "Bearer" in e.value.headers["WWW-Authenticate"]
+        names = lambda t: {x["name"] for x in rpc("tools/list", headers={"Authorization": "Bearer " + t})["result"]["tools"]}
+        assert len(names(full["token"])) == len(M.TOOLS) and "hardware_action" not in names(ro["token"]) and "get_status" in names(ro["token"])
+        r = rpc("tools/call", dict(name="add_event", arguments=dict(text="x")), headers={"Authorization": "Bearer " + ro["token"]})["result"]
+        assert r["isError"] and "read-only" in r["content"][0]["text"]
+        listed = json.load(urllib.request.urlopen(api, timeout=30))
+        assert listed["required"] and all(t["last_used"] for t in listed["tokens"])
+        post(api + "/revoke", dict(id=ro["id"]))
+        with pytest.raises(urllib.error.HTTPError) as e:
+            rpc("ping", headers={"Authorization": "Bearer " + ro["token"]})
+        assert e.value.code == 401
+        post(api + "/revoke", dict(id=full["id"]))
+        assert "result" in rpc("ping")                                   # last one gone: open again
     finally:
         for p in procs: p.terminate()
         for p in procs:
