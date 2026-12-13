@@ -71,7 +71,8 @@ The newest 40 sessions are kept in `data/iqdwell/`.
 - **Wi-Fi:**
   - **Networks heard by the radio** lists SSID, BSSID, channel, width and clients with dBm;
   - for raw captures, the decoded **address heard** table lists transmitter and receiver MACs;
-  - names in `ap_names.json` label your own access points.
+  - your access points carry the names you gave them under **Your networks**; neighbours show as neighbours, or by the
+    label you gave them.
 - **Bluetooth:** **Bluetooth devices nearby** lists what the Pi's own adapter heard, with manufacturer and best RSSI.
   Phones and AirTags rotate addresses every ~15 minutes, so the counts over long windows run high.
 - **Zigbee/Thread:** the 802.15.4 survey lists PAN IDs, frame counts, addresses and the strongest level per PAN.

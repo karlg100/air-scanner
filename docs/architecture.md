@@ -79,6 +79,7 @@ The worker knows nothing about the hardware; everything goes through the `Receiv
 | `scanner.py` | Scanner worker (above): drives one receiver through the plugin interface. Also `open_db()` (the schema), focus sweeps and I/Q dwell. |
 | `receivers/` | Plugins and their interface: `base.py` (Driver, Receiver, Caps, generic_plan), `esp_sdr.py`, `rtlsdr.py`, `sim.py`, `hostdsp.py` (spectra from I/Q, stitching, spur and DC patching), `usbutil.py`. See [plugins.md](plugins.md). |
 | `receivers/rtl433.py` | The rtl_433 listener: streams I/Q as cu8 into `rtl_433 -F json`, stores the decodes. |
+| `netlabels.py` | Which networks are yours: groups BSSIDs into APs (vendor-neutral), works out ownership from the Pi's own link, applies your labels. |
 | `rawjobs.py` | Raw-capture schedule per band and the analysis run in the decoder process (plus plugin decoders). |
 | `espsdr.py` | (used by the esp_sdr plugin) ESP-SDR serial client: SYNC/INFO/CAPS, `cmd`, `cap16` (raw I/Q with CRC), `spec_run` (on-chip FFT, mirror-corrected). |
 | `bands.py` | The single definition of bands (built in, and those plugins add), the receiver table (`load_receivers` from what the supervisor found), support, default assignment, plans and the focus-mode owner. |
@@ -97,8 +98,8 @@ The worker knows nothing about the hardware; everything goes through the `Receiv
 | `espflash.py` | (used by the esp_sdr plugin and `scripts/flash.py`) identification (esptool) and ESP-SDR flashing (chunked for native USB). |
 | `radio.sh` | Quiet Pi radio: rfkill Wi-Fi and Bluetooth, with a transient systemd timer to turn them back on. |
 | `backfill.py` | One-off: compute metrics for old sweeps after adding a tracked channel. |
-| `ap_names.json` | Your AP names by BSSID (fuzzy-matched across per-SSID BSSIDs). Site-specific: created from `ap_names.example.json`, not committed. |
-| `ap_radios.json` | Fallback snapshot of your APs' channels; live surveys take precedence. Created from `ap_radios.example.json`, not committed. |
+| `ap_names.json` | Optional, legacy: BSSID bytes 2–5 → AP name, imported once into `net_labels`. Not committed. |
+| `ap_radios.json` | Optional fallback of your APs' channels when there's no live survey. Not committed. |
 
 ## Database (`data/airscan.db`)
 
@@ -112,6 +113,7 @@ The worker knows nothing about the hardware; everything goes through the `Receiv
 | `modem_zsurvey(ts, channel, result, device)` | scanner | 802.15.4 survey per channel (energy detect, frames) |
 | `modem_label(ts, channel, result, device)` | decoder worker | Labelled CAPSNIFF results |
 | `pi_link(ts, state, freq, channel, …)` | supervisor | Changes in the Pi's own Wi-Fi link |
+| `net_labels(kind, key, owner, name, updated)` | web | Your labels: kind `bssid` or `ssid`; owner `mine` / `neighbour` / NULL (automatic); a name |
 | `decodes(ts, device, band, source, freq, model, dev_id, rssi, snr, data)` | scanner | Devices a listener decoded (rtl_433: sensors, remotes, meters) with their readings |
 | `rx_cmd(id, ts, target, action, args, state, result)` | web → supervisor | Hardware job queue: identify, flash, reset, restart, power_cycle, ignore, plugin actions |
 | `events(id, ts, text, created, source)` | web | Event tags |

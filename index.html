@@ -1918,7 +1918,7 @@ function renderIQ(){
       const st = req.state === "queued" ? "waiting for the receiver…" : req.state === "capturing" ? `capturing: ${req.got || 0} with activity of ${req.tried || 0} tried (want ${req.n}, up to ${req.seconds} s)` : "analysing on the Pi…";
       h += `<div class="iqs iqrun"><div class="iqh"><span class="iqt">I/Q ${req.lo.toFixed(2)}–${req.hi.toFixed(2)} MHz</span><span class="iqm">${st}</span></div></div>`;
     } else if (req && req.state === "failed" && mine(req) && Date.now() / 1000 - req.ts < 600) h += `<div class="iqs"><div class="iqv">I/Q capture failed: ${esc(req.error || "")}</div></div>`;
-    const ss = IQ.sessions.filter(mine).slice(0, 6);
+    const ss = (IQ.sessions || []).filter(mine).slice(0, 6);
     for (const s of ss) {
       const open = IQOPEN.has(s.id), v = s.verdict;
       h += `<div class="iqs" data-id="${s.id}"><div class="iqh"><span class="iqt">${open ? "▾" : "▸"} I/Q ${s.lo.toFixed(2)}–${s.hi.toFixed(2)} MHz</span>

@@ -184,7 +184,8 @@ def resolve(nets, labels, pi_bssid=None, legacy=None):
         ap_list.append(dict(ap_id=g, owner=A["owner"], why=A["why"], name=A["name"], auto_name=A.get("auto_name"), ssids=A["ssids"],
                             bssids=[m["bssid"] for m in mem], channels=sorted({m.get("channel") for m in mem if m.get("channel")}),
                             rssi=max((m.get("rssi") for m in mem if m.get("rssi") is not None), default=None),
-                            set_by_you=any(LB.get(b, {}).get("owner") or LB.get(b, {}).get("name") for b in A["members"]), pi=bool(pi and pi["ap_id"] == g)))
+                            set_by_you=any(LB.get(b, {}).get("owner") for b in A["members"]),
+                            named_by_you=any(LB.get(b, {}).get("name") for b in A["members"]), pi=bool(pi and pi["ap_id"] == g)))
     ap_list.sort(key=lambda a: (a["owner"] != "mine", -(a["rssi"] or -200)))
     ssids.sort(key=lambda s: (s["owner"] not in ("mine", "mixed"), -(s["rssi"] or -200)))
     return dict(aps=ap_list, ssids=ssids, pi=pi)

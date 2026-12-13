@@ -34,6 +34,11 @@ The full narrative, with measurements and dead ends, is in [docs/history.md](doc
   - failed probes are retried after a minute;
   - pruning deletes in small batches so workers never hit "database is locked".
 - **Hardware list** shows which bands each receiver covers.
+- **Your networks** (`netlabels.py`): which APs and SSIDs are yours is worked out automatically from the Pi's own Wi-Fi
+  link, with BSSIDs grouped into APs by address (any brand; nothing vendor-specific). On the page you can mark APs and
+  SSIDs as yours or a neighbour's, name your APs, and label neighbours. Labels live in the database (`net_labels`).
+  `ap_names.json` is optional and imported once as names. Your APs' 5 GHz channels (presets, touchscreen) come from
+  their beacons instead of a fixed list.
 - **I/Q analysis** groups bursts at 5 kHz resolution for narrow captures (was 0.5 MHz always).
 - **Install:** librtlsdr, an RTL-SDR TV-driver blacklist, udev rules for receivers, `dialout`/`plugdev` groups; the
   old capture units are removed.
