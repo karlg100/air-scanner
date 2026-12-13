@@ -92,6 +92,8 @@ can see when each was last used and revoke one without touching the others.
 | `get_pi_wifi_link` | The Pi's own Wi-Fi link over time, and quiet periods | |
 | `list_events` | Event tags | |
 | `list_iq_captures`, `get_iq_capture` | Saved I/Q captures and their analysis | |
+| `demodulate` | A burst from a capture to pulses, symbols and bits: OOK (pulse/gap widths, PWM/PPM/NRZ/Manchester, bits per packet with repeats) or FSK (levels, deviation, symbol rate, bits, preamble, sync word); rtl_433 tried on narrow bursts | |
+| `get_iq_samples` | Raw I/Q of a burst, tuned, filtered and decimated (or as captured): up to 1024 `[I, Q]` pairs or 16384 samples in base64 | |
 | `get_scan_mode` | Full scan or focus | |
 | `add_event`, `delete_event` | Add, edit or delete an event tag | yes |
 | `set_scan_mode` | Focus on a range, or back to full scan | yes |
@@ -101,6 +103,31 @@ can see when each was last used and revoke one without touching the others.
 | `hardware_action` | Identify, flash (needs `confirm`), reset, restart, USB power-cycle, ignore, plugin actions | yes |
 | `quiet_pi_radio` | The Pi's Wi-Fi and Bluetooth off for a while, or back on | yes |
 | `label_network` | Mark an AP or SSID as yours or a neighbour's, name it | yes |
+
+### Identifying an unknown signal
+
+The tools chain together: `whats_on_the_air` (anything only "possible" or unnamed) → `detection_timeline` (when it
+appears) → `set_scan_mode` focus on it → `capture_iq` → `demodulate` its bursts → `get_iq_samples` if the AI wants to
+work on the samples itself. A prompt that does it:
+
+```
+Use the air-scanner tools to find and identify an unknown signal.
+1. get_status, then whats_on_the_air for each band (seconds=900). List detections that are only "possible", unnamed, or
+   that you can't explain. Pick the most interesting, or the one I name: <freq/band>.
+2. detection_timeline (6 h): constant, periodic or bursty? get_spectrum: centre, bandwidth, shape.
+3. set_scan_mode focus on centre ± 2x its width; after ~30 s, get_spectrum band=focus to refine centre and width.
+4. capture_iq on that range (n=30, seconds=30). Read the burst groups: duration, spacing, bandwidth, modulation.
+5. demodulate each interesting group (group=0, 1, ...). For OOK read the pulse/gap widths, line code and bits; for FSK
+   the symbol rate, deviation, preamble and sync word. Compare repeated packets to find fixed fields (IDs) and changing
+   ones (counters, readings, checksums). If rtl_433 names a device, that settles it. Use get_iq_samples if you need
+   to test another idea (another centre, Manchester, inverted bits).
+6. Give your identification with the evidence (decoded vs inferred), likely device type, and what you'd need to be
+   sure. Then add_event with a one-line summary and set_scan_mode full. Ask before changing receiver settings.
+```
+
+What it can't do: decode a protocol nobody knows without enough repeats to compare, or anything outside the
+receivers' ranges. ESP-SDR captures are ~16k samples each (0.2–1 ms at their rates), so long, slow packets are cut
+off there; an RTL-SDR's captures are longer.
 
 **Output:** spectra are summarised rather than sent as raw arrays, and times are Unix seconds plus ISO strings, to
 keep replies small enough for an AI's context. The full data is still on the web page and in the HTTP API

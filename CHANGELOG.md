@@ -3,6 +3,13 @@
 The full narrative, with measurements and dead ends, is in [docs/history.md](docs/history.md).
 
 ## Unreleased (dev)
+- **Demodulating captured bursts** (`iqdemod.py`; MCP tools `demodulate` and `get_iq_samples`; `/api/iq/demod`,
+  `/api/iq/samples`), so an AI can work out a signal the built-in decoders don't know.
+  - OOK: pulse and gap widths clustered like `rtl_433 -A`, line code (PWM, PPM, NRZ, Manchester), bits per packet
+    with repeats. On the rtl_433_tests Acurite recording the bits match rtl_433's own slicer exactly.
+  - FSK: levels, deviation, symbol rate, bits, preamble and sync word.
+  - Narrow bursts are also handed to rtl_433 to try its device decoders.
+  - `get_iq_samples` returns a burst's samples (tuned and filtered, or raw) for custom analysis.
 - **API tokens for the MCP endpoint,** managed from the web page (Hardware bar → AI access).
   - Make as many as you like, each full access or read-only; see when each was last used; revoke any.
   - Only a hash is stored, so a token is shown once.
