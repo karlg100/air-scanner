@@ -116,6 +116,23 @@ def test_end_to_end_against_a_running_scanner(tmp_path):
         assert all(o["range"].endswith(" MHz") for o in next(c for c in sim["config"] if c["type"] == "pills")["options"])
         err, h = call("get_hardware"); assert next(d for d in h["devices"] if d["id"] == "sim0")["can_scan_mhz"] == [[24, 6000]]
 
+        # custom ranges: added through MCP, picked up by the scanner process, summarised, then deleted
+        err, r = call("add_scan_range", label="Baby monitor", lo=462.0, hi=463.5, receiver="sim0"); assert not err and r["band"]["key"] == "u1", r
+        err, msg = call("add_scan_range", label="Too high", lo=9000, hi=9100); assert err and "no receiver" in msg
+        err, msg = call("add_scan_range", label="Backwards", lo=463, hi=462); assert err and "lo < hi" in msg
+        err, b = call("list_bands"); assert b["u1"]["custom"] and b["u1"]["swept_by"] == "sim0" and "sim0" in b["u1"]["receivers_that_can"]
+        for _ in range(60):
+            err, ov = call("get_band_overview", seconds=600)
+            card = next((c for c in ov["cards"] if c["id"] == "u1"), None)
+            if card and card["sweeps"] >= 3: break
+            time.sleep(0.5)
+        assert card and card["sweeps"] >= 3 and card["receiver"] == "sim0" and card["custom"] and "spark" not in card, card
+        cat = json.load(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/bands", timeout=30))
+        u1 = next(x for x in cat["bands"] if x["id"] == "u1")
+        assert u1["group"] == "Custom" and u1["cost"]["sim0"]["s"] >= 0 and any(r["id"] == "sim0" and "u1" in r["bands"] for r in cat["receivers"])
+        err, r = call("delete_scan_range", band="u1"); assert not err
+        err, b = call("list_bands"); assert "u1" not in b
+
         # API tokens: open until the first one exists, then required; read-only ones see and run only read-only tools
         api = f"http://127.0.0.1:{port}/api/tokens"
         post = lambda u, b, hd=None: json.load(urllib.request.urlopen(urllib.request.Request(u, data=json.dumps(b).encode(), method="POST",

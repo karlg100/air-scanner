@@ -65,6 +65,70 @@ h1{font-size:20px;margin:0;font-weight:650;letter-spacing:-.01em}
 .hwdot.st-bad{border-color:#dc2626;animation:hwpulse 1.6s ease-in-out infinite}
 @keyframes hwpulse{50%{box-shadow:0 0 0 4px color-mix(in srgb,#dc2626 30%,transparent)}}
 @media (prefers-reduced-motion: reduce){.hwdot.st-bad{animation:none}}
+/* band cards */
+.ovsec{padding-bottom:12px}
+.ovhead{display:flex;align-items:center;gap:10px;justify-content:space-between;margin-bottom:8px}
+.ovbtn{font:inherit;font-size:13px;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:8px;padding:6px 12px;cursor:pointer;white-space:nowrap}
+.ovbtn.go{background:var(--accent);border-color:var(--accent);color:#fff}
+.ovbtn:disabled{opacity:.6;cursor:progress}
+.ovgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px}
+.bcard{border:1px solid var(--line);border-left:4px solid var(--cc,#64748b);border-radius:10px;padding:10px 12px 8px;display:flex;flex-direction:column;gap:5px;min-width:0;background:var(--panel)}
+.bcard.idle{opacity:.62}
+.bcard.mini{gap:2px;padding:8px 12px}
+.ovgrid .bcard.mini{align-self:start}
+.bcard.open{box-shadow:0 0 0 2px color-mix(in srgb,var(--cc) 45%,transparent)}
+.bcard h4{margin:0;font-size:14px;font-weight:650;display:flex;gap:6px;align-items:baseline;min-width:0}
+.bcard h4 .bl{font-weight:400;color:var(--muted);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bcard .brx{font-size:12px;color:var(--muted);display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.bcard .brx i{width:7px;height:7px;border-radius:50%;background:#16a34a;display:inline-block}
+.bcard .brx i.off{background:var(--muted)}.bcard .brx i.bad{background:#dc2626}
+.bcard svg{width:100%;height:34px;display:block}
+.bcard .bst{display:grid;grid-template-columns:repeat(3,1fr);gap:2px 8px;font-size:11.5px;color:var(--muted)}
+.bcard .bst b{display:block;color:var(--ink);font-size:13px;font-weight:600;font-variant-numeric:tabular-nums}
+.bcard .bconf{display:flex;gap:4px;flex-wrap:wrap}
+.bcard ul{margin:0;padding:0;list-style:none;font-size:12px;display:flex;flex-direction:column;gap:2px}
+.bcard ul li{display:flex;gap:6px;align-items:baseline;min-width:0}
+.bcard ul li span.t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.bcard footer{display:flex;gap:6px;justify-content:flex-end;margin-top:2px}
+.bcard footer button{font:inherit;font-size:12px;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:7px;padding:3px 9px;cursor:pointer}
+.bcard footer button[aria-pressed="true"]{background:var(--cc);border-color:var(--cc);color:#fff}
+/* band dialog */
+.bdlgback{position:fixed;inset:0;z-index:45;background:#0006;display:flex;align-items:flex-start;justify-content:center;padding:5vh 12px 12px}
+.bdlgback[hidden]{display:none}
+.bdlg{background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:14px;width:min(860px,100%);max-height:90vh;display:flex;flex-direction:column;box-shadow:0 20px 60px #0005}
+.bdlg-h{display:flex;align-items:center;justify-content:space-between;padding:12px 16px 4px}
+.bdlg-h h3{margin:0;font-size:16px}
+.bdlg-x{font:inherit;border:0;background:none;color:var(--muted);font-size:18px;cursor:pointer}
+.bdlg-rx{display:flex;gap:8px;flex-wrap:wrap;padding:4px 16px 8px}
+.bdlg-rx .rxc{border:1px solid var(--line);border-radius:9px;padding:5px 9px;font-size:12px;color:var(--muted)}
+.bdlg-rx .rxc b{color:var(--ink);font-size:13px}
+.bdlg-f{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:0 16px 8px;border-bottom:1px solid var(--line)}
+.bdlg-f input[type=search]{flex:1 1 220px;min-width:0;font:inherit;font-size:13px;padding:6px 9px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+.bdlg-only{font-size:12.5px;color:var(--muted);display:flex;gap:5px;align-items:center;white-space:nowrap}
+.bdlg-list{overflow:auto;padding:4px 16px 8px;flex:1 1 auto}
+.bdlg-g{margin:10px 0 2px;font-size:12px;font-weight:650;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;display:flex;gap:8px}
+.bdlg-g small{text-transform:none;letter-spacing:0;font-weight:500;color:var(--accent)}
+.brow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;align-items:center;padding:7px 0;border-bottom:1px solid var(--grid)}
+.brow .bn{font-size:13.5px;font-weight:600;display:flex;gap:6px;align-items:center;min-width:0}
+.brow .bn i{width:9px;height:9px;border-radius:3px;background:var(--cc);flex:none}
+.brow .bn .tag{font-size:10px;font-weight:600;border:1px solid var(--line);border-radius:5px;padding:0 4px;color:var(--muted)}
+.brow .bd{grid-column:1;font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.brow .bc{grid-column:2;grid-row:1/3;display:flex;gap:8px;align-items:center;justify-content:flex-end}
+.brow .bc .cost{font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums;text-align:right;min-width:74px}
+.brow select{font:inherit;font-size:13px;border:1px solid var(--line);border-radius:7px;padding:4px 6px;background:var(--bg);color:var(--ink);max-width:170px}
+.brow select.on{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 10%,var(--bg));font-weight:600}
+.brow .del{font:inherit;border:1px solid var(--line);background:var(--panel);color:#dc2626;border-radius:7px;padding:3px 7px;cursor:pointer;font-size:12px}
+.bdlg-add{border-top:1px solid var(--line);padding:8px 16px}
+.bdlg-add summary{cursor:pointer;font-size:13px}
+.bdlg-form{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-top:8px}
+.bdlg-form label{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--muted)}
+.bdlg-form input,.bdlg-form select{font:inherit;font-size:13px;padding:5px 8px;border:1px solid var(--line);border-radius:7px;background:var(--bg);color:var(--ink)}
+.bdlg-form #cr-label{width:170px}.bdlg-form #cr-lo,.bdlg-form #cr-hi{width:90px}
+.bdlg-form .unit{display:flex;gap:4px;align-items:center;color:var(--muted)}
+.bdlg-hint{font-size:12px;margin-top:6px}
+.bdlg-msg{padding:0 16px 10px;font-size:12.5px;min-height:1em}
+.bdlg-msg.err{color:#dc2626}
+@media (max-width:560px){.brow{grid-template-columns:1fr}.brow .bc{grid-column:1;grid-row:auto;justify-content:flex-start}.brow .bd{white-space:normal}}
 .hwpop .toknew{border:1px solid var(--accent);border-radius:8px;padding:8px 10px;margin:6px 0 8px}
 .hwpop .tokrow{display:flex;gap:6px;margin:6px 0}
 .hwpop .tokrow input{flex:1;min-width:0;font:12px ui-monospace,monospace;padding:4px 6px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink)}
@@ -413,6 +477,35 @@ body.fsmode .chanbar{position:fixed;top:0;left:0;right:0;margin:0;z-index:20;bac
 </div>
 <div class="hwpop" id="hwpop" hidden role="dialog" aria-label="Hardware device"></div>
 
+<section id="overview" class="ovsec">
+  <div class="ovhead"><h2>Bands <span class="hnote" id="ov-note"></span></h2>
+    <button class="ovbtn go" id="bandsbtn" title="Pick which receiver scans which band, or add your own range">Choose bands…</button></div>
+  <div class="ovgrid" id="ovgrid"><span class="mutedc">loading…</span></div>
+</section>
+<div class="bdlgback" id="banddlg" hidden role="dialog" aria-modal="true" aria-labelledby="banddlg-t">
+  <div class="bdlg">
+    <div class="bdlg-h"><h3 id="banddlg-t">Bands to scan</h3><button class="bdlg-x" data-bdx aria-label="Close">✕</button></div>
+    <div id="bdlg-rx" class="bdlg-rx"></div>
+    <div class="bdlg-f">
+      <input id="bdlg-q" type="search" placeholder="Search bands: aircraft, weather, 433, meters…" autocomplete="off">
+      <div class="seg xs" id="bdlg-region" role="group" aria-label="Region"><button data-r="all">All</button><button data-r="US">US</button><button data-r="EU">EU</button></div>
+      <label class="bdlg-only"><input type="checkbox" id="bdlg-on"> Only bands being scanned</label>
+    </div>
+    <div id="bdlg-list" class="bdlg-list"></div>
+    <details class="bdlg-add" id="bdlg-add"><summary><b>+ Your own range</b> <span class="mutedc">· scan any frequencies a receiver here can tune</span></summary>
+      <div class="bdlg-form">
+        <label>Name<input id="cr-label" maxlength="40" placeholder="e.g. Baby monitor"></label>
+        <label>From<span class="unit"><input id="cr-lo" inputmode="decimal" placeholder="462.0"> MHz</span></label>
+        <label>To<span class="unit"><input id="cr-hi" inputmode="decimal" placeholder="463.5"> MHz</span></label>
+        <label>Scan with<select id="cr-rx"></select></label>
+        <button class="ovbtn go" id="cr-add">Add range</button>
+      </div>
+      <div class="mutedc bdlg-hint" id="cr-hint">Resolution is picked from the width (about 2000 points across the range). Each receiver sweeps one band at a time, so every band you add lengthens its cycle.</div>
+    </details>
+    <div class="bdlg-msg" id="bdlg-msg" role="status"></div>
+  </div>
+</div>
+
 <div id="panel-wifi" class="bandblk" data-band="wifi">
 <section>
   <h2>Wi-Fi 2.4 GHz · live spectrum <span class="hnote">last 40 s · blue = average, red = peak</span></h2>
@@ -613,11 +706,10 @@ const PRESETS = {us:[1,6,11], eu:[1,5,9,13], all:ALL_CH, none:[]};
 let ENABLED = new Set(PRESETS.us);
 try { const v = JSON.parse(localStorage.getItem("airscan.channels"));
   if (Array.isArray(v)) ENABLED = new Set(v.flatMap(c => c === "dect" ? ["dect_us","dect_eu"] : [c]).filter(isChKey)); } catch(e) {}
-let BANDS_ON = new Set(["wifi"]), BANDS_SAVED = null;
-try { const v = JSON.parse(localStorage.getItem("airscan.bands")); if (Array.isArray(v)) BANDS_SAVED = v;
-  if (Array.isArray(v) && v.length) BANDS_ON = new Set(v.filter(b => BANDS.some(x => x.id === b)));
-  else { if (ENABLED.has("dect_us") || ENABLED.has("dect_eu")) BANDS_ON.add("dect"); if (ENABLED.has("n41")) BANDS_ON.add("n41"); } } catch(e) {}
-const saveBands = () => { try { localStorage.setItem("airscan.bands", JSON.stringify([...BANDS_ON])); } catch(e) {} };
+// Which bands have their full charts open (per browser). The page opens on the band cards; charts open from a card.
+let BANDS_ON = new Set(), BANDS_SAVED = null;
+try { const v = JSON.parse(localStorage.getItem("airscan.charts")); if (Array.isArray(v)) { BANDS_SAVED = v; BANDS_ON = new Set(v.filter(b => BANDS.some(x => x.id === b))); } } catch(e) {}
+const saveBands = () => { try { localStorage.setItem("airscan.charts", JSON.stringify([...BANDS_ON])); } catch(e) {} };
 // n41 carriers the viewer added (from the phone's ARFCN), kept per browser
 let N41C = []; try { const v = JSON.parse(localStorage.getItem("airscan.n41")); if (Array.isArray(v)) N41C = v.filter(c => c && c.id && c.lo < c.hi); } catch(e) {}
 const saveN41 = () => { try { localStorage.setItem("airscan.n41", JSON.stringify(N41C)); } catch(e) {} };
@@ -662,7 +754,7 @@ for (const g of AIRSCAN_GENERIC) {
     const k = "r" + code; REGION_KEY[code] = k; PANEL_OF[k] = g.id; EXTRA.push(k); PAL[k] = PAL[code] = PAL[g.id]; LABEL[k] = LABEL[code] = rg[0];
     if (![...ENABLED].some(x => /^r\d+$/.test(x))) ENABLED.add(k);
   }
-  if (!BANDS_SAVED || BANDS_SAVED.includes(g.id)) BANDS_ON.add(g.id);
+  if (BANDS_SAVED && BANDS_SAVED.includes(g.id)) BANDS_ON.add(g.id);
 }
 const keyLabel = k => LABEL[k] || ("Ch " + k);
 const isDark = () => getComputedStyle(document.body).backgroundColor.match(/\d+/g).slice(0,3).reduce((a,b)=>a+ +b,0) < 300;
@@ -1790,19 +1882,21 @@ function computeCtx(){
 let ctxRaf = 0;
 function syncCtx(){ cancelAnimationFrame(ctxRaf); ctxRaf = requestAnimationFrame(() => { const c = computeCtx(); if (c !== CTX) { CTX = c; renderChips(); } }); }
 window.addEventListener("scroll", syncCtx, {passive: true}); window.addEventListener("resize", syncCtx);
-$("#bands").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return;
-  const id = b.dataset.band, on = !BANDS_ON.has(id);
-  if (!on && BANDS_ON.size === 1) return;                    // keep at least one band on screen
+// Open or close a band's full charts (spectrum, waterfall, what's on the air, noise floor). A band whose panel isn't on
+// the page yet (a custom range added since it loaded) needs a reload to get one.
+function toggleCharts(id, on = !BANDS_ON.has(id)){
+  if (on && !$("#panel-" + id)) { BANDS_ON.add(id); saveBands(); location.reload(); return; }
   on ? BANDS_ON.add(id) : BANDS_ON.delete(id); saveBands();
   if (on) CTX = id;
-  redrawAll();
+  redrawAll(); renderOverview();
   if (on) {
     const panel = $("#panel-" + id).querySelector("section");
-    panel.style.setProperty("--cc", BANDS.find(x => x.id === id).color); panel.classList.remove("flash"); void panel.offsetWidth; panel.classList.add("flash");
+    panel.style.setProperty("--cc", (BANDS.find(x => x.id === id) || {}).color || "#64748b"); panel.classList.remove("flash"); void panel.offsetWidth; panel.classList.add("flash");
     panel.scrollIntoView({behavior: "smooth", block: "start"});
     refreshLive(); refreshHistory(); refreshAir();
   } else syncCtx();
-});
+}
+$("#bands").addEventListener("click", e => { const b = e.target.closest("button"); if (b) toggleCharts(b.dataset.band); });
 $("#chans").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return;
   const v = b.dataset.ch, k = /^\d+$/.test(v) ? +v : v;
   ENABLED.has(k) ? ENABLED.delete(k) : ENABLED.add(k); saveCh(); redrawAll(); });
@@ -2244,7 +2338,8 @@ function renderHwPop(){
     <div class="hwsum">${esc(d.summary)}</div>
     <table>${d.details.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join("")}</table>
     ${d.config.length ? `<h4>Settings</h4>` + d.config.map(c => c.type === "pills"
-      ? `<div class="hwcfg hwbands"><span>${esc(c.label)}</span>${bandPillGroups(c.options)}<div class="hwhelp">${esc(c.help || "")}${c.options.some(o => o.on && o.note) ? "<br>" + c.options.filter(o => o.on && o.note).map(o => esc(o.label + ": " + o.note)).join("<br>") : ""}</div></div>`
+      ? `<div class="hwcfg hwbands"><span>${esc(c.label)}</span><div class="bandpills">${c.options.filter(o => o.on).map(o => `<span class="bpill" aria-pressed="true" title="${esc((o.title || o.label) + " · " + (o.range || ""))}">${esc(o.label)}</span>`).join("") || `<span class="mutedc">none</span>`}
+          <button class="hb go" data-openbands>Choose bands…</button></div><div class="hwhelp">The Bands dialog shows every band this receiver can hear, what each adds to its cycle, and lets you add your own range.${c.options.some(o => o.on && o.note) ? "<br>" + c.options.filter(o => o.on && o.note).map(o => esc(o.label + ": " + o.note)).join("<br>") : ""}</div></div>`
       : c.type === "toggle"
       ? `<div class="hwcfg"><span>${esc(c.label)}</span><span></span><button class="pilltog" data-cfg="${c.key}" data-type="toggle" aria-pressed="${c.value}"><span class="dotmark"></span>${c.value ? "On" : "Off"}</button><div class="hwhelp">${esc(c.help || "")}</div></div>`
       : `<div class="hwcfg"><label for="hwc-${c.key}">${esc(c.label)}</label><input type="number" id="hwc-${c.key}" value="${c.value}" min="${c.min}" max="${c.max}" step="1"><button class="hb" data-cfg="${c.key}">Apply</button><div class="hwhelp">${esc(c.help || "")} (${c.min}–${c.max})</div></div>`).join("") : ""}
@@ -2263,6 +2358,7 @@ function renderHwPop(){
     catch(e) { msg("Couldn't save: " + e.message); }
     b.disabled = false; document.activeElement && document.activeElement.blur(); setTimeout(() => refreshHw(true), 1500);
   });
+  pop.querySelectorAll("[data-openbands]").forEach(b => b.onclick = () => { closeHw(); openBandDlg(); });
   pop.querySelectorAll("[data-bandpill]").forEach(b => b.onclick = async () => {
     const on = b.getAttribute("aria-pressed") !== "true"; b.disabled = true; msg(on ? "Assigning…" : "Stopping…");
     try { const r = await evPost("/api/hw/config", {device: d.id, key: "bands", value: {band: b.dataset.bandpill, on}}); msg(r.note ? "Saved · " + r.note : "Saved");
@@ -2408,11 +2504,153 @@ function seg(id, attr, cb){
   $(id).addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return;
     $(id).querySelectorAll("button").forEach(x=>x.setAttribute("aria-pressed", x===b)); cb(b.dataset[attr]); });
 }
-seg("#range", "s", v => { RANGE = +v; TWIN = null; clearHover(); refreshHistory(); refreshAir(); });
+seg("#range", "s", v => { RANGE = +v; TWIN = null; clearHover(); refreshHistory(); refreshAir(); refreshOverview(); });
 
 window.addEventListener("resize", () => { for (const b of bandsShown()) { drawSpec(b); drawWF(b); } drawTrend(); });
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", redrawAll);
-(async () => { refreshHw(); setInterval(refreshHw, 10000); await refreshLive(); await refreshHistory(); refreshAir(); setTimeout(fsFromHash, 300); setInterval(refreshLive, 3000); setInterval(refreshHistory, 15000); setInterval(refreshAir, 15000); })();
+
+// ---------- band cards: one summary per band being scanned (or with data in the window) ----------
+let OV = null;
+const fmtS = s => s == null ? "–" : s < 0.1 ? "<0.1 s" : s < 1 ? s.toFixed(1) + " s" : s < 90 ? Math.round(s) + " s" : s < 5400 ? Math.round(s / 60) + " min" : (s / 3600).toFixed(1) + " h";
+const agoT = t => t ? fmtS(Date.now() / 1000 - t) + " ago" : "never";
+const RXSTATE = {ok: ["", "scanning"], disabled: ["off", "turned off"], absent: ["off", "not plugged in"], gone: ["off", "not plugged in"],
+                 stalled: ["bad", "stalled"], stopped: ["bad", "stopped"], error: ["bad", "error"]};
+async function refreshOverview(){
+  try { OV = await j(`/api/overview?seconds=${TWIN ? Math.round(TWIN[1] - TWIN[0]) : Math.min(RANGE, 86400)}`); renderOverview(); } catch(e) {}
+}
+function spark(v, color){
+  if (!v || !v.length) return `<svg viewBox="0 0 96 30" preserveAspectRatio="none" aria-hidden="true"></svg>`;
+  const top = Math.max(20, ...v), n = v.length, y = x => (30 - Math.max(0, Math.min(x, top)) / top * 28).toFixed(1);
+  const pts = v.map((x, i) => `${(i / (n - 1 || 1) * 96).toFixed(1)},${y(x)}`).join(" ");
+  return `<svg viewBox="0 0 96 30" preserveAspectRatio="none" aria-label="Peak level across the band"><polygon points="0,30 ${pts} 96,30" fill="${color}" fill-opacity=".18"/><polyline points="${pts}" fill="none" stroke="${color}" stroke-width="1.2" vector-effect="non-scaling-stroke"/></svg>`;
+}
+function renderOverview(){
+  const g = $("#ovgrid"); if (!g || !OV) return;
+  const rxs = Object.fromEntries((OV.receivers || []).map(r => [r.id, r]));
+  $("#ov-note").textContent = `· ${OV.cards.length} band${OV.cards.length === 1 ? "" : "s"} · last ${fmtS(OV.seconds)} · open a card's charts for the waterfall and details`;
+  if (!OV.cards.length) { g.innerHTML = `<span class="mutedc">No band is being scanned. Choose bands… to start.</span>`; return; }
+  const order = ["decoded", "radio", "high", "likely", "possible"];
+  const quiet = c => !c.sweeps ? 2 : !c.receiver ? 1 : 0;              // cards with data first, empty ones last
+  g.innerHTML = [...OV.cards].sort((a, b) => quiet(a) - quiet(b)).map(c => {
+    const rx = rxs[c.receiver] || {}, st = RXSTATE[rx.state] || (rx.state ? ["", rx.state] : ["off", "not connected"]), open = BANDS_ON.has(c.id);
+    const idle = !c.receiver || st[0] === "off";
+    const rng = `${c.lo.toFixed(c.hi - c.lo < 5 ? 3 : 1)}–${c.hi.toFixed(c.hi - c.lo < 5 ? 3 : 1)} MHz`;
+    if (!c.sweeps && idle) return `<article class="bcard idle mini" style="--cc:${c.color || "#64748b"}" data-card="${c.id}">
+      <h4>${esc(c.short)}<span class="bl" title="${esc(c.label)}">${esc(c.label)}</span></h4>
+      <div class="brx"><i class="off"></i>${c.receiver ? `${esc(c.receiver_name || c.receiver)} · ${esc(st[1])}` : "not scanned now"} · no sweeps in this window</div></article>`;
+    const conf = c.by_confidence || {};
+    return `<article class="bcard${idle ? " idle" : ""}${open ? " open" : ""}" style="--cc:${c.color || "#64748b"}" data-card="${c.id}">
+      <h4>${esc(c.short)}<span class="bl" title="${esc(c.label)}">${esc(c.label)}</span></h4>
+      <div class="brx"><span>${rng}</span>${c.custom ? `<span class="conf">custom</span>` : ""}</div>
+      <div class="brx">${c.receiver ? `<i class="${st[0]}"></i>${esc(c.receiver_name || c.receiver)} · ${esc(st[1])}` : `<i class="off"></i>not scanned now`}</div>
+      ${spark(c.spark, c.color || "#64748b")}
+      <div class="bst">
+        <span>Last sweep<b>${c.last_sweep ? agoT(c.last_sweep) : "–"}</b></span>
+        <span>${c.every_s ? "Every" : "Repeats"}<b>${c.every_s ? fmtS(c.every_s) : c.interval_s != null ? "every " + fmtS(c.interval_s) : "–"}</b></span>
+        <span title="${c.sweep_measured ? "Measured" : "Estimated"} time for one sweep of this band">Sweep<b>${c.sweep_s != null ? (c.sweep_measured ? "" : "≈") + fmtS(c.sweep_s) : "–"}</b></span>
+        <span>Sweeps<b>${c.sweeps}</b></span>
+        <span title="Strongest peak over the band's floor">Peak<b>${c.peak_over_floor != null ? "+" + Math.round(c.peak_over_floor) + " dB" : "–"}</b></span>
+        <span title="Share of the band with peaks 8 dB or more over its floor">Busy<b>${c.busy_pct != null ? c.busy_pct + "%" : "–"}</b></span>
+      </div>
+      ${c.detections ? `<div class="bconf">${order.filter(k => conf[k]).map(k => `<span class="conf ${k}">${conf[k]} ${k === "decoded" ? "decoded ✓" : k}</span>`).join("")}${c.decoded ? `<span class="conf decoded">${c.decoded} device${c.decoded > 1 ? "s" : ""}</span>` : ""}</div>
+        <ul>${(c.top || []).map(t => `<li><span class="conf ${t.confidence}">${esc(t.confidence)}</span><span class="t" title="${esc(t.label)} · ${t.lo.toFixed(3)}–${t.hi.toFixed(3)} MHz">${esc(t.label)}</span></li>`).join("")}</ul>`
+        : `<div class="mutedc" style="font-size:12px">${c.sweeps ? "Nothing identified in this window" : idle ? "" : "Waiting for the first sweeps…"}${c.decoded ? ` · ${c.decoded} decoded` : ""}</div>`}
+      <footer><button data-charts="${c.id}" aria-pressed="${open}" title="${open ? "Close" : "Open"} the spectrum, waterfall and detections">${open ? "Close charts" : "Charts"}</button></footer>
+    </article>`;
+  }).join("");
+}
+$("#ovgrid").addEventListener("click", e => { const b = e.target.closest("[data-charts]"); if (b) toggleCharts(b.dataset.charts); });
+
+// ---------- the Bands dialog: who scans what, what it costs, your own ranges ----------
+let BCAT = null, BQ = {q: "", region: "all", only: false};
+try { BQ.region = localStorage.getItem("airscan.region") || "all"; } catch(e) {}
+const bmsg = (t, err) => { const m = $("#bdlg-msg"); m.textContent = t || ""; m.className = "bdlg-msg" + (err ? " err" : ""); };
+async function openBandDlg(){
+  $("#banddlg").hidden = false; bmsg("Loading…");
+  try { BCAT = await j("/api/bands"); bmsg(""); renderBandDlg(); } catch(e) { bmsg("Couldn't load the bands: " + e.message, true); }
+  setTimeout(() => $("#bdlg-q").focus(), 50);
+}
+function closeBandDlg(){ $("#banddlg").hidden = true; refreshOverview(); refreshHw(true); }
+function renderBandDlg(){
+  if (!BCAT) return;
+  const rxs = BCAT.receivers, rxName = id => (rxs.find(r => r.id === id) || {}).name || id;
+  $("#bdlg-rx").innerHTML = rxs.map(r => { const st = RXSTATE[r.state] || (r.state ? ["", r.state] : ["off", "not connected"]);
+    return `<div class="rxc"><b>${esc(r.name)}</b> · ${esc(st[1])} · ${r.ranges.map(x => `${x[0]}–${x[1]}`).join(", ")} MHz<br>${r.bands.length} band${r.bands.length === 1 ? "" : "s"} · cycle ${r.cycle_s != null ? fmtS(r.cycle_s) : "≈" + fmtS(r.cycle_est_s)}</div>`; }).join("");
+  document.querySelectorAll("#bdlg-region button").forEach(b => b.setAttribute("aria-pressed", b.dataset.r === BQ.region));
+  const q = BQ.q.trim().toLowerCase();
+  const match = b => (!BQ.only || b.assigned) && (BQ.region === "all" || !b.region || b.region === BQ.region || b.assigned) &&
+    (!q || [b.label, b.short, b.about, b.group, String(b.lo), String(b.hi)].join(" ").toLowerCase().includes(q));
+  const groups = [...BCAT.groups.filter(g => g !== "Other"), "Custom", "Other"];
+  let html = "";
+  for (const gname of groups) {
+    const rows = BCAT.bands.filter(b => (b.custom ? "Custom" : b.group) === gname && match(b));
+    if (!rows.length) continue;
+    html += `<div class="bdlg-g">${esc(gname)} <small>${rows.filter(b => b.assigned).length ? rows.filter(b => b.assigned).length + " on" : ""}</small></div>`;
+    for (const b of rows) {
+      const can = Object.entries(b.support).filter(([, v]) => v !== "no");
+      const sel = `<select data-band="${b.id}" class="${b.assigned ? "on" : ""}" aria-label="Receiver for ${esc(b.short)}">
+        <option value="">Off</option>${can.map(([d, v]) => `<option value="${d}" ${b.assigned === d ? "selected" : ""}>${esc(rxName(d))}${v === "partial" ? " (part)" : ""}</option>`).join("")}
+        ${b.assigned && !can.some(([d]) => d === b.assigned) ? `<option value="${b.assigned}" selected>${esc(rxName(b.assigned))}</option>` : ""}</select>`;
+      const who = b.assigned || (can[0] || [])[0], cost = who && b.cost[who];
+      const costTxt = b.every_s ? `${cost ? (cost.measured ? "" : "≈") + fmtS(cost.s) + ", " : ""}every ${fmtS(b.every_s)}` : cost ? `${cost.measured ? "" : "≈"}${fmtS(cost.s)} per sweep` : "";
+      const notes = Object.values(b.notes || {}).join("; ");
+      html += `<div class="brow" style="--cc:${b.color || "#64748b"}">
+        <div class="bn"><i></i>${esc(b.label)}${b.region ? `<span class="tag">${esc(b.region)}</span>` : ""}</div>
+        <div class="bc"><span class="cost" title="${b.every_s ? "Swept on its own schedule" : "Time this band adds to the receiver's cycle"}">${costTxt}</span>${sel}${b.custom ? `<button class="del" data-del="${b.id}" title="Delete this range">Delete</button>` : ""}</div>
+        <div class="bd" title="${esc(b.about + (notes ? " · " + notes : ""))}">${b.lo}–${b.hi} MHz${b.about ? " · " + esc(b.about) : ""}${notes ? " · " + esc(notes) : ""}</div>
+      </div>`;
+    }
+  }
+  $("#bdlg-list").innerHTML = html || `<div class="mutedc" style="padding:12px 0">No band matches.</div>`;
+  // custom-range receiver choices
+  const cur = $("#cr-rx").value;
+  $("#cr-rx").innerHTML = rxs.map(r => `<option value="${r.id}">${esc(r.name)} (${r.ranges.map(x => `${x[0]}–${x[1]}`).join(", ")} MHz)</option>`).join("") + `<option value="">Don't scan yet</option>`;
+  if (cur !== undefined && [...$("#cr-rx").options].some(o => o.value === cur)) $("#cr-rx").value = cur;
+}
+async function postJSON(u, body){
+  const r = await fetch(u, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+  const t = await r.json().catch(() => ({}));
+  if (!r.ok || t.error) throw new Error(t.error || r.status);
+  return t;
+}
+$("#bandsbtn").onclick = openBandDlg;
+$("#banddlg").addEventListener("click", e => { if (e.target.id === "banddlg" || e.target.closest("[data-bdx]")) closeBandDlg(); });
+document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("#banddlg").hidden) { e.preventDefault(); closeBandDlg(); } });
+$("#bdlg-q").addEventListener("input", e => { BQ.q = e.target.value; renderBandDlg(); });
+$("#bdlg-on").addEventListener("change", e => { BQ.only = e.target.checked; renderBandDlg(); });
+$("#bdlg-region").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; BQ.region = b.dataset.r;
+  try { localStorage.setItem("airscan.region", BQ.region); } catch(e) {} renderBandDlg(); });
+$("#bdlg-list").addEventListener("change", async e => {
+  const sel = e.target.closest("select[data-band]"); if (!sel) return;
+  const band = sel.dataset.band, b = BCAT.bands.find(x => x.id === band), to = sel.value;
+  sel.disabled = true; bmsg("Saving…");
+  try {
+    const r = to ? await postJSON("/api/hw/config", {device: to, key: "bands", value: {band, on: true}})
+                 : await postJSON("/api/hw/config", {device: b.assigned, key: "bands", value: {band, on: false}});
+    bmsg(`${b.short}: ${to ? "scanned by " + ((BCAT.receivers.find(x => x.id === to) || {}).name || to) + " from its next cycle" : "off"}${r.note && r.note.includes("·") ? " · " + r.note.split("· ").slice(1).join("· ") : ""}`);
+    BCAT = await j("/api/bands"); renderBandDlg();
+  } catch(err) { bmsg("Couldn't change it: " + err.message, true); sel.disabled = false; }
+});
+$("#bdlg-list").addEventListener("click", async e => {
+  const d = e.target.closest("[data-del]"); if (!d) return;
+  const b = BCAT.bands.find(x => x.id === d.dataset.del);
+  if (!confirm(`Delete the range “${b.label}”? Its receiver stops scanning it; data already recorded stays until it ages out.`)) return;
+  try { await postJSON("/api/custom-range/delete", {key: b.id}); BANDS_ON.delete(b.id); saveBands(); bmsg(`Deleted ${b.label}.`); BCAT = await j("/api/bands"); renderBandDlg(); }
+  catch(err) { bmsg("Couldn't delete it: " + err.message, true); }
+});
+$("#cr-add").onclick = async () => {
+  const body = {label: $("#cr-label").value, lo: parseFloat($("#cr-lo").value), hi: parseFloat($("#cr-hi").value), receiver: $("#cr-rx").value || null};
+  if (!(body.lo < body.hi)) { bmsg("Enter From and To in MHz, From lower than To.", true); return; }
+  $("#cr-add").disabled = true; bmsg("Adding…");
+  try {
+    const r = await postJSON("/api/custom-range", body);
+    bmsg(`Added “${r.band.label}” (${r.band.lo}–${r.band.hi} MHz, ${r.band.step * 1000 >= 1 ? +(r.band.step * 1000).toFixed(2) + " kHz" : r.band.step + " MHz"} steps)${body.receiver ? ", scanning from the next cycle" : ""}. Its card appears once it has data; its charts need a page reload.`);
+    ["#cr-label", "#cr-lo", "#cr-hi"].forEach(k => $(k).value = "");
+    BCAT = await j("/api/bands"); renderBandDlg();
+  } catch(err) { bmsg("Couldn't add it: " + err.message, true); }
+  $("#cr-add").disabled = false;
+};
+(async () => { refreshHw(); setInterval(refreshHw, 10000); refreshOverview(); setInterval(refreshOverview, 20000); await refreshLive(); await refreshHistory(); refreshAir(); setTimeout(fsFromHash, 300); setInterval(refreshLive, 3000); setInterval(refreshHistory, 15000); setInterval(refreshAir, 15000); })();
 </script>
 </body>
 </html>

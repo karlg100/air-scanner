@@ -184,6 +184,7 @@ class Worker:
         self.n = 0
         self.listen_state = dict(last=float("-inf"), i=0)   # monotonic clock
         self.band_last = {}                                   # band -> monotonic time of its last sweep
+        self.times, self.cyc = {}, None                       # smoothed seconds per band sweep / per cycle
         self.stop = False
         self.ctx = Ctx(self)
 
@@ -469,11 +470,13 @@ class Worker:
         sweep = primary + (extra if extra and (not primary or (every and self.n % every == 0)) else [])
         now_m = time.monotonic()                               # bands with every_s (the survey) only when they're due
         sweep = [b for b in sweep if not BD.BANDS[b].get("every_s") or now_m - self.band_last.get(b, float("-inf")) >= BD.BANDS[b]["every_s"]]
+        times = {}
         for band in sweep:
             self.band_last[band] = time.monotonic()
-            ts = time.time()
+            ts = time.time(); t_b = time.monotonic()
             m, x, nf = self.sweep_band(band, band in primary); nff += nf
             store_band(self.db, band, ts, m, x, nf if band == "wifi" else 0)
+            times[band] = round(time.monotonic() - t_b, 2)
             if band == "wifi5": self.sched.update_busy5(x)
         self.ctx.bands = mine
         replaced = False
@@ -483,10 +486,28 @@ class Worker:
         if not replaced: self.raw_jobs(mine)
         self.listen(mine)
         self.state("ok")
+        self.record_times(times, time.monotonic() - t0)
         rest = MIN_CYCLE_S - (time.monotonic() - t0)
         if rest > 0: self.wait_s(rest)
         if self.n % 300 == 1:
             log.info("cycle %d ok (%s, %.1fs, %d FFTs)", self.n, "+".join(mine), time.monotonic() - t0, nff)
+
+    def record_times(self, times, cycle_s):
+        """meta band_times: {band: {s: seconds per sweep (smoothed), rx, ts}} plus this receiver's cycle time, for the
+        page's Bands dialog and band cards. Written every 5th cycle to spare the database."""
+        T = self.times
+        for b, s_ in times.items():
+            T[b] = round(0.7 * T[b] + 0.3 * s_, 2) if b in T else s_
+        self.cyc = round(0.7 * (self.cyc if self.cyc is not None else cycle_s) + 0.3 * cycle_s, 2)
+        if self.n % 5 != 1: return
+        try:
+            cur = meta_get(self.db, "band_times", {}) or {}
+            now = time.time()
+            for b, s_ in T.items(): cur[b] = dict(s=s_, rx=self.dev, ts=now)
+            cyc = cur.get("_cycle", {}); cyc[self.dev] = dict(s=self.cyc, ts=now); cur["_cycle"] = cyc
+            meta_set(self.db, "band_times", cur)
+        except Exception as e:
+            log.debug("band_times: %s", e)
 
     def run(self):
         backoff = 2

@@ -155,7 +155,7 @@ def classify_band(band, seconds):
     c = db()
     try:
         m = dict(c.execute("SELECT key, value FROM meta"))
-        bands = json.loads(m.get("bands", "{}"))
+        bands = dict(json.loads(m.get("bands", "{}")), **BD.bands_meta())   # live table: includes custom ranges
         if band == "focus":
             if not m.get("focus_grid"): return dict(band=band, detections=[], sweeps=0)
             gr = json.loads(m["focus_grid"]); f_lo, step = gr["f_lo"], gr["step"]
@@ -266,6 +266,198 @@ def iq_selection(q):
         if q.get(k) not in (None, ""): out[k] = float(q[k])
     if q.get("burst_only") == "1": out["burst_only"] = True
     return out
+
+
+# ---- custom ranges and the band catalogue (the page's Bands dialog, band cards, MCP) ----
+_CUST = {"t": 0.0}
+
+
+def sync_custom(force=False):
+    """Pick up custom ranges added or deleted by another process (or request). Cheap: one meta row, every 2 s at most."""
+    if not force and time.time() - _CUST["t"] < 2: return
+    _CUST["t"] = time.time()
+    try:
+        r = db().execute("SELECT value FROM meta WHERE key = 'custom_bands'").fetchone()
+        BD.load_custom({"custom_bands": r[0] if r else "[]"})
+    except Exception:
+        pass
+
+
+def _custom_rows(c):
+    r = c.execute("SELECT value FROM meta WHERE key = 'custom_bands'").fetchone()
+    try: return json.loads(r[0]) if r else []
+    except ValueError: return []
+
+
+def custom_add(body):
+    """Define a custom scan range {label, lo, hi, step?, receiver?} and optionally give it to a receiver."""
+    try: lo, hi = float(body.get("lo")), float(body.get("hi"))
+    except (TypeError, ValueError): raise ValueError("lo and hi must be frequencies in MHz")
+    if not (np.isfinite(lo) and np.isfinite(hi)) or hi <= lo: raise ValueError("the range needs lo < hi")
+    if hi - lo < 0.02: raise ValueError("make the range at least 20 kHz wide")
+    if hi - lo > 3000: raise ValueError("ranges up to 3000 MHz wide")
+    label = " ".join(str(body.get("label") or "").split())[:40] or f"{lo:g}–{hi:g} MHz"
+    c = db_rw()
+    try:
+        m = dict(c.execute("SELECT key, value FROM meta")); _load_rx(m)
+        can = [d for d in BD.RECEIVERS if any(min(b, hi) > max(a, lo) for a, b in BD.RECEIVERS[d].get("rx", []))]
+        if not can: raise ValueError(f"no receiver here tunes {lo:g}–{hi:g} MHz")
+        try: step = float(body["step"]) if body.get("step") not in (None, "") else BD.custom_step(lo, hi)
+        except (TypeError, ValueError): raise ValueError("step must be a number in MHz")
+        if not 0.0005 <= step <= 2 or (hi - lo) / step > 20000: raise ValueError("step: 0.0005–2 MHz, and at most 20000 bins")
+        rows = _custom_rows(c)
+        nid = max([int(r.get("id", 0)) for r in rows] + [0]) + 1
+        row = dict(id=nid, key=f"u{nid}", label=label, short=label[:14], lo=round(lo, 6), hi=round(hi, 6), step=step, created=time.time())
+        rows.append(row)
+        c.execute("INSERT OR REPLACE INTO meta VALUES (?,?)", ("custom_bands", json.dumps(rows)))
+        c.execute("INSERT INTO events (ts, text, created, source) VALUES (?,?,?,?)",
+                  (time.time(), f"Custom range added: {label} ({lo:g}–{hi:g} MHz)", time.time(), "system"))
+        c.commit()
+    finally:
+        c.close()
+    sync_custom(force=True)
+    out = dict(ok=True, band=row, note="")
+    rx = body.get("receiver")
+    if rx:
+        r = set_band(rx, row["key"], True); out["note"] = r.get("note", "")
+    return out
+
+
+def custom_delete(body):
+    key = str(body.get("key") or body.get("band") or "")
+    c = db_rw()
+    try:
+        rows = _custom_rows(c)
+        row = next((r for r in rows if r.get("key") == key), None)
+        if not row: raise ValueError("no such custom range")
+        rows = [r for r in rows if r.get("key") != key]
+        m = dict(c.execute("SELECT key, value FROM meta"))
+        a = BD.read_assign(m); a.pop(key, None)
+        c.execute("INSERT OR REPLACE INTO meta VALUES (?,?)", ("band_assign", json.dumps(a)))
+        c.execute("INSERT OR REPLACE INTO meta VALUES (?,?)", ("custom_bands", json.dumps(rows)))
+        c.execute("INSERT INTO events (ts, text, created, source) VALUES (?,?,?,?)",
+                  (time.time(), f"Custom range removed: {row.get('label')}", time.time(), "system"))
+        c.commit()
+    finally:
+        c.close()
+    sync_custom(force=True); _HW["t"] = 0
+    return dict(ok=True)
+
+
+def _rx_cfg(m, dev):
+    try: return json.loads(m.get(BD.RECEIVERS[dev].get("cfg") or f"rx_cfg:{dev}") or "{}")
+    except (ValueError, KeyError): return {}
+
+
+def sweep_cost(m, dev, band, measured=None):
+    """Seconds one sweep of `band` takes on `dev`: measured when the scanner has timed it, else estimated."""
+    if measured and measured.get("rx") == dev: return dict(s=measured["s"], measured=True)
+    try: n = len(BD.plan(dev, band)["los"])
+    except Exception: return None
+    R = BD.RECEIVERS.get(dev, {}); B = BD.BANDS[band]
+    if R.get("spectrum") == "host":
+        dwell = B.get("dwell_ms") or _rx_cfg(m, dev).get("dwell_ms") or 120
+        s_ = n * (dwell + 50) / 1000
+    else:
+        s_ = n * 0.06                                       # firmware sweeps: a burst and a reply per tuning
+    return dict(s=round(s_, 1), measured=False, tunings=n)
+
+
+def bands_catalogue():
+    """Everything the Bands dialog needs: every band with its group, range, which receivers can hear it, who sweeps
+    it, what it costs per sweep on each receiver, and when it was last swept; plus the receivers and their cycles."""
+    sync_custom()
+    c = db()
+    try:
+        m = dict(c.execute("SELECT key, value FROM meta"))
+        last = dict(c.execute("SELECT band, MAX(ts) FROM band_sweeps GROUP BY band").fetchall())
+        try: last["wifi"] = c.execute("SELECT MAX(ts) FROM sweeps").fetchone()[0]
+        except Exception: pass
+    finally:
+        c.close()
+    _load_rx(m)
+    a = BD.read_assign(m)
+    try: bt = json.loads(m.get("band_times") or "{}")
+    except ValueError: bt = {}
+    rxs = list(BD.RECEIVERS)
+    bands = []
+    for k in BD.BAND_ORDER:
+        B = BD.BANDS[k]
+        sup = {d: BD.support(d, k) for d in rxs}
+        if not any(v != "no" for v in sup.values()) and not a.get(k): continue
+        cost = {d: sweep_cost(m, d, k, bt.get(k)) for d, v in sup.items() if v != "no"}
+        bands.append(dict(id=k, label=B["label"], short=B["short"], group=B.get("group") or "Other", region=B.get("region"),
+                          lo=B["f_lo"], hi=B["f_hi"], step=B["step"], about=B.get("about", ""), color=B.get("color"),
+                          auto=B.get("auto", True), custom=k in BD.CUSTOM, every_s=B.get("every_s"), assigned=a.get(k),
+                          support=sup, notes={d: BD.support_note(d, k) for d, v in sup.items() if v == "partial"},
+                          cost=cost, last_sweep=last.get(k)))
+    receivers = []
+    for d in rxs:
+        R = BD.RECEIVERS[d]; st = rx_status(m, d)
+        mine = [b for b in bands if b["assigned"] == d]
+        est = sum((b["cost"].get(d) or {}).get("s", 0) for b in mine if not b["every_s"])
+        receivers.append(dict(id=d, name=R.get("name", d), ranges=[list(r) for r in R.get("rx", [])], state=st.get("state"),
+                              bands=[b["id"] for b in mine], cycle_est_s=round(est, 1),
+                              cycle_s=((bt.get("_cycle") or {}).get(d) or {}).get("s")))
+    return dict(bands=bands, receivers=receivers, groups=BD.GROUP_ORDER, now=time.time())
+
+
+_OV = {}
+
+
+def band_overview(seconds=900):
+    """One summary per band being swept or with recent data: receiver, timing, floor and peak, a small average
+    spectrum, the classifier's findings and decodes. Cached 20 s; the page's band cards."""
+    seconds = min(max(float(seconds), 60), 86400)
+    hit = _OV.get(int(seconds))
+    if hit and time.time() - hit[0] < 20: return hit[1]
+    cat = bands_catalogue(); now = time.time(); t0 = now - seconds
+    c = db()
+    try:
+        out = []
+        for b in cat["bands"]:
+            k = b["id"]
+            rows = band_rows(c, k, "mean, max", t0)
+            if not rows and not b["assigned"]: continue
+            card = dict(id=k, label=b["label"], short=b["short"], group=b["group"], color=b["color"], lo=b["lo"], hi=b["hi"],
+                        custom=b["custom"], receiver=b["assigned"],
+                        receiver_name=(BD.RECEIVERS.get(b["assigned"]) or {}).get("name") if b["assigned"] else None,
+                        sweeps=len(rows), last_sweep=b["last_sweep"], every_s=b["every_s"],
+                        sweep_s=(b["cost"].get(b["assigned"]) or {}).get("s") if b["assigned"] else None,
+                        sweep_measured=(b["cost"].get(b["assigned"]) or {}).get("measured") if b["assigned"] else None)
+            if rows:
+                ts = np.array([r[0] for r in rows])
+                if len(ts) > 2: card["interval_s"] = round(float(np.median(np.diff(ts))), 1)
+                M = np.stack([np.frombuffer(r[1], np.float16).astype(np.float32) for r in rows[-120:]])
+                X = np.stack([np.frombuffer(r[2], np.float16).astype(np.float32) for r in rows[-120:]])
+                avg = np.median(M, 0); pk = np.percentile(X, 90, 0)
+                floor = float(np.percentile(avg, 20))
+                card.update(floor=round(floor, 1), peak_over_floor=round(float(pk.max() - floor), 1),
+                            busy_pct=round(float(np.mean(pk - np.percentile(pk, 20) >= 8) * 100), 1))
+                n = len(avg); idx = np.linspace(0, n, min(96, n) + 1).astype(int)
+                card["spark"] = [round(float(pk[a:max(b_, a + 1)].max() - floor), 1) for a, b_ in zip(idx[:-1], idx[1:])]
+                try:
+                    cl = classify_band(k, min(seconds, 1800))
+                    dets = cl.get("detections") or []
+                    conf = {}
+                    for d in dets: conf[d.get("confidence")] = conf.get(d.get("confidence"), 0) + 1
+                    rank = {"decoded": 0, "radio": 1, "high": 2, "likely": 3, "possible": 4}
+                    top = sorted(dets, key=lambda d: (rank.get(d.get("confidence"), 5), -(d.get("hi", 0) - d.get("lo", 0))))[:4]
+                    card.update(detections=len(dets), by_confidence=conf,
+                                top=[dict(label=d.get("label"), confidence=d.get("confidence"), lo=d.get("lo"), hi=d.get("hi")) for d in top])
+                except Exception as e:
+                    card["classify_error"] = str(e)
+            try:
+                card["decoded"] = c.execute("SELECT COUNT(DISTINCT model || '#' || COALESCE(dev_id, '')) FROM decodes WHERE band = ? AND ts >= ?",
+                                            (k, t0)).fetchone()[0]
+            except Exception:
+                pass
+            out.append(card)
+    finally:
+        c.close()
+    res = dict(seconds=seconds, now=now, cards=out, receivers=cat["receivers"])
+    _OV[int(seconds)] = (time.time(), res)
+    return res
 
 
 # ---- API tokens for the MCP endpoint (see apitokens.py) ----
@@ -933,7 +1125,7 @@ def classify_timeline(band, t0, t1):
     c = db()
     try:
         m = dict(c.execute("SELECT key, value FROM meta"))
-        bands = json.loads(m.get("bands", "{}"))
+        bands = dict(json.loads(m.get("bands", "{}")), **BD.bands_meta())   # live table: includes custom ranges
         if band == "focus":
             if not m.get("focus_grid"): return dict(band=band, boxes=[])
             gr = json.loads(m["focus_grid"]); f_lo, step = gr["f_lo"], gr["step"]
@@ -1513,7 +1705,7 @@ def my_ap_blocks5():
 
 def meta(c):
     m = dict(c.execute("SELECT key, value FROM meta"))
-    bands = json.loads(m.get("bands", "{}"))
+    bands = dict(json.loads(m.get("bands", "{}")), **BD.bands_meta())   # live table: includes custom ranges
     scan = json.loads(m.get("scan_cfg", '{"mode":"full"}'))
     if scan.get("mode") == "focus" and m.get("focus_grid"):
         g = json.loads(m["focus_grid"])
@@ -1650,6 +1842,7 @@ class H(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if not self._host_ok(): return self.send(421, "unknown host name (set AIRSCAN_HOSTS to allow it)", "text/plain")
+        sync_custom()
         u = urlparse(self.path); q = {k: v[0] for k, v in parse_qs(u.query).items()}
         if u.path == "/mcp":                       # no server-initiated stream: POST only
             self.send_response(405); self.send_header("Allow", "POST"); self.send_header("Content-Length", "0"); self.end_headers(); return
@@ -1662,24 +1855,24 @@ class H(BaseHTTPRequestHandler):
                     res = meta(c)
                 elif u.path == "/api/waterfall":
                     band = q.get("band", "wifi")
-                    if band not in VALID_BANDS: return self.send(400, "bad band", "text/plain")
+                    if band not in BD.BANDS and band != "focus": return self.send(400, "bad band", "text/plain")
                     t0, t1 = win_of(q, 3600)
                     res = waterfall(c, t0, t1, min(int(q.get("rows", 300)), 1200), q.get("kind", "max"), band)
                 elif u.path == "/api/latest":
                     band = q.get("band", "wifi")
-                    if band not in VALID_BANDS: return self.send(400, "bad band", "text/plain")
+                    if band not in BD.BANDS and band != "focus": return self.send(400, "bad band", "text/plain")
                     res = latest(c, band)
                 elif u.path == "/api/pilink":
                     res = pi_link(min(float(q.get("seconds", 86400)), 14 * 86400))
                 elif u.path == "/api/classify":
                     band = q.get("band", "wifi")
-                    if band not in VALID_BANDS: return self.send(400, "bad band", "text/plain")
+                    if band not in BD.BANDS and band != "focus": return self.send(400, "bad band", "text/plain")
                     res = classify_band(band, min(max(float(q.get("seconds", 120)), 20), 1800))
                 elif u.path == "/api/ble":
                     res = ble_summary(*win_of(q, 300, 30, 86400))
                 elif u.path == "/api/classify_timeline":
                     band = q.get("band", "wifi")
-                    if band not in VALID_BANDS: return self.send(400, "bad band", "text/plain")
+                    if band not in BD.BANDS and band != "focus": return self.send(400, "bad band", "text/plain")
                     t0, t1 = win_of(q, 3600, 120)
                     res = classify_timeline(band, t0, t1)
                 elif u.path == "/api/hw":
@@ -1717,6 +1910,10 @@ class H(BaseHTTPRequestHandler):
                     res = scan_get()
                 elif u.path == "/api/tokens":
                     res = token_list()
+                elif u.path == "/api/bands":
+                    res = bands_catalogue()
+                elif u.path == "/api/overview":
+                    res = band_overview(q.get("seconds", 900))
                 elif u.path == "/api/quiet":
                     res = quiet_list(min(float(q.get("seconds", 86400)), 14 * 86400))
                 elif u.path == "/api/metrics":
@@ -1724,7 +1921,7 @@ class H(BaseHTTPRequestHandler):
                     res = metrics(c, t0, t1, min(int(q.get("buckets", 300)), 2000))
                 elif u.path == "/api/spectrum_at":
                     band = q.get("band", "wifi")
-                    if band not in VALID_BANDS: return self.send(400, "bad band", "text/plain")
+                    if band not in BD.BANDS and band != "focus": return self.send(400, "bad band", "text/plain")
                     res = spectrum_at(c, band, float(q["t0"]), float(q["t1"]))
                 else:
                     return self.send(404, "not found", "text/plain")
@@ -1765,6 +1962,7 @@ class H(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self._host_ok(): return self.send(421, "unknown host name (set AIRSCAN_HOSTS to allow it)", "text/plain")
         if not self._origin_ok(): return self.send(403, "origin not allowed", "text/plain")    # every POST changes something
+        sync_custom()
         u = urlparse(self.path); q = {k: v[0] for k, v in parse_qs(u.query).items()}
         if u.path == "/mcp":                       # MCP (Streamable HTTP): AI assistants, see mcp_server.py / docs/mcp.md
             import mcp_server, apitokens
@@ -1790,6 +1988,11 @@ class H(BaseHTTPRequestHandler):
                 return self.send(200, json.dumps(quiet_end()), "application/json")
             if u.path == "/api/scan":
                 return self.send(200, json.dumps(scan_set(q)), "application/json")
+            if u.path in ("/api/custom-range", "/api/custom-range/delete"):
+                body = self._json_body()
+                res = custom_add(body) if u.path == "/api/custom-range" else custom_delete(body)
+                _OV.clear()
+                return self.send(200, json.dumps(res), "application/json")
             if u.path in ("/api/tokens", "/api/tokens/revoke"):
                 body = self._json_body()
                 return self.send(200, json.dumps(token_create(body) if u.path == "/api/tokens" else token_revoke(body)), "application/json")

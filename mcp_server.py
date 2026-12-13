@@ -144,7 +144,7 @@ def t_bands(a):
         out[k] = dict(label=b.get("label"), f_lo=b.get("f_lo"), f_hi=b.get("f_hi") or round(b["f_lo"] + b["step"] * (b["n"] - 1), 3),
                       bin_mhz=b.get("step"), swept_by=(m.get("assign") or {}).get(k), about=b.get("about") or None,
                       regions={c: r[0] for c, r in (b.get("regions") or {}).items()} or None,
-                      group=b.get("group"), region=b.get("region"), opt_in=not b.get("auto", True) or None,
+                      group=b.get("group"), region=b.get("region"), opt_in=not b.get("auto", True) or None, custom=b.get("custom") or None,
                       sweep_every_s=b.get("every_s"))
     can = {}
     for d in hw.get("devices", []):
@@ -398,6 +398,36 @@ def t_config(a):
       ["device", "band", "on"], read_only=False, idempotent=True)
 def t_assign(a):
     return api("POST", "/api/hw/config", body=dict(device=a["device"], key="bands", value=dict(band=a["band"], on=a["on"])))
+
+
+@tool("add_scan_range", "Add a custom scan range", "Define your own band: any lo..hi MHz a receiver here can tune (e.g. a "
+      "baby monitor at 462-463.5 MHz), with a name, and optionally start a receiver sweeping it. It then works like any band: "
+      "whats_on_the_air, get_spectrum, detection_timeline, capture_iq. Resolution is picked from the width unless step is given. "
+      "Every band a receiver sweeps lengthens its cycle (see get_band_overview / list_bands).",
+      dict(label=dict(type="string", description="Short name, up to 40 characters"), lo=dict(type="number", description="MHz"),
+           hi=dict(type="number", description="MHz"), step=dict(type="number", description="Bin width in MHz (optional)"),
+           receiver=dict(type="string", description="Receiver id to sweep it (optional; see get_hardware)")),
+      ["label", "lo", "hi"], read_only=False, idempotent=False)
+def t_add_range(a):
+    return api("POST", "/api/custom-range", body={k: a.get(k) for k in ("label", "lo", "hi", "step", "receiver") if a.get(k) is not None})
+
+
+@tool("delete_scan_range", "Delete a custom scan range", "Remove a custom range you added (band key like u1, from list_bands): its receiver "
+      "stops sweeping it; recorded data ages out as usual.", dict(band=dict(type="string")), ["band"],
+      read_only=False, destructive=True, idempotent=True)
+def t_del_range(a):
+    return api("POST", "/api/custom-range/delete", body=dict(key=a["band"]))
+
+
+@tool("get_band_overview", "Band summaries", "One summary per band being scanned or with data in the window (the web page's band "
+      "cards): receiver and its state, last sweep, how often it repeats, measured or estimated seconds per sweep, floor, strongest "
+      "peak, how busy the band is, the classifier's detections by confidence and the top few, decoded devices. Also each "
+      "receiver's cycle time. Start here for 'what's going on across all bands'.",
+      dict(seconds=dict(type="number", description="Window, 60-86400 s (default 900)")), [])
+def t_overview(a):
+    r = api("GET", "/api/overview", dict(seconds=a.get("seconds") or 900))
+    for c in r.get("cards", []): c.pop("spark", None)
+    return r
 
 
 @tool("hardware_action", "Hardware action", "Run an action from a hardware card (see get_hardware for each device's actions): identify, "
