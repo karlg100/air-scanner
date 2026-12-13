@@ -256,6 +256,29 @@ def cross_check_decoded(dets, band, t0, t1):
     dets.sort(key=lambda d: (order.get(d["confidence"], 3), d["lo"]))
     return dets
 
+def netlabel_set(body):
+    """Label a network from the page. kind 'ap' (key = ap_id: applies to all the AP's BSSIDs heard in the last day),
+    'ssid' or 'bssid'; owner 'mine' | 'neighbour' | 'auto' (back to automatic); name '' clears it."""
+    kind, key = body.get("kind"), str(body.get("key") or "")
+    owner = body.get("owner"); name = body.get("name")
+    if kind not in ("ap", "ssid", "bssid") or not key: raise ValueError("kind must be ap, ssid or bssid, with a key")
+    if owner not in (None, "mine", "neighbour", "auto"): raise ValueError("owner must be mine, neighbour or auto")
+    if name is not None and len(str(name)) > 60: raise ValueError("name too long (60 characters max)")
+    keep = tuple(k for k, v in (("owner", owner), ("name", name)) if v is None)
+    c = db_rw()
+    try:
+        if kind == "ap":
+            now = time.time(); nets = modem_summary(now - 86400, now)["networks"]
+            members = [n["bssid"] for n in nets if n.get("ap_id") == key.lower()] or [key]
+            for b in members: netlabels.set_label(c, "bssid", b, owner=owner, name=name, keep=keep)
+        else:
+            netlabels.set_label(c, kind, key, owner=owner, name=name, keep=keep)
+        c.commit()
+    finally:
+        c.close()
+    _MOD.clear(); _NM["t"] = 0; _CLS_CACHE.clear()
+    return dict(ok=True)
+
 def ble_summary(t0, t1):
     c = db()
     try:
@@ -283,26 +306,27 @@ def ble_summary(t0, t1):
                 note="Phones and AirTags rotate random addresses every ~15 min, so device counts over long windows overstate the number of physical devices.")
 
 # ---- decoded-packet summaries (802.11, 802.15.4, DECT, cellular, burst inventory) ----
-try:
-    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "ap_names.json")) as _f:
-        _APN = {k: v for k, v in json.load(_f).items() if not k.startswith("_")}
-except Exception:
-    _APN = {}
+import netlabels
 PI_OUIS = ("b8:27:eb", "dc:a6:32", "e4:5f:01", "d8:3a:dd", "2c:cf:67", "28:cd:c1")
-def _ap_key(o):
-    """UniFi varies the first octet and the high nibble of the fourth per SSID / radio: match octets 2-3, 5 and the
-    low nibble of 4."""
-    return (o[1], o[2], o[3][-1:], o[4])
-_APN_KEY = {_ap_key(["00"] + k.split(":") + ["00"]): v for k, v in _APN.items() if len(k.split(":")) == 4}   # keys are octets 2-5
-def ap_name(m):
-    if not m: return None
-    o = m.lower().split(":")
-    if len(o) != 6: return None
-    return _APN.get(":".join(o[1:5])) or _APN_KEY.get(_ap_key(o))
-def mac_label(m):
+_NM = {"t": 0, "v": {}}
+def net_map(force=False):
+    """{bssid: network} for every BSSID the radio heard in the last 6 h, with owner and AP name (netlabels.resolve)."""
+    if force or time.time() - _NM["t"] > 30:
+        now = time.time()
+        try: _NM["v"] = {n["bssid"].lower(): n for n in modem_summary(now - 6 * 3600, now)["networks"]}
+        except Exception: pass
+        _NM["t"] = time.time()
+    return _NM["v"]
+def ap_name(m, nm=None):
+    """Name of one of your APs that broadcasts BSSID m, or None."""
+    n = (net_map() if nm is None else nm).get((m or "").lower())
+    return n.get("ap") if n else None
+def mac_label(m, nm=None):
     if not m or m in ("ff:ff:ff:ff:ff:ff",): return None
     o = m.split(":")
-    if len(o) == 6 and ap_name(m): return ap_name(m) + " (UniFi AP)"
+    n = (net_map() if nm is None else nm).get(m.lower()) if len(o) == 6 else None
+    if n and n.get("owner") == "mine": return (n.get("ap_name") or "your AP") + " (your AP)"
+    if n and n.get("ap_name"): return n["ap_name"] + " (neighbour)"
     if m[:8] in PI_OUIS: return "Raspberry Pi (likely this scanner)"
     if int(o[0], 16) & 2: return "randomised / private address"
     return None
@@ -455,6 +479,9 @@ def modem_summary(t0, t1):
             lrows = c.execute("SELECT ts, channel, result FROM modem_label WHERE ts >= ? AND ts <= ? ORDER BY ts", (t0, t1)).fetchall()
         except sqlite3.OperationalError:
             rows, lrows = [], []
+        labels = netlabels.load_labels(c)
+        try: pi_bssid = (json.loads((c.execute("SELECT value FROM meta WHERE key = 'pi_link_now'").fetchone() or ["null"])[0]) or {}).get("bssid")
+        except Exception: pi_bssid = None
     finally:
         c.close()
     nets, chans, clients = {}, {}, {}
@@ -468,15 +495,29 @@ def modem_summary(t0, t1):
         for b in r.get("bss", []):
             e = nets.get(b["bssid"])
             if e is None:
-                e = nets[b["bssid"]] = dict(bssid=b["bssid"], first=ts, ap=ap_name(b["bssid"]), ssid=None, hidden=True)
+                e = nets[b["bssid"]] = dict(bssid=b["bssid"], first=ts, ap=None, ssid=None, hidden=True)
             e.update(last=ts, channel=b["ds_channel"] or ch, width=b["width"], block=b["block"], color=b["color"] if b["color"] >= 0 else e.get("color"),
                      he=b["he"], rssi=b["rssi"], rssi_max=b["rssi_max"], band="5" if (b["ds_channel"] or ch) > 14 else "2.4", interval_tu=b["interval_tu"])
             if b.get("ssid"): e.update(ssid=b["ssid"], hidden=False)
         for a in r.get("addrs", []):
             if a["role"] == "s" and a.get("bssid"):
                 cl = clients.setdefault(a["bssid"], {})
-                k = cl.setdefault(a["addr"], dict(addr=a["addr"], frames=0, rssi=a["rssi"], last=ts, label=mac_label(a["addr"])))
+                k = cl.setdefault(a["addr"], dict(addr=a["addr"], frames=0, rssi=a["rssi"], last=ts, label=None))
                 k["frames"] += a["frames"]; k["rssi"] = a["rssi"]; k["last"] = ts
+    # who owns what, and what the APs are called (netlabels: discovered from the Pi's own link, plus your labels)
+    if labels == {"bssid": {}, "ssid": {}} and netlabels.legacy_names():
+        try:
+            w = db_rw()
+            try:
+                if netlabels.seed_from_legacy(w, list(nets.values())): labels = netlabels.load_labels(w)
+            finally:
+                w.close()
+        except Exception:
+            pass
+    owners = netlabels.resolve(list(nets.values()), labels, pi_bssid)
+    nm = {b.lower(): e for b, e in nets.items()}
+    for cl in clients.values():
+        for k in cl.values(): k["label"] = mac_label(k["addr"], nm)
     for b, e in nets.items():
         cl = clients.get(b, {})
         e["clients"] = len(cl)
@@ -495,12 +536,12 @@ def modem_summary(t0, t1):
         for m in r.get("matched", []):
             src = m.get("addr")
             if not src: continue
-            nm = (nets.get(src) or {}).get("ssid") or ap_name(src) or mac_label(src) or src
-            s_ = L["sources"].setdefault(src, dict(addr=src, name=nm, bursts=0, rssi=m["rssi"]))
+            nm_ = (nets.get(src) or {}).get("ssid") or ap_name(src, nm) or mac_label(src, nm) or src
+            s_ = L["sources"].setdefault(src, dict(addr=src, name=nm_, bursts=0, rssi=m["rssi"]))
             s_["bursts"] += 1; s_["rssi"] = m["rssi"]
     L["sources"] = sorted(L["sources"].values(), key=lambda x: -x["bursts"])[:15]
     out = dict(networks=sorted(nets.values(), key=lambda e: (e["band"], e["channel"], -(e.get("rssi") or -200))),
-               channels=sorted(chans.values(), key=lambda e: e["channel"]), labels=L,
+               channels=sorted(chans.values(), key=lambda e: e["channel"]), labels=L, owners=owners,
                last_survey=max((r[0] for r in rows), default=None), t0=t0, t1=t1)
     try: out["zigbee"] = zigbee_summary(min(t0, t1 - 6 * 3600), t1)        # sparse traffic: always look back 6 h
     except Exception as e: out["zigbee"] = {"error": str(e)}
@@ -1171,7 +1212,7 @@ def hw_status(force=False):
     wst = "off" if (qon or (rkw and rkw["soft"])) else "ok" if pl.get("state") == "connected" else "warn"
     out.append(dict(id="wifi", name="Pi Wi-Fi", title="Pi Wi-Fi · wlan0 (the scanner's own link)", state=wst,
         summary=("off until " + time.strftime("%H:%M", time.localtime(quiet))) if qon else (f"ch {pl.get('channel')} · {pl.get('ap') or pl.get('bssid') or ''}" if pl.get("state") == "connected" else pl.get("state", "unknown")),
-        details=[["AP", pl.get("ap") or "–"], ["BSSID", pl.get("bssid") or "–"], ["Channel", f"{pl.get('channel')} ({pl.get('freq')} MHz)" if pl.get("channel") else "–"],
+        details=[["AP", ap_name(pl.get("bssid")) or pl.get("ap") or "–"], ["BSSID", pl.get("bssid") or "–"], ["Channel", f"{pl.get('channel')} ({pl.get('freq')} MHz)" if pl.get("channel") else "–"],
                  ["Signal", f"{pl['signal']:.0f} dBm" if pl.get("signal") is not None else "–"], ["Power save", "off (netplan)"],
                  ["Note", "Its own transmissions show on its channel. Use 'Quiet Pi radio' for clean captures."]],
         config=[], actions=[dict(id="quiet15", label="Quiet radio 15 min")] if not qon else [dict(id="radio_on", label="Radio on now")]))
@@ -1384,6 +1425,15 @@ def page_html():
     html = html.replace("/*GENERIC_JSON*/[]", json.dumps(gb).replace("</", "<\\/"), 1)
     return html.encode("utf-8")
 
+def my_ap_blocks5():
+    """Your APs' 5 GHz channel blocks [[first, last], ...] as their beacons announce them (for the touchscreen)."""
+    try:
+        bl = {tuple(n.get("block") or (n["channel"], n["channel"])) for n in net_map().values()
+              if n.get("owner") == "mine" and n.get("band") == "5" and n.get("channel")}
+        return sorted([list(b) for b in bl])
+    except Exception:
+        return []
+
 def meta(c):
     m = dict(c.execute("SELECT key, value FROM meta"))
     bands = json.loads(m.get("bands", "{}"))
@@ -1418,6 +1468,7 @@ def meta(c):
                 units=m.get("units", "dB (relative, fixed gain)"), last_ts=last[0], first_ts=first, sweeps=last[1], now=time.time(), bands=bands, scan=scan,
                 sdr=sdr_status(m, last[0]), sdr5=sdr_status(m, None, "sdr5"),
                 rx={k: rx_status(m, k) for k in BD.RECEIVERS if k not in BD.BUILTIN_RX},
+                my_ap5=my_ap_blocks5(),
                 assign=BD.read_assign(m), receivers={k: dict(name=v["name"], chip=v["chip"], rx=v["rx"], driver=v.get("driver")) for k, v in BD.RECEIVERS.items()},
                 channels={str(ch): 2407 + 5 * ch for ch in range(1, 14)})
 
@@ -1582,6 +1633,10 @@ class H(BaseHTTPRequestHandler):
                 return self.send(200, json.dumps(quiet_end()), "application/json")
             if u.path == "/api/scan":
                 return self.send(200, json.dumps(scan_set(q)), "application/json")
+            if u.path == "/api/netlabel":
+                n = int(self.headers.get("Content-Length") or 0)
+                body = json.loads(self.rfile.read(n) or b"{}") if n else {}
+                return self.send(200, json.dumps(netlabel_set(body)), "application/json")
             if u.path in ("/api/hw/config", "/api/hw/action"):
                 n = int(self.headers.get("Content-Length") or 0)
                 body = json.loads(self.rfile.read(n) or b"{}") if n else {}

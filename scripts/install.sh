@@ -12,12 +12,11 @@ ENABLE=1; [ "${1:-}" = "--no-enable" ] && ENABLE=0
 echo "app -> $DEST"
 mkdir -p "$DEST/data" "$DEST/logs" "$DEST/tools"
 cp "$SRC"/*.py "$SRC"/index.html "$SRC"/radio.sh "$SRC"/ap_*.example.json "$DEST/"
+# ap_names.json / ap_radios.json are optional (your APs are found automatically and named on the web page); an existing
+# one is kept, and never overwritten
 mkdir -p "$DEST/receivers" "$DEST/plugins"
 cp "$SRC"/receivers/*.py "$DEST/receivers/"
 [ -d "$SRC/plugins" ] && cp "$SRC"/plugins/*.py "$DEST/plugins/" 2>/dev/null || true
-for f in ap_names ap_radios; do   # your own AP names/channels: start from the example, never overwrite
-  [ -f "$DEST/$f.json" ] || cp "$SRC/$f.example.json" "$DEST/$f.json"
-done
 chmod +x "$DEST/radio.sh"
 cp -r "$SRC/tools/." "$DEST/tools/"
 cp -r "$SRC/firmware" "$DEST/"

@@ -424,6 +424,7 @@ body.fsmode .chanbar{position:fixed;top:0;left:0;right:0;margin:0;z-index:20;bac
   </div>
   <h3 style="margin:14px 0 6px">Networks heard by the radio <span class="mutedc" style="font-weight:400">· the ESP32-C5's own Wi-Fi receiver, checksum-verified</span></h3>
   <div id="net-wifi"><span class="mutedc">waiting for the first survey…</span></div>
+  <details id="netmgr-wrap" style="margin-top:10px"><summary><b>Your networks</b> <span class="mutedc">· which APs and SSIDs are yours, names, and labels for neighbours</span></summary><div id="netmgr"><span class="mutedc">waiting for the first survey…</span></div></details>
   <div id="net-zigbee"></div>
 </section>
 </div>
@@ -608,8 +609,7 @@ const saveN41 = () => { try { localStorage.setItem("airscan.n41", JSON.stringify
 const saveCh = () => { try { localStorage.setItem("airscan.channels", JSON.stringify([...ENABLED])); } catch(e) {} };
 const enabledList = () => ALL_CH.filter(c => ENABLED.has(c));
 let W5 = "80"; try { const w = localStorage.getItem("airscan.w5"); if (["20","40","80","160"].includes(w)) W5 = w; } catch(e) {}
-// 5 GHz channels start with your APs' primaries selected (from the UniFi snapshot), once
-try { if (!localStorage.getItem("airscan.ch5init")) { [36, 108, 149].forEach(c => ENABLED.add(k5(c))); localStorage.setItem("airscan.ch5init", "1"); localStorage.setItem("airscan.channels", JSON.stringify([...ENABLED])); } } catch(e) {}
+// 5 GHz channels start with your APs' channels selected, once the radio has heard them (initCh5)
 const enabled5 = () => CH5.filter(c => ENABLED.has(k5(c)));
 function span5(c){                     // the W5-wide channel block that contains 20 MHz channel c
   if (W5 === "20") return [c, c];
@@ -1369,16 +1369,16 @@ function renderModem(){
     const box = $(el); if (!box) continue;
     const ns = M.networks.filter(n => n.band === band);
     if (!ns.length) { box.innerHTML = `<span class="mutedc">${M.last_survey ? "no networks heard in this window" : "waiting for the first radio survey (the C5 runs one every couple of minutes)"}</span>`; continue; }
-    const mine = ns.filter(n => n.ap), other = ns.filter(n => !n.ap);
-    const row = n => `<tr><td class="ssid"><b>${n.ssid ? esc(n.ssid) : '<span class="mutedc">(hidden)</span>'}</b><br><span class="mutedc" style="font-family:ui-monospace,monospace;font-size:11px">${esc(n.bssid)}</span></td>
-      <td>${n.ap ? `<span class="ap">${esc(n.ap)}</span>` : '<span class="mutedc">not yours</span>'}</td>
+    const mine = ns.filter(n => n.owner === "mine"), other = ns.filter(n => n.owner !== "mine");
+    const row = n => `<tr><td class="ssid"><b>${n.ssid ? esc(n.ssid) : '<span class="mutedc">(hidden)</span>'}</b>${n.ssid_name ? ` <span class="mutedc">· ${esc(n.ssid_name)}</span>` : ""}<br><span class="mutedc" style="font-family:ui-monospace,monospace;font-size:11px">${esc(n.bssid)}</span></td>
+      <td title="${esc(n.owner_why || "")}">${n.owner === "mine" ? `<span class="ap">${esc(n.ap_name || "your AP")}</span>` : n.ap_name ? `<span class="mutedc">${esc(n.ap_name)}</span>` : '<span class="mutedc">neighbour</span>'}</td>
       <td class="chw">ch ${n.channel}${n.width ? ` · ${n.width} MHz` : ""}${n.block && n.block[0] !== n.block[1] ? `<br><span class="mutedc">${n.block[0]}–${n.block[1]}</span>` : ""}${band === "5" && DFS5.has(n.channel) ? ' <span class="mutedc">DFS</span>' : ""}</td>
       <td class="chw">${n.rssi} dBm</td><td>${n.color >= 0 && n.color != null ? "#" + n.color : "–"}</td>
       <td title="${(n.client_list || []).map(c => c.addr + (c.label ? " · " + c.label : "") + " · " + c.rssi + " dBm").join("\n")}">${n.clients || 0}</td>
       <td class="mutedc" style="white-space:nowrap">${ago(n.last)}</td></tr>`;
     box.innerHTML = `<table class="tbl nettbl"><tr><th>network</th><th>AP</th><th>channel</th><th>signal</th><th>BSS colour</th><th>clients</th><th>heard</th></tr>` +
       [...mine, ...other].slice(0, 40).map(row).join("") + `</table>` +
-      `<div class="inv">${mine.length} of yours, ${other.length} others${M.last_survey ? ` · last survey ${ago(M.last_survey)}` : ""} · widths come from each AP's own beacon, so they're exact</div>`;
+      `<div class="inv">${mine.length} of yours, ${other.length} neighbours'${M.last_survey ? ` · last survey ${ago(M.last_survey)}` : ""} · widths come from each AP's own beacon, so they're exact · <a href="#netmgr" class="netmgr-open">which are yours?</a></div>`;
     if (band === "5" || band === "2.4") {
       const L = M.labels, chs = Object.values(L.by_channel).filter(e => band === "5" ? e.channel > 14 : e.channel <= 14);
       if (chs.length) {
@@ -1390,6 +1390,40 @@ function renderModem(){
       }
     }
   }
+}
+// ---- "Your networks": which APs and SSIDs are yours, their names, and labels for neighbours ----
+function myAP5(){ const O = MODEM && MODEM.owners; return O ? [...new Set(O.aps.filter(a => a.owner === "mine").flatMap(a => a.channels.filter(c => c > 14)))].sort((a, b) => a - b) : []; }
+async function netLabel(body){
+  try { const r = await fetch("/api/netlabel", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+        if (!r.ok) throw new Error(await r.text()); await refreshModem(); }
+  catch (e) { alert("Couldn't save: " + e.message); }
+}
+function renderNetMgr(){
+  const box = $("#netmgr"), O = MODEM && MODEM.owners; if (!box || !O) return;
+  if (box.contains(document.activeElement) && document.activeElement.tagName === "INPUT") return;   // don't redraw under the cursor
+  const own = (o, set) => `<select class="own" data-set="${set ? 1 : 0}"><option value="auto"${set ? "" : " selected"}>auto: ${o === "mine" ? "yours" : o === "mixed" ? "partly yours" : "neighbour"}</option>` +
+    `<option value="mine"${set && o === "mine" ? " selected" : ""}>yours</option><option value="neighbour"${set && o === "neighbour" ? " selected" : ""}>neighbour</option></select>`;
+  const pi = O.pi ? `The Pi is connected to <b>${esc(O.pi.ssid || O.pi.bssid)}</b>, so that network, every AP carrying it, and everything those APs broadcast count as yours.`
+    : `The Pi isn't on Wi-Fi (or the radio hasn't heard its AP yet), so nothing is marked as yours automatically: mark your networks below.`;
+  const aps = O.aps.slice(0, 60), ss = O.ssids.slice(0, 60);
+  box.innerHTML = `<p class="sub">${pi} Change anything here; "auto" goes back to what the scanner works out. Names are just for you (neighbours too).</p>
+  <h4 style="margin:10px 0 4px">Access points <span class="mutedc" style="font-weight:400;font-size:12px">· BSSIDs grouped by address: one AP broadcasts several</span></h4>
+  <table class="tbl"><tr><th>name</th><th>whose</th><th>SSIDs</th><th>channels</th><th>BSSIDs</th><th>signal</th></tr>` +
+    aps.map(a => `<tr data-kind="ap" data-key="${esc(a.ap_id)}" title="${esc(a.why)}"><td><input class="nm" value="${esc(a.name || "")}" placeholder="${esc(a.auto_name || (a.owner === "mine" ? "name it" : "label it"))}" maxlength="60"></td>
+      <td>${own(a.owner, a.set_by_you && a.owner)}${a.pi ? ' <span class="mutedc">· the Pi\'s</span>' : ""}</td><td>${a.ssids.map(esc).join(", ") || '<span class="mutedc">hidden</span>'}</td>
+      <td>${a.channels.join(", ")}</td><td class="mutedc" style="font-family:ui-monospace,monospace;font-size:11px">${a.bssids.slice(0, 3).map(esc).join("<br>")}${a.bssids.length > 3 ? `<br>+${a.bssids.length - 3} more` : ""}</td><td>${a.rssi ?? "–"} dBm</td></tr>`).join("") + `</table>
+  <h4 style="margin:14px 0 4px">Networks (SSIDs)</h4>
+  <table class="tbl"><tr><th>SSID</th><th>whose</th><th>label</th><th>APs</th><th>signal</th></tr>` +
+    ss.map(s => `<tr data-kind="ssid" data-key="${esc(s.ssid)}"><td><b>${esc(s.ssid)}</b>${s.pi ? ' <span class="mutedc">· the Pi\'s network</span>' : ""}</td><td>${own(s.owner, s.set_by_you)}</td>
+      <td><input class="nm" value="${esc(s.name || "")}" placeholder="label" maxlength="60"></td><td>${s.mine_aps ? `${s.mine_aps} yours` : ""}${s.mine_aps && s.aps > s.mine_aps ? " + " : ""}${s.aps > s.mine_aps ? `${s.aps - s.mine_aps} neighbour` : ""}</td><td>${s.rssi ?? "–"} dBm</td></tr>`).join("") + `</table>`;
+  box.querySelectorAll("tr[data-kind]").forEach(tr => {
+    const kind = tr.dataset.kind, key = tr.dataset.key;
+    tr.querySelector("select.own").onchange = e => netLabel({kind, key, owner: e.target.value});
+    const inp = tr.querySelector("input.nm");
+    const save = () => { if (inp.value !== inp.defaultValue) netLabel({kind, key, name: inp.value}); };
+    inp.onkeydown = e => { if (e.key === "Enter") inp.blur(); if (e.key === "Escape") { inp.value = inp.defaultValue; inp.blur(); } };
+    inp.onblur = save;
+  });
 }
 function renderZigbee(){
   const box = $("#net-zigbee"), Z = MODEM && MODEM.zigbee; if (!box || !Z || Z.error) return;
@@ -1405,7 +1439,16 @@ function renderZigbee(){
       : `<span class="mutedc">no 802.15.4 frames decoded in the last 6 h</span>`) +
     `<div class="inv">Frames per 802.15.4 channel (11–26): ${ed}<br>Last survey ${ago(Z.last_survey)} · only frames with a valid checksum count · traffic is encrypted, so this shows networks and devices, not what they say</div>`;
 }
-async function refreshModem(){ try { MODEM = await j(`/api/modem?${winQ()}`); renderModem(); renderZigbee(); } catch(e) {} }
+async function refreshModem(){ try { MODEM = await j(`/api/modem?${winQ()}`); renderModem(); renderZigbee(); renderNetMgr(); initCh5(); } catch(e) {} }
+function initCh5(){        // the first time your APs are known, start with their 5 GHz channels selected
+  try {
+    if (localStorage.getItem("airscan.ch5init")) return;
+    const cs = myAP5(); if (!cs.length) return;
+    cs.forEach(c => ENABLED.add(k5(c))); localStorage.setItem("airscan.ch5init", "1"); localStorage.setItem("airscan.channels", JSON.stringify([...ENABLED]));
+    if (typeof renderChips === "function") renderChips();
+  } catch(e) {}
+}
+document.addEventListener("click", e => { const a = e.target.closest && e.target.closest(".netmgr-open"); if (a) { e.preventDefault(); const d = $("#netmgr-wrap"); d.open = true; d.scrollIntoView({behavior: "smooth"}); } });
 async function refreshAir(){
   refreshModem(); if (!iqTimer) refreshIQ();
   try {
@@ -1677,7 +1720,7 @@ function renderChips(){
       h += `<span class="ctxlbl">${n.replace("UNII-", "U")}</span>` + CH5.filter(c => c >= a && c <= b).map(c => chip(k5(c), c, DFS5.has(c) ? "dfs" : "",
         `5 GHz channel ${c} · ${FC5(c)} MHz · ${n}${DFS5.has(c) ? " · DFS (shared with radar)" : ""}`)).join("") + `<span class="chipsep" aria-hidden="true"></span>`;
     }
-    pre = `<button data-p="w5_seen" title="Channels the classifier found busy">Busy</button><button data-p="w5_aps" title="Your UniFi APs' 5 GHz primaries: 36, 108, 149">APs</button><button data-p="w5_none">None</button>`;
+    pre = `<button data-p="w5_seen" title="Channels the classifier found busy">Busy</button><button data-p="w5_aps" title="Your APs' 5 GHz channels, as the radio hears them">APs</button><button data-p="w5_none">None</button>`;
   } else if (GENERIC.has(CTX)) {
     const B = bandOf(CTX) || {};
     h = `<span class="ctxlbl">${esc(B.short || CTX)}</span>` + Object.entries(B.regions || {}).map(([code, rg]) => chip("r" + code, esc(rg[0]), "extra", `${rg[0]} · ${rg[1]}–${rg[2]} MHz`)).join("") +
@@ -1747,7 +1790,7 @@ $("#presets").addEventListener("click", e => { const b = e.target.closest("butto
   else if (p === "dect_none") { DECT_CH.forEach(c => ENABLED.delete(c.k)); ENABLED.delete("dect_us"); ENABLED.delete("dect_eu"); }
   else if (p === "n41_none") [...ENABLED].filter(k => /^c:/.test(k)).forEach(k => ENABLED.delete(k));
   else if (p === "w5_none") CH5.forEach(c => ENABLED.delete(k5(c)));
-  else if (p === "w5_aps") [36, 108, 149].forEach(c => ENABLED.add(k5(c)));
+  else if (p === "w5_aps") myAP5().forEach(c => ENABLED.add(k5(c)));
   else if (p === "w5_seen") { CH5.forEach(c => ENABLED.delete(k5(c)));
     ((CLS.wifi5 || {}).detections || []).filter(d => d.kind === "wifi" && d.channel && !/not seen/.test(d.label)).forEach(d => ENABLED.add(k5(d.channel))); }
   else if (p === "n41_add") { openN41(b); return; }
