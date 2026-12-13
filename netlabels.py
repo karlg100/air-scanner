@@ -14,7 +14,8 @@ Who owns what (resolve()), most specific first:
        so is everything else those APs broadcast (an IoT or hidden SSID on your own AP). SSIDs only spread ownership
        from the Pi's network or a user label, never from an AP's other SSIDs, so a common name like "xfinitywifi" on
        your router doesn't make every neighbour's "xfinitywifi" yours.
-    4. otherwise: a neighbour.
+    4. an AP named in ap_names.json (imported once; see seed_from_legacy) counts as yours if nothing above decides.
+    5. otherwise: a neighbour.
     ap_names.json (BSSID bytes 2-5 -> name), if present, is imported once as names for your APs.
 
 Labels live in the net_labels table: (kind 'bssid' | 'ssid', key, owner 'mine' | 'neighbour' | NULL, name).
@@ -190,7 +191,8 @@ def resolve(nets, labels, pi_bssid=None, legacy=None):
 
 
 def seed_from_legacy(db, nets):
-    """Once: names (and ownership) from ap_names.json onto the APs heard, so they can be edited on the page."""
+    """Once: names from ap_names.json onto the APs heard, so they can be edited on the page. Ownership stays automatic
+    (resolve() still counts a listed AP as yours if nothing else says so)."""
     ensure_table(db)
     if db.execute("SELECT value FROM meta WHERE key = 'netlabels_seeded'").fetchone(): return False
     leg = legacy_names()
@@ -202,7 +204,7 @@ def seed_from_legacy(db, nets):
         if k in leg: named[g] = leg[k]
     if not named: return False
     for b, g in gid.items():
-        if g in named: set_label(db, "bssid", b, owner="mine", name=named[g])
+        if g in named: set_label(db, "bssid", b, name=named[g])
     db.execute("INSERT OR REPLACE INTO meta VALUES ('netlabels_seeded', ?)", (json.dumps(time.time()),))
     db.commit()
     return True

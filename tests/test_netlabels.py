@@ -71,5 +71,7 @@ def test_ap_names_json_is_imported_once(tmp_path, monkeypatch):
     db = sqlite3.connect(":memory:"); db.execute("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT)")
     assert NL.seed_from_legacy(db, nets())
     L = NL.load_labels(db)
-    assert {b for b, v in L["bssid"].items() if v["name"] == "Basement"} == set(A) and all(L["bssid"][b]["owner"] == "mine" for b in A)
+    assert {b for b, v in L["bssid"].items() if v["name"] == "Basement"} == set(A) and not any(L["bssid"][b]["owner"] for b in A)
+    ns = nets(); NL.resolve(ns, L, legacy=NL.legacy_names())
+    assert all(n["owner"] == "mine" and n["ap_name"] == "Basement" for n in ns if n["bssid"] in A)     # listed: yours, no Pi link needed
     assert not NL.seed_from_legacy(db, nets())                                   # only once
