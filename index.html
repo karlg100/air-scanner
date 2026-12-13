@@ -208,6 +208,10 @@ canvas{touch-action:pan-y pinch-zoom}
 .chip.band[aria-current="true"]{box-shadow:0 0 0 2px var(--bg),0 0 0 3.5px var(--cc)}
 .ctxlbl{font-size:11px;color:var(--muted);font-weight:600;letter-spacing:.02em;margin-right:1px;white-space:nowrap}
 .bandpills{display:flex;flex-wrap:wrap;gap:6px;grid-column:1/-1;margin:2px 0}
+.bpgroup{grid-column:1/-1;margin:2px 0 4px}
+.bpgname{font-size:11.5px;color:var(--muted);margin:4px 0 3px}
+.bpgname small{color:var(--accent);font-weight:600}
+.bpill .bregion{font-size:9.5px;opacity:.7;margin-left:3px;vertical-align:1px}
 .hwbands{grid-template-columns:1fr}
 .bpill{font:inherit;font-size:12.5px;font-weight:600;border:1.5px solid var(--line);background:var(--panel);color:var(--ink);border-radius:999px;padding:4px 12px;cursor:pointer}
 .bpill[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:#fff}
@@ -1704,6 +1708,16 @@ function drawCards(band, keys){
   }).join("");
 }
 
+// Hardware panel: a receiver's band pills, grouped (Survey, Sensors and meters, Aviation, ...), with region tags
+function bandPillGroups(opts){
+  const groups = [];
+  for (const o of opts) { let g = groups.find(x => x.name === (o.group || "Other")); if (!g) groups.push(g = {name: o.group || "Other", opts: []}); g.opts.push(o); }
+  const pill = o => `<button class="bpill${o.supported === "partial" ? " partial" : ""}" data-bandpill="${o.id}" aria-pressed="${o.on}" ${o.supported === "no" ? "disabled" : ""}
+    title="${esc((o.title ? o.title + " · " : "") + (o.range ? o.range + " · " : "") + (o.supported === "no" ? "Not supported: " : "") + (o.note || o.about || (o.on ? "Tap to stop scanning it here" : "Tap to scan it with this receiver")))}">${esc(o.label)}${o.supported === "partial" ? "<sup>½</sup>" : ""}${o.region ? `<small class="bregion">${esc(o.region)}</small>` : ""}</button>`;
+  return groups.length < 2 ? `<div class="bandpills">${groups.map(g => g.opts.map(pill).join("")).join("")}</div>`
+    : groups.map(g => `<div class="bpgroup"><div class="bpgname">${esc(g.name)} <small>${g.opts.filter(o => o.on).length || ""}</small></div><div class="bandpills">${g.opts.map(pill).join("")}</div></div>`).join("");
+}
+
 // ---------- toggles: band pills + channel pills for the band in view ----------
 let CTX = "wifi";
 function n41Carriers(){
@@ -2230,7 +2244,7 @@ function renderHwPop(){
     <div class="hwsum">${esc(d.summary)}</div>
     <table>${d.details.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join("")}</table>
     ${d.config.length ? `<h4>Settings</h4>` + d.config.map(c => c.type === "pills"
-      ? `<div class="hwcfg hwbands"><span>${esc(c.label)}</span><div class="bandpills">${c.options.map(o => `<button class="bpill${o.supported === "partial" ? " partial" : ""}" data-bandpill="${o.id}" aria-pressed="${o.on}" ${o.supported === "no" ? "disabled" : ""} title="${esc((o.range ? o.range + " · " : "") + (o.supported === "no" ? "Not supported: " : "") + (o.note || (o.on ? "Tap to stop scanning it here" : "Tap to scan it with this receiver")))}">${esc(o.label)}${o.supported === "partial" ? "<sup>½</sup>" : ""}</button>`).join("")}</div><div class="hwhelp">${esc(c.help || "")}${c.options.some(o => o.on && o.note) ? "<br>" + c.options.filter(o => o.on && o.note).map(o => esc(o.label + ": " + o.note)).join("<br>") : ""}</div></div>`
+      ? `<div class="hwcfg hwbands"><span>${esc(c.label)}</span>${bandPillGroups(c.options)}<div class="hwhelp">${esc(c.help || "")}${c.options.some(o => o.on && o.note) ? "<br>" + c.options.filter(o => o.on && o.note).map(o => esc(o.label + ": " + o.note)).join("<br>") : ""}</div></div>`
       : c.type === "toggle"
       ? `<div class="hwcfg"><span>${esc(c.label)}</span><span></span><button class="pilltog" data-cfg="${c.key}" data-type="toggle" aria-pressed="${c.value}"><span class="dotmark"></span>${c.value ? "On" : "Off"}</button><div class="hwhelp">${esc(c.help || "")}</div></div>`
       : `<div class="hwcfg"><label for="hwc-${c.key}">${esc(c.label)}</label><input type="number" id="hwc-${c.key}" value="${c.value}" min="${c.min}" max="${c.max}" step="1"><button class="hb" data-cfg="${c.key}">Apply</button><div class="hwhelp">${esc(c.help || "")} (${c.min}–${c.max})</div></div>`).join("") : ""}

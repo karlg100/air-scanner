@@ -183,6 +183,7 @@ class Worker:
         self.focus = {}
         self.n = 0
         self.listen_state = dict(last=float("-inf"), i=0)   # monotonic clock
+        self.band_last = {}                                   # band -> monotonic time of its last sweep
         self.stop = False
         self.ctx = Ctx(self)
 
@@ -273,6 +274,7 @@ class Worker:
     def sweep_band(self, band, primary):
         B = BD.BANDS[band]; P = self.rx.plan(band, B); freq = B["freq"]; caps = self.rx.caps
         dwell = self.settings["dwell_ms"] if (primary or caps.spectrum == "host") else EXTRA_DWELL_MS
+        if B.get("dwell_ms"): dwell = B["dwell_ms"]                   # e.g. the whole-range survey: short dwell, many tunings
         per_m, per_x, nff = {}, {}, 0
         for lo in P["los"]:
             ax, m, x, n = self.rx.spectrum(lo, dwell, bw=P["bw"], res=B["step"]) if caps.spectrum == "host" else \
@@ -465,7 +467,10 @@ class Worker:
         extra = [b for b in mine if b not in PRIMARY]
         every = int(self.settings.get("extra_every") or 0)
         sweep = primary + (extra if extra and (not primary or (every and self.n % every == 0)) else [])
+        now_m = time.monotonic()                               # bands with every_s (the survey) only when they're due
+        sweep = [b for b in sweep if not BD.BANDS[b].get("every_s") or now_m - self.band_last.get(b, float("-inf")) >= BD.BANDS[b]["every_s"]]
         for band in sweep:
+            self.band_last[band] = time.monotonic()
             ts = time.time()
             m, x, nf = self.sweep_band(band, band in primary); nff += nf
             store_band(self.db, band, ts, m, x, nf if band == "wifi" else 0)

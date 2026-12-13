@@ -110,7 +110,9 @@ def tool(name, title, description, props=None, required=(), read_only=True, dest
     return wrap
 
 
-BAND = dict(type="string", description="Band key: wifi, wifi5, dect, n41, ism433, ism868, ism915, adsb, focus (or one a plugin added; see list_bands)")
+BAND = dict(type="string", description="Band key, e.g. wifi, wifi5, dect, n41, ism433, ism915, adsb, focus; a wide-range receiver "
+                                       "(RTL-SDR) can also sweep catalogue bands such as survey, fm, airband, marine, noaawx, "
+                                       "ism315, sec345, ham2m, frs, pager, tvuhf, lte700, gpsl1 once assigned. list_bands has them all")
 SECONDS = dict(type="number", description="Window length in seconds, ending now")
 T0 = dict(type="number", description="Window start (Unix seconds); use with t1 instead of seconds")
 T1 = dict(type="number", description="Window end (Unix seconds)")
@@ -132,14 +134,18 @@ def t_status(a):
                 power=m.get("power") or (m.get("sdr") or {}).get("power"), your_ap_5ghz_blocks=m.get("my_ap5"), units=m.get("units"))
 
 
-@tool("list_bands", "Bands", "Every band: frequency range, bin width, which receiver sweeps it, which receivers could, and its named regions.")
+@tool("list_bands", "Bands", "Every band: frequency range, bin width, which receiver sweeps it, which receivers could, its named "
+      "regions, group and region (US/EU). Opt-in catalogue bands (FM, airband, marine/AIS, NOAA weather, pagers, TV, LTE, "
+      "satellites, a whole-range survey...) are only swept once assigned with assign_band.")
 def t_bands(a):
     m = api("GET", "/api/meta"); hw = api("GET", "/api/hw")
     out = {}
     for k, b in (m.get("bands") or {}).items():
         out[k] = dict(label=b.get("label"), f_lo=b.get("f_lo"), f_hi=b.get("f_hi") or round(b["f_lo"] + b["step"] * (b["n"] - 1), 3),
                       bin_mhz=b.get("step"), swept_by=(m.get("assign") or {}).get(k), about=b.get("about") or None,
-                      regions={c: r[0] for c, r in (b.get("regions") or {}).items()} or None)
+                      regions={c: r[0] for c, r in (b.get("regions") or {}).items()} or None,
+                      group=b.get("group"), region=b.get("region"), opt_in=not b.get("auto", True) or None,
+                      sweep_every_s=b.get("every_s"))
     can = {}
     for d in hw.get("devices", []):
         for c in d.get("config", []):
