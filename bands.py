@@ -30,16 +30,17 @@ GROUP_ORDER = ["Survey", "Wi-Fi and Bluetooth", "Sensors, remotes and meters", "
 
 
 def add_band(key, label, f_lo, f_hi, short=None, step=STEP, regions=None, table=None, about="", known=None, color=None,
-             auto=True, group=None, region=None, dwell_ms=None, every_s=None):
+             auto=True, group=None, region=None, dwell_ms=None, every_s=None, chan=None):
     """Define (or redefine) a band. regions: {metrics code: (name, lo, hi)} tracked as noise-floor cards and trends;
     codes must be unique across bands. known: [(lo, hi, label, note)] signals expected there, for the classifier; a label
     may use {f} (peak frequency, MHz) and {tvch} (US TV channel).
     auto=False: never assigned to a new receiver on its own (you pick it in the hardware panel); group: heading it's
     listed under; region: "US", "EU"... where it applies (None: everywhere); dwell_ms: time per tuning instead of the
-    receiver's setting; every_s: sweep it at most this often (a slow survey shouldn't hold up the other bands)."""
+    receiver's setting; every_s: sweep it at most this often (a slow survey shouldn't hold up the other bands);
+    chan: channel spacing in MHz, so neighbouring signals are told apart (FM 0.2, NOAA 0.025...)."""
     BANDS[key] = dict(label=label, short=short or label, f_lo=float(f_lo), f_hi=float(f_hi), step=float(step),
                       regions=regions or {}, about=about, known=known or [], color=color, auto=bool(auto),
-                      group=group or "Other", region=region, dwell_ms=dwell_ms, every_s=every_s)
+                      group=group or "Other", region=region, dwell_ms=dwell_ms, every_s=every_s, chan=chan)
     if table: BANDS[key]["table"] = table
     BANDS[key]["freq"] = np.arange(BANDS[key]["f_lo"], BANDS[key]["f_hi"] + step / 2, step)
     if key not in BAND_ORDER: BAND_ORDER.append(key)
@@ -87,10 +88,10 @@ def _ch(f0, df, chans, label, w=0.0125):
 
 
 SURVEY = dict(group="Survey", auto=False)
-add_band("survey", "Whole-range survey (everything the receiver tunes)", 24.0, 1766.0, short="Survey", step=0.1,
+add_band("survey", "Whole-range survey (everything the receiver tunes)", 24.0, 1766.0, chan=0.2, short="Survey", step=0.1,
          color="#64748b", regions={6000: ("Survey", 24.0, 1766.0)}, dwell_ms=15, every_s=600, **SURVEY,
          about="A coarse pass over the receiver's whole tuning range every 10 minutes, like rtl_power: shows where "
-               "anything is transmitting, so you know which bands to follow. 100 kHz resolution; about a minute per pass.",
+               "anything is transmitting, so you know which bands to follow. 100 kHz resolution; about 1.5 minutes per pass on an RTL-SDR.",
          known=[(87.5, 108.0, "FM broadcast", ""), (118.0, 137.0, "Airband", ""), (137.0, 138.0, "Weather satellites", ""),
                 (144.0, 148.0, "2 m amateur", ""), (156.0, 162.1, "Marine VHF / AIS", ""), (162.4, 162.55, "NOAA Weather Radio", ""),
                 (174.0, 216.0, "VHF TV", ""), (400.0, 406.0, "Radiosondes", ""), (420.0, 450.0, "70 cm amateur", ""),
@@ -112,7 +113,7 @@ add_band("sec345", "345 MHz (US alarm sensors: Honeywell, 2GIG)", 344.0, 346.0, 
          known=[(344.85, 345.15, "Security sensor (Honeywell 5800 / 2GIG)", "345 MHz")])
 
 G = "Aviation"
-add_band("airband", "Airband voice and ACARS (118-137 MHz)", 118.0, 137.0, short="Air", step=0.0125, color="#334155",
+add_band("airband", "Airband voice and ACARS (118-137 MHz)", 118.0, 137.0, chan=0.025, short="Air", step=0.0125, color="#334155",
          group=G, auto=False, regions={6118: ("Airband", 118.0, 137.0)},
          about="Aircraft and control towers: AM voice on 8.33/25 kHz channels, ACARS datalink bursts. 121.5 MHz is the emergency frequency.",
          known=[(121.49, 121.51, "121.5 MHz emergency (guard)", "aviation distress frequency"),
@@ -122,14 +123,14 @@ add_band("airband", "Airband voice and ACARS (118-137 MHz)", 118.0, 137.0, short
                 (118.0, 137.0, "Aircraft / tower voice {f:.3f} MHz (AM)", "")])
 
 G = "Maritime and weather"
-add_band("marine", "Marine VHF and AIS (156-162 MHz)", 156.0, 162.1, short="Marine", step=0.0125, color="#0e7490",
+add_band("marine", "Marine VHF and AIS (156-162 MHz)", 156.0, 162.1, chan=0.025, short="Marine", step=0.0125, color="#0e7490",
          group=G, auto=False, regions={6156: ("Marine VHF", 156.0, 157.5), 6161: ("AIS", 161.95, 162.05)},
          about="Ships and coast stations: FM voice (channel 16 = 156.8 MHz distress), DSC (channel 70) and AIS position "
                "reports (161.975/162.025 MHz, GMSK bursts). In the US, railroads also use 160.1-161.6 MHz.",
          known=[(156.79, 156.81, "Marine channel 16 (distress and calling)", ""), (156.52, 156.53, "Marine DSC (channel 70)", ""),
                 (161.965, 161.985, "AIS (ship position reports)", "channel 87B"), (162.015, 162.035, "AIS (ship position reports)", "channel 88B"),
                 (160.11, 161.565, "Railroad radio (US AAR channels)", ""), (156.0, 162.1, "Marine VHF voice {f:.3f} MHz", "")])
-add_band("noaawx", "NOAA Weather Radio (162.40-162.55 MHz)", 162.39, 162.56, short="WX", step=0.0025, color="#0284c7",
+add_band("noaawx", "NOAA Weather Radio (162.40-162.55 MHz)", 162.39, 162.56, chan=0.025, short="WX", step=0.0025, color="#0284c7",
          group=G, region="US", auto=False, regions={6162: ("NOAA WX", 162.39, 162.56)},
          about="Continuous National Weather Service broadcasts and alerts (SAME) on seven channels.",
          known=[(f - 0.004, f + 0.004, f"NOAA Weather Radio WX{i + 1}", f"{f:.3f} MHz")
@@ -141,67 +142,67 @@ add_band("wxsat", "Weather satellites (137-138 MHz)", 137.0, 138.0, short="137",
          known=[(137.08, 137.12, "Meteor-M LRPT pass (137.1 MHz)", "QPSK image downlink"),
                 (137.88, 137.92, "Meteor-M LRPT pass (137.9 MHz)", "QPSK image downlink"),
                 (137.0, 138.0, "Satellite downlink {f:.3f} MHz (Orbcomm / Meteor)", "")])
-add_band("sonde", "Radiosondes (400-406 MHz weather balloons)", 400.0, 406.0, short="Sonde", step=0.005, color="#a855f7",
+add_band("sonde", "Radiosondes (400-406 MHz weather balloons)", 400.0, 406.0, chan=0.01, short="Sonde", step=0.005, color="#a855f7",
          group=G, auto=False, regions={6400: ("Radiosondes", 400.0, 406.0)},
          about="Weather balloons launched twice a day (00 and 12 UTC) by weather services; they transmit position and "
                "readings for ~2 hours as they rise and drift. Decode with radiosonde_auto_rx.",
          known=[(400.0, 406.0, "Radiosonde (weather balloon) {f:.3f} MHz", "")])
 
 G = "Amateur and personal radio"
-add_band("cb", "CB radio (27 MHz)", 26.96, 27.41, short="CB", step=0.005, color="#b45309",
+add_band("cb", "CB radio (27 MHz)", 26.96, 27.41, chan=0.01, short="CB", step=0.005, color="#b45309",
          group=G, auto=False, regions={6027: ("CB 27 MHz", 26.96, 27.41)},
          about="Citizens band: 40 AM/SSB channels, 10 kHz apart. Channel 9 (27.065) is for emergencies, 19 (27.185) for highway traffic.",
          known=[(27.06, 27.07, "CB channel 9 (emergency)", ""), (27.18, 27.19, "CB channel 19 (highway)", ""),
                 (26.96, 27.41, "CB radio {f:.3f} MHz", "")])
-add_band("ham2m", "2 m amateur band (144-148 MHz)", 144.0, 148.0, short="2 m", step=0.005, color="#16a34a",
+add_band("ham2m", "2 m amateur band (144-148 MHz)", 144.0, 148.0, chan=0.015, short="2 m", step=0.005, color="#16a34a",
          group=G, region="US", auto=False, regions={6144: ("2 m", 144.0, 148.0)},
          about="Amateur radio: FM voice repeaters (outputs 145.1-145.5 and 146.6-147.4 MHz), simplex (146.52), APRS "
                "position packets (144.39 MHz in North America), SSB and CW at the bottom.",
          known=[(144.385, 144.395, "APRS (144.39 MHz packet radio)", "1200 baud AFSK bursts"),
                 (146.515, 146.525, "2 m national simplex (146.52)", ""),
                 (144.0, 148.0, "Amateur radio {f:.3f} MHz", "")])
-add_band("ham70", "70 cm amateur band (420-450 MHz)", 420.0, 450.0, short="70 cm", step=0.0125, color="#15803d",
+add_band("ham70", "70 cm amateur band (420-450 MHz)", 420.0, 450.0, chan=0.025, short="70 cm", step=0.0125, color="#15803d",
          group=G, region="US", auto=False, regions={6420: ("70 cm", 420.0, 450.0)},
          about="Amateur radio: FM and digital (DMR, D-STAR, Fusion) repeaters, satellites (435-438), ATV. US 433 MHz "
                "consumer devices sit inside it.",
          known=[(433.87, 433.97, "433.92 MHz device (remote or sensor)", ""), (446.0, 446.0125, "70 cm national simplex (446.0)", ""),
                 (435.0, 438.0, "Amateur satellite downlink {f:.3f} MHz", ""), (420.0, 450.0, "Amateur radio {f:.3f} MHz", "")])
-add_band("frs", "FRS/GMRS walkie-talkies (462-467 MHz)", 462.5, 467.75, short="FRS", step=0.00625, color="#ca8a04",
+add_band("frs", "FRS/GMRS walkie-talkies (462-467 MHz)", 462.5, 467.75, chan=0.025, short="FRS", step=0.00625, color="#ca8a04",
          group=G, region="US", auto=False, regions={6462: ("FRS/GMRS 462", 462.5, 462.75), 6467: ("FRS/GMRS 467", 467.5, 467.75)},
          about="Family Radio Service and GMRS handhelds and repeaters: narrow FM, channels 1-22.",
          known=_ch(462.5625, 0.025, range(1, 8), "FRS/GMRS channel {n}") + _ch(467.5625, 0.025, range(8, 15), "FRS channel {n}")
                + _ch(462.55, 0.025, range(15, 23), "FRS/GMRS channel {n}") + [(462.5, 467.75, "UHF radio {f:.4f} MHz", "")])
-add_band("murs", "MURS and VHF business (151-155 MHz)", 151.8, 154.7, short="MURS", step=0.00625, color="#a16207",
+add_band("murs", "MURS and VHF business (151-155 MHz)", 151.8, 154.7, chan=0.0125, short="MURS", step=0.00625, color="#a16207",
          group=G, region="US", auto=False, regions={6151: ("MURS/VHF biz", 151.8, 154.7)},
          about="MURS (licence-free handhelds and driveway alarms: 151.82, 151.88, 151.94, 154.57, 154.60 MHz) and VHF "
                "business radio.",
          known=[(f - 0.006, f + 0.006, f"MURS channel {i + 1}", "") for i, f in enumerate((151.82, 151.88, 151.94, 154.57, 154.60))]
                + [(151.8, 154.7, "VHF radio {f:.4f} MHz", "")])
-add_band("pmr446", "PMR446 walkie-talkies (EU, 446 MHz)", 446.0, 446.2, short="PMR", step=0.00625, color="#d97706",
+add_band("pmr446", "PMR446 walkie-talkies (EU, 446 MHz)", 446.0, 446.2, chan=0.0125, short="PMR", step=0.00625, color="#d97706",
          group=G, region="EU", auto=False, regions={6446: ("PMR446", 446.0, 446.2)},
          about="Licence-free EU handhelds: 16 analogue channels 12.5 kHz apart, plus digital (dPMR/DMR tier 1).",
          known=_ch(446.00625, 0.0125, range(1, 17), "PMR446 channel {n}"))
 
 G = "Broadcast"
-add_band("fm", "FM broadcast (88-108 MHz)", 87.5, 108.0, short="FM", step=0.025, color="#db2777",
+add_band("fm", "FM broadcast (88-108 MHz)", 87.5, 108.0, chan=0.2, short="FM", step=0.025, color="#db2777",
          group=G, auto=False, regions={6088: ("FM", 87.5, 108.0)},
          about="FM radio stations, 200 kHz wide. Strong local stations also show up as images elsewhere if the gain is too high.",
          known=[(87.5, 108.0, "FM station {f:.1f} MHz", "")])
-add_band("tvvhf", "VHF TV (US channels 7-13, 174-216 MHz)", 174.0, 216.0, short="VHF TV", step=0.05, color="#be185d",
+add_band("tvvhf", "VHF TV (US channels 7-13, 174-216 MHz)", 174.0, 216.0, chan=6.0, short="VHF TV", step=0.05, color="#be185d",
          group=G, region="US", auto=False, regions={6174: ("VHF TV", 174.0, 216.0)},
          about="Digital TV (ATSC 1.0/3.0): 6 MHz channels with a pilot carrier 0.31 MHz above the bottom edge.",
          known=[(174.0, 216.0, "Digital TV channel {tvch}", "6 MHz ATSC channel")])
-add_band("tvuhf", "UHF TV (US channels 14-36, 470-608 MHz)", 470.0, 608.0, short="UHF TV", step=0.1, color="#9d174d",
+add_band("tvuhf", "UHF TV (US channels 14-36, 470-608 MHz)", 470.0, 608.0, chan=6.0, short="UHF TV", step=0.1, color="#9d174d",
          group=G, region="US", auto=False, regions={6470: ("UHF TV", 470.0, 608.0)},
          about="Digital TV (ATSC 1.0/3.0) channels 14-36, 6 MHz each. Wireless microphones use the gaps.",
          known=[(470.0, 608.0, "Digital TV channel {tvch}", "6 MHz ATSC channel")])
-add_band("dab", "DAB digital radio (EU, Band III)", 174.0, 240.0, short="DAB", step=0.05, color="#831843",
+add_band("dab", "DAB digital radio (EU, Band III)", 174.0, 240.0, chan=1.712, short="DAB", step=0.05, color="#831843",
          group=G, region="EU", auto=False, regions={6175: ("DAB", 174.0, 240.0)},
          about="Digital Audio Broadcasting: 1.5 MHz OFDM blocks (5A-13F).",
          known=[(174.0, 240.0, "DAB multiplex {f:.3f} MHz", "1.5 MHz OFDM")])
 
 G = "Phones and cellular"
-add_band("pager", "Pagers (929-932 MHz)", 929.0, 932.0, short="Pager", step=0.0125, color="#4338ca",
+add_band("pager", "Pagers (929-932 MHz)", 929.0, 932.0, chan=0.025, short="Pager", step=0.0125, color="#4338ca",
          group=G, region="US", auto=False, regions={6929: ("Pagers", 929.0, 932.0)},
          about="Paging transmitters (POCSAG and FLEX): still used by hospitals, fire departments and utilities. Strong, "
                "regular FSK bursts.", known=[(929.0, 932.0, "Pager transmitter {f:.4f} MHz (POCSAG/FLEX)", "")])
@@ -215,12 +216,12 @@ add_band("cell850", "850 MHz cellular downlinks (869-894 MHz)", 869.0, 894.0, sh
          group=G, region="US", auto=False, regions={6869: ("B5 DL", 869.0, 894.0)},
          about="Band 5/n5 downlinks (AT&T, Verizon): LTE and 5G OFDM carriers, always on.",
          known=[(869.0, 894.0, "Cellular band 5 downlink", "")])
-add_band("ps800", "800 MHz public safety / trunked radio (851-869 MHz)", 851.0, 869.0, short="800 PS", step=0.0125, color="#7f1d1d",
+add_band("ps800", "800 MHz public safety / trunked radio (851-869 MHz)", 851.0, 869.0, chan=0.025, short="800 PS", step=0.0125, color="#7f1d1d",
          group=G, region="US", auto=False, regions={6851: ("800 trunked", 851.0, 869.0)},
          about="Trunked radio systems (P25, DMR, NXDN): police, fire, utilities. A trunked system has one or more "
                "control channels that transmit continuously; voice channels come and go.",
          known=[(851.0, 869.0, "Trunked radio {f:.4f} MHz", "")])
-add_band("uhfps", "UHF business and public safety (450-470 MHz)", 450.0, 470.0, short="UHF biz", step=0.00625, color="#991b1b",
+add_band("uhfps", "UHF business and public safety (450-470 MHz)", 450.0, 470.0, chan=0.0125, short="UHF biz", step=0.00625, color="#991b1b",
          group=G, region="US", auto=False, regions={6450: ("UHF 450-470", 450.0, 470.0)},
          about="Business, utility, school-bus and public-safety two-way radio: narrow FM and digital (DMR, P25).",
          known=[(462.5, 467.75, "FRS/GMRS {f:.4f} MHz", ""), (450.0, 470.0, "UHF two-way radio {f:.4f} MHz", "")])

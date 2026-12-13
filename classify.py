@@ -358,7 +358,7 @@ def classify(mean, mx, f_lo, step, ts=None, band="wifi", aps=None):
                                  "short, strong peaks with a low average in 5600–5650 MHz, where TDWR weather radars operate"))
 
     # ---------- continuous energy (never drops between packets) ----------
-    steady = (m_p5 - floor >= 10) & (burst <= 5)
+    steady = (m_p5 - floor >= 10) & (burst <= 5) & (not generic)   # generic bands: generic_band() handles steady signals
     j = 0
     while j < len(steady):
         if steady[j]:
@@ -541,6 +541,29 @@ def _fmt_w(w):
     return f"{w * 1000:.0f} kHz" if w < 1 else f"{w:.2f} MHz"
 
 
+def _split_peaks(r, p, chan, step, dip=6.0):
+    """Split a run of hot bins (indices r into profile p) into one run per signal: at the lowest point between two
+    peaks, when it's `dip` dB below both. Peaks closer than a channel (chan MHz; 3 bins if 0) count as one. Busy bands
+    (FM, NOAA weather, airband) have no quiet gaps between neighbouring signals, only dips."""
+    if len(r) < 5: return [r]
+    v = p[r]; sep = max(2, int(round((chan or 3 * step) / step)))
+    w = max(1, sep // 3); sm = np.convolve(v, np.ones(w) / w, "same") if w > 1 else v
+    pk = [i for i in range(len(sm)) if sm[i] == sm[max(0, i - sep // 2): i + sep // 2 + 1].max() and
+          (i == 0 or sm[i] > sm[i - 1] or i == len(sm) - 1 or sm[i] > sm[i + 1])]
+    kept = []                                          # one peak per channel: the stronger wins
+    for i in pk:
+        if kept and i - kept[-1] < sep:
+            if sm[i] > sm[kept[-1]]: kept[-1] = i
+        else: kept.append(i)
+    cuts = []
+    for a, b in zip(kept, kept[1:]):
+        m = a + int(np.argmin(sm[a:b + 1]))
+        if sm[m] < min(sm[a], sm[b]) - dip: cuts.append(m)
+    if not cuts: return [r]
+    parts = np.split(r, cuts)
+    return [x for x in parts if len(x)]
+
+
 def us_tv_channel(f):
     """US TV channel for a frequency in MHz (ATSC), or None."""
     for lo, first, last in ((54, 2, 4), (76, 5, 6), (174, 7, 13), (470, 14, 36)):
@@ -566,7 +589,9 @@ def generic_band(g, M, X, band, is_claimed=lambda a, b: False):
     x_p90 = np.percentile(X, 90, 0)
     hot = np.where(x_p90 - base >= 8)[0]
     if not len(hot): return []
-    runs = np.split(hot, np.where(np.diff(hot) > 2)[0] + 1)
+    noise_papr = float(np.median(X - M))
+    runs = [s_ for r in np.split(hot, np.where(np.diff(hot) > 2)[0] + 1)
+            for s_ in _split_peaks(r, x_p90, (BD.BANDS.get(band) or {}).get("chan") or 0, step)]
     out = []
     for r in runs:
         fa, fb = float(g.f[r[0]]) - step / 2, float(g.f[r[-1]]) + step / 2
@@ -574,7 +599,7 @@ def generic_band(g, M, X, band, is_claimed=lambda a, b: False):
         k = r[np.argmax(x_p90[r])]; fpk = float(g.f[k]); pk = float(x_p90[k] - base)
         on = (X[:, r].max(1) - base >= 8).mean()                     # fraction of sweeps it shows up in
         papr = float(np.median(X[:, r].max(1) - M[:, r].max(1)))    # peak-hold vs average: high = bursts
-        steady = papr < 3 and on > 0.9
+        steady = papr <= max(3.0, noise_papr + 0.5) and on > 0.9     # relative to noise: peak-hold noise sits 3-5 dB up
         w = fb - fa
         hit = next((kn for kn in known if kn[0] - step <= fpk <= kn[1] + step), None)
         if hit:
