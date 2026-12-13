@@ -35,8 +35,11 @@ extra is exposed on the network.
 The web server answers MCP at `/mcp` (POST; JSON responses). For Claude Code:
 
 ```sh
-claude mcp add --transport http air-scanner http://air-scanner.local:8080/mcp
+claude mcp add --transport http air-scanner http://air-scanner.local:8080/mcp \
+  --header "Authorization: Bearer airscan_…"
 ```
+
+Leave out `--header` if you haven't made any tokens (see below).
 
 Other clients that take a URL work the same way. On the Pi itself, or anywhere that can reach the web server, run the
 stdio server against a URL instead:
@@ -45,10 +48,26 @@ stdio server against a URL instead:
 AIRSCAN_URL=http://air-scanner.local:8080 python3 mcp_server.py
 ```
 
+### API tokens
+
+Make tokens on the web page: the **AI access** chip at the end of the Hardware bar. Give each client its own, so you
+can see when each was last used and revoke one without touching the others.
+
+- **Open until the first token exists.** With no tokens, `/mcp` accepts any request (as before). Once you make one,
+  every `/mcp` request needs `Authorization: Bearer <token>`, and a missing or wrong token gets `401`. Revoke the last
+  one and it's open again.
+- **Scopes:** *Full access* can do everything the web page can. *Read-only* lists and runs only the tools marked
+  read-only (status, spectrum, networks, captures…); anything that changes the scanner is refused.
+- **Shown once:** only a SHA-256 hash of each token is stored (table `api_tokens`), so a token is shown once, when
+  it's made. Lost it? Revoke it and make another.
+- **The SSH (stdio) route needs no token:** SSH already authenticates you, and that server talks to the web server
+  on the Pi itself.
+
 ### Security
 
-- **No login, like the web page:** anyone who can reach port 8080 can use `/mcp`, exactly as they can use the page.
-  Keep the Pi on a trusted network, or use the SSH route above and firewall 8080.
+- **Tokens guard `/mcp` only.** The web page and its `/api/*` endpoints still have no login, so anyone who can
+  open the page can also make a token. Keep the Pi on a trusted network, or use the SSH route above and firewall
+  8080.
 - **Browser protection:** requests that carry a browser `Origin` from another site are refused, so a web page can't
   drive the scanner through someone's browser.
 - **Actions are labelled:** tools that change things are marked as such (`readOnlyHint: false`, and

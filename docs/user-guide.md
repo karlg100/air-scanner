@@ -117,7 +117,9 @@ An old `ap_names.json` (BSSID bytes 2–5 → name) is imported once as names. L
 (`net_labels`), not in a file.
 
 ### Hardware bar and settings
-Click a chip to see its details, settings and actions. Receivers are plug and play: plug one in and it appears here within
+Click a chip to see its details, settings and actions. Each receiver's chip shows the frequencies it can tune
+(e.g. *1.85–2.85 GHz*); its card lists them under **Can scan**, with the bands that fall inside under **Bands it can
+sweep** (and the part it hears, when it only covers part of a band). Hover a band pill for that band's range. Receivers are plug and play: plug one in and it appears here within
 a few seconds, gets the bands nobody else sweeps, and starts scanning. Each one is run by a plugin
 ([plugins.md](plugins.md)), so the card shows that plugin's settings.
 
@@ -128,6 +130,7 @@ a few seconds, gets the bands nobody else sweeps, and starts scanning. Each one 
 | Pi Wi-Fi | Quiet 15 min, radio on now |
 | Touchscreen | Restart app, screen on/off |
 | Power | Under-voltage and throttling flags |
+| AI access | Not hardware: API tokens for AI assistants using the MCP endpoint. Make one (full access or read-only; it's shown once), see when each was last used, revoke. With no tokens the endpoint is open to your network. See [mcp.md](mcp.md). |
 | New device | Something a plugin found that isn't a working receiver yet: a new ESP32 (Identify, Flash ESP-SDR with a second tap to confirm), or an RTL-SDR the kernel's TV driver or a missing library is blocking (the card says which). Ignore hides it. See [flashing.md](flashing.md). |
 
 **Quiet Pi radio** turns the Pi's own Wi-Fi and Bluetooth off for 15 min or 1 h, for clean measurements. The scanner

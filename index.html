@@ -46,6 +46,8 @@ h1{font-size:20px;margin:0;font-weight:650;letter-spacing:-.01em}
 .st-ok{--st:#16a34a}.st-warn{--st:#d97706}.st-bad{--st:#dc2626}.st-off{--st:#94a3b8}.st-absent{--st:#94a3b8}
 .hwchip{display:inline-flex;align-items:center;gap:6px;font:inherit;font-size:12.5px;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:999px;padding:2px 10px 2px 8px;cursor:pointer}
 .hwchip i,.hwdot i,.hwpop .hwph i{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--st);box-shadow:inset 0 0 0 1.5px var(--st);flex:none}
+.hwchip .hwrange{color:var(--muted);font-size:11px;font-variant-numeric:tabular-nums}
+@media (max-width:560px){.hwchip .hwrange{display:none}}
 .hwchip.st-absent{color:var(--muted);border-style:dashed}
 .hwchipw{display:inline-flex;align-items:stretch;gap:0;flex:none}
 .hwchipw > *{flex:none}
@@ -63,6 +65,15 @@ h1{font-size:20px;margin:0;font-weight:650;letter-spacing:-.01em}
 .hwdot.st-bad{border-color:#dc2626;animation:hwpulse 1.6s ease-in-out infinite}
 @keyframes hwpulse{50%{box-shadow:0 0 0 4px color-mix(in srgb,#dc2626 30%,transparent)}}
 @media (prefers-reduced-motion: reduce){.hwdot.st-bad{animation:none}}
+.hwpop .toknew{border:1px solid var(--accent);border-radius:8px;padding:8px 10px;margin:6px 0 8px}
+.hwpop .tokrow{display:flex;gap:6px;margin:6px 0}
+.hwpop .tokrow input{flex:1;min-width:0;font:12px ui-monospace,monospace;padding:4px 6px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink)}
+.hwpop .toktab td{width:auto!important}
+.hwpop .toktab tr:first-child td{font-size:11.5px}
+.hwpop .tokform{display:flex;gap:6px;flex-wrap:wrap}
+.hwpop .tokform input{flex:1 1 180px;min-width:0;font:inherit;padding:4px 6px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink)}
+.hwpop .tokform select{font:inherit;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink)}
+.hwpop code{font-size:11.5px;word-break:break-all}
 .hwpop{position:fixed;z-index:36;width:min(460px,calc(100vw - 24px));max-height:calc(100vh - 24px);overflow:auto;background:var(--panel);border:1px solid var(--line);border-top:4px solid var(--st);border-radius:10px;padding:12px 14px;box-shadow:0 12px 34px #0005;font-size:13px}
 .hwpop .hwph{display:flex;align-items:center;gap:8px;margin-bottom:2px}
 .hwpop .hwph b{font-size:14.5px}
@@ -2138,7 +2149,7 @@ $("#sdr-retry").onclick = async () => {
 let HW = null, HWOPEN = null;
 let HWPOLL = 0;
 async function refreshHw(force){
-  try { HW = await j("/api/hw" + (force ? "?force=1" : "")); renderHw(); } catch(e) {}
+  try { HW = await j("/api/hw" + (force ? "?force=1" : "")); if (!TOK) await refreshTok(); renderHw(); } catch(e) {}
   // while a board is being identified / flashed, poll quickly so the progress bar moves
   clearTimeout(HWPOLL);
   if (HW && HW.devices.some(d => d.job && (d.job.state === "identify" || d.job.state === "flash"))) HWPOLL = setTimeout(() => refreshHw(true), 1200);
@@ -2153,8 +2164,9 @@ const espSeen = () => { try { return JSON.parse(localStorage.getItem("airscan.es
 function renderHw(){
   if (!HW) return;
   $("#hwbar").innerHTML = `<span class="hwlbl">Hardware</span>` + HW.devices.map(d =>
-    `<span class="hwchipw"><button class="hwchip st-${d.state}${d.enabled === false ? " disabled" : ""}" data-id="${d.id}" aria-expanded="${HWOPEN === d.id}" title="${esc(d.title)} · ${esc(d.summary)}"><i></i>${esc(d.name)}</button>` +
-    (d.enabled !== undefined ? `<button class="rxpow" data-pow="${d.id}" aria-pressed="${d.enabled}" title="${d.enabled ? "Disable" : "Enable"} the ${esc(d.name)}${d.enabled ? " (no sweeps, no warnings)" : ""}">${d.enabled ? "on" : "off"}</button>` : "") + `</span>`).join("");
+    `<span class="hwchipw"><button class="hwchip st-${d.state}${d.enabled === false ? " disabled" : ""}" data-id="${d.id}" aria-expanded="${HWOPEN === d.id}" title="${esc(d.title)} · ${esc(d.summary)}"><i></i>${esc(d.name)}${d.range_label ? `<small class="hwrange">${esc(d.range_label)}</small>` : ""}</button>` +
+    (d.enabled !== undefined ? `<button class="rxpow" data-pow="${d.id}" aria-pressed="${d.enabled}" title="${d.enabled ? "Disable" : "Enable"} the ${esc(d.name)}${d.enabled ? " (no sweeps, no warnings)" : ""}">${d.enabled ? "on" : "off"}</button>` : "") + `</span>`).join("") +
+    `<span class="hwchipw"><button class="hwchip st-${TOK && TOK.required ? "ok" : "off"}" data-id="mcp" aria-expanded="${HWOPEN === "mcp"}" title="AI assistants (MCP): ${TOK && TOK.required ? "token required" : "open, no token needed"}"><i></i>AI access${TOK ? `<small class="hwrange">${TOK.required ? TOK.tokens.length + " token" + (TOK.tokens.length > 1 ? "s" : "") : "open"}</small>` : ""}</button></span>`;
   $("#hwbar").querySelectorAll(".hwchip").forEach(b => b.onclick = () => HWOPEN === b.dataset.id ? closeHw() : openHw(b.dataset.id, b));
   $("#hwbar").querySelectorAll(".rxpow").forEach(b => b.onclick = async e => {
     e.stopPropagation(); const on = b.getAttribute("aria-pressed") !== "true"; b.disabled = true; b.textContent = "…";
@@ -2167,7 +2179,50 @@ function renderHw(){
   dot.title = issues.length ? "Hardware: " + issues.map(d => `${d.name} – ${d.summary}`).join(" · ") : "Hardware: all OK";
   if (HWOPEN && !$("#hwpop").contains(document.activeElement)) renderHwPop();
 }
+// ---- AI access: API tokens for the MCP endpoint ----
+let TOK = null, TOKNEW = null;
+async function refreshTok(){ try { TOK = await j("/api/tokens"); } catch(e) {} }
+function renderTokPop(){
+  const pop = $("#hwpop"), on = TOK && TOK.required, url = location.origin + "/mcp";
+  pop.className = "hwpop st-" + (on ? "ok" : "off");
+  const when = t => { if (!t) return "never"; const a = Date.now() / 1000 - t; return a < 120 ? "just now" : a < 5400 ? Math.round(a / 60) + " min ago" : a < 172800 ? (a / 3600).toFixed(1) + " h ago" : Math.round(a / 86400) + " d ago"; };
+  pop.innerHTML = `<div class="hwph"><i></i><b>AI assistants · MCP endpoint</b><button aria-label="Close" data-x>✕</button></div>
+    <div class="hwsum">${on ? "A token is required for " : "Open: anything on your network can use "}<code>${esc(url)}</code></div>
+    ${TOKNEW ? `<div class="toknew"><b>New token “${esc(TOKNEW.name)}” (${TOKNEW.scope === "read" ? "read-only" : "full access"})</b>
+        <div class="tokrow"><input readonly value="${esc(TOKNEW.token)}" id="toknewv"><button class="hb" data-copy>Copy</button></div>
+        <div class="hwhelp">Copy it now: only a hash is kept, so it can't be shown again. Clients send it as <code>Authorization: Bearer …</code>, e.g.<br>
+        <code>claude mcp add --transport http air-scanner ${esc(url)} --header "Authorization: Bearer ${esc(TOKNEW.token)}"</code></div></div>` : ""}
+    ${TOK && TOK.tokens.length ? `<table class="toktab"><tr><td>Name</td><td>Access</td><td>Last used</td><td></td></tr>${TOK.tokens.map(t =>
+      `<tr><td title="${esc(t.hint)} · made ${esc(new Date(t.created * 1000).toLocaleString())}">${esc(t.name)}</td><td>${t.scope === "read" ? "read-only" : "full"}</td>
+       <td title="${esc(t.last_ip || "")}">${when(t.last_used)}</td><td><button class="hb" data-revoke="${t.id}" data-name="${esc(t.name)}">Revoke</button></td></tr>`).join("")}</table>` : ""}
+    <h4>New token</h4>
+    <div class="hwcfg tokform"><input id="tokname" maxlength="60" placeholder="Name, e.g. Claude on my laptop">
+      <select id="tokscope"><option value="full">Full access</option><option value="read">Read-only</option></select>
+      <button class="hb go" data-make>Create</button></div>
+    <div class="hwhelp">${on ? "Revoke the last token and the endpoint is open again." : "Making the first token locks the endpoint: from then on every request needs one."}
+      Read-only tokens see only the tools that don't change anything. Tokens protect the MCP endpoint only; this page itself has no login.
+      Over SSH (stdio) no token is needed. See docs/mcp.md.</div>
+    <div class="hwmsg" id="hwmsg"></div>`;
+  pop.querySelector("[data-x]").onclick = closeHw;
+  const msg = t => { const m = $("#hwmsg"); if (m) m.textContent = t; };
+  const cp = pop.querySelector("[data-copy]");
+  if (cp) cp.onclick = async () => { const v = $("#toknewv"); v.select();
+    try { await navigator.clipboard.writeText(v.value); msg("Copied"); } catch(e) { document.execCommand && document.execCommand("copy"); msg("Selected: press Ctrl/⌘-C if it didn't copy"); } };
+  pop.querySelector("[data-make]").onclick = async e => {
+    e.target.disabled = true; msg("Creating…");
+    try { TOKNEW = await evPost("/api/tokens", {name: $("#tokname").value, scope: $("#tokscope").value}); await refreshTok(); renderHw(); renderTokPop(); }
+    catch(err) { msg("Couldn't create it: " + err.message); e.target.disabled = false; }
+  };
+  pop.querySelectorAll("[data-revoke]").forEach(b => b.onclick = async () => {
+    const last = TOK.tokens.length === 1;
+    if (!confirm(`Revoke “${b.dataset.name}”? Anything using it stops working${last ? ", and with no tokens left the endpoint is open to your whole network again" : ""}.`)) return;
+    b.disabled = true;
+    try { await evPost("/api/tokens/revoke", {id: +b.dataset.revoke}); TOKNEW = null; await refreshTok(); renderHw(); renderTokPop(); }
+    catch(err) { msg("Couldn't revoke it: " + err.message); b.disabled = false; }
+  });
+}
 function renderHwPop(){
+  if (HWOPEN === "mcp") return renderTokPop();
   const d = HW && HW.devices.find(x => x.id === HWOPEN); const pop = $("#hwpop");
   if (!d) { closeHw(); return; }
   pop.className = "hwpop st-" + d.state;
@@ -2175,7 +2230,7 @@ function renderHwPop(){
     <div class="hwsum">${esc(d.summary)}</div>
     <table>${d.details.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join("")}</table>
     ${d.config.length ? `<h4>Settings</h4>` + d.config.map(c => c.type === "pills"
-      ? `<div class="hwcfg hwbands"><span>${esc(c.label)}</span><div class="bandpills">${c.options.map(o => `<button class="bpill${o.supported === "partial" ? " partial" : ""}" data-bandpill="${o.id}" aria-pressed="${o.on}" ${o.supported === "no" ? "disabled" : ""} title="${esc((o.supported === "no" ? "Not supported: " : "") + (o.note || (o.on ? "Tap to stop scanning it here" : "Tap to scan it with this receiver")))}">${esc(o.label)}${o.supported === "partial" ? "<sup>½</sup>" : ""}</button>`).join("")}</div><div class="hwhelp">${esc(c.help || "")}${c.options.some(o => o.on && o.note) ? "<br>" + c.options.filter(o => o.on && o.note).map(o => esc(o.label + ": " + o.note)).join("<br>") : ""}</div></div>`
+      ? `<div class="hwcfg hwbands"><span>${esc(c.label)}</span><div class="bandpills">${c.options.map(o => `<button class="bpill${o.supported === "partial" ? " partial" : ""}" data-bandpill="${o.id}" aria-pressed="${o.on}" ${o.supported === "no" ? "disabled" : ""} title="${esc((o.range ? o.range + " · " : "") + (o.supported === "no" ? "Not supported: " : "") + (o.note || (o.on ? "Tap to stop scanning it here" : "Tap to scan it with this receiver")))}">${esc(o.label)}${o.supported === "partial" ? "<sup>½</sup>" : ""}</button>`).join("")}</div><div class="hwhelp">${esc(c.help || "")}${c.options.some(o => o.on && o.note) ? "<br>" + c.options.filter(o => o.on && o.note).map(o => esc(o.label + ": " + o.note)).join("<br>") : ""}</div></div>`
       : c.type === "toggle"
       ? `<div class="hwcfg"><span>${esc(c.label)}</span><span></span><button class="pilltog" data-cfg="${c.key}" data-type="toggle" aria-pressed="${c.value}"><span class="dotmark"></span>${c.value ? "On" : "Off"}</button><div class="hwhelp">${esc(c.help || "")}</div></div>`
       : `<div class="hwcfg"><label for="hwc-${c.key}">${esc(c.label)}</label><input type="number" id="hwc-${c.key}" value="${c.value}" min="${c.min}" max="${c.max}" step="1"><button class="hb" data-cfg="${c.key}">Apply</button><div class="hwhelp">${esc(c.help || "")} (${c.min}–${c.max})</div></div>`).join("") : ""}
@@ -2224,7 +2279,7 @@ function openHw(id, anchor){
   pop.style.left = Math.max(8, Math.min(r.left, innerWidth - w - 8)) + "px";
   pop.style.top = top + "px"; pop.style.maxHeight = (innerHeight - top - 8) + "px";
 }
-function closeHw(){ HWOPEN = null; $("#hwpop").hidden = true; renderHw(); }
+function closeHw(){ if (HWOPEN === "mcp") TOKNEW = null; HWOPEN = null; $("#hwpop").hidden = true; renderHw(); }
 $("#hwdot").onclick = () => {
   const bad = HW && HW.devices.find(d => d.state === "bad") || HW && HW.devices.find(d => d.state === "warn");
   window.scrollTo(0, 0);

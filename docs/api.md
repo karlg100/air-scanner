@@ -11,7 +11,7 @@ Each endpoint clamps the window to its own limits.
 
 | Endpoint | Parameters | Returns |
 | --- | --- | --- |
-| `POST /mcp` | JSON-RPC (MCP) | The MCP server for AI assistants: every capability of this API as tools ([mcp.md](mcp.md)) |
+| `POST /mcp` | JSON-RPC (MCP); `Authorization: Bearer <token>` once any token exists | The MCP server for AI assistants: every capability of this API as tools ([mcp.md](mcp.md)) |
 | `GET /api/meta` | – | Bands with grid, `last_ts`, `dbm_offset`/`dbm_cal`; receivers (name, chip, ranges, driver); band assignment; receiver health (`sdr`, `sdr5`, and `rx` for plugin receivers); gains; scan mode; Pi power flags |
 | `GET /api/latest` | `band` | Latest spectrum (mean and peak) for a band |
 | `GET /api/spectrum_at` | `band`, `t0`, `t1` | Spectrum averaged over a time span (hover replay) |
@@ -26,7 +26,8 @@ Each endpoint clamps the window to its own limits.
 | `GET /api/quiet` | `seconds` | Quiet-radio periods |
 | `GET /api/events` | window (default 24 h) | Event tags, plus recent texts for suggestions |
 | `GET /api/scan` | – | Current scan mode |
-| `GET /api/hw` | `force=1` to refresh | Hardware chips: every receiver (`receiver: true`, built from its plugin's status, settings form and actions), devices the plugins found that aren't receivers yet (`candidate: true`, e.g. a new ESP32 to flash; `prompt: true` asks the user), Bluetooth, Pi Wi-Fi, touchscreen, power, USB; each with details, config fields, actions and a running `job` |
+| `GET /api/tokens` | – | MCP API tokens: `{tokens: [{id, name, hint, scope, created, last_used, last_ip}], required}` (never the tokens themselves) |
+| `GET /api/hw` | `force=1` to refresh | Hardware chips (receivers also carry `ranges` `[[lo, hi], …]` MHz and `range_label`, plus "Can scan" and "Bands it can sweep" detail rows): every receiver (`receiver: true`, built from its plugin's status, settings form and actions), devices the plugins found that aren't receivers yet (`candidate: true`, e.g. a new ESP32 to flash; `prompt: true` asks the user), Bluetooth, Pi Wi-Fi, touchscreen, power, USB; each with details, config fields, actions and a running `job` |
 | `GET /api/iq` | – | `{request, sessions}`: the current or last I/Q dwell request, and saved sessions (newest first) |
 | `GET /api/iq/result` | `id` | The full analysis of one I/Q session |
 | `GET /api/iq/file` | `id`, `ext=sigmf-meta\|sigmf-data` | Download the SigMF files |
@@ -43,6 +44,8 @@ Each endpoint clamps the window to its own limits.
 | `POST /api/events/delete` | JSON `{id}` | Delete a tag |
 | `POST /api/netlabel` | JSON `{kind, key, owner?, name?}` | Label a network: `kind` `ap` (key = `ap_id` from `owners.aps`), `ssid` or `bssid`; `owner` `mine`, `neighbour` or `auto`; `name` (`""` clears it) |
 | `POST /api/hw/config` | JSON `{device, key, value}` | `enabled` (receiver on/off), `bands` (assignment), or any key in that receiver's settings form (validated against the plugin's min/max; e.g. `gain`, `dwell_ms`, `raw_every`, the C5's survey intervals, the RTL-SDR's `ppm` and `bias_tee`) |
+| `POST /api/tokens` | JSON `{name, scope}` | Make an MCP API token; `scope` `full` or `read`. The response has the `token`, shown this once. Refused (403) from another site's page. |
+| `POST /api/tokens/revoke` | JSON `{id}` | Revoke a token |
 | `POST /api/hw/action` | JSON `{device, action, confirm?}` | For receivers and devices: `identify`, `flash` (needs `confirm`), `reset`, `hard_reset`, `restart` (its scanner worker), `recover` (USB power-cycle), `ignore`/`unignore`, or a plugin's own action. These are queued for the supervisor (`rx_cmd`); progress shows as the device's `job`. Others: `restart` (Bluetooth scan, touchscreen app), `quiet15`, `radio_on`, `backlight`. |
 | `POST /api/sdr/recover` | – | Power-cycle USB and reconnect the ESP32 |
 

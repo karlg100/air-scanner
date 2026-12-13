@@ -162,6 +162,7 @@ def t_hw(a):
             if c.get("type") == "pills": e["options"] = [dict(band=o["id"], on=o["on"], supported=o["supported"], note=o.get("note") or None) for o in c["options"]]
             cfg.append(e)
         out.append(dict(id=d["id"], name=d.get("name"), state=d.get("state"), summary=d.get("summary"), receiver=d.get("receiver", False),
+                        **({"can_scan_mhz": d["ranges"]} if d.get("ranges") else {}),
                         candidate=d.get("candidate", False), details=d.get("details"), settings=cfg,
                         actions=[dict(id=x["id"], label=x["label"], needs_confirm=bool(x.get("confirm"))) for x in d.get("actions", [])],
                         job=d.get("job")))
@@ -390,8 +391,13 @@ def _result(rid, result): return {"jsonrpc": "2.0", "id": rid, "result": result}
 def _error(rid, code, msg): return {"jsonrpc": "2.0", "id": rid, "error": {"code": code, "message": msg}}
 
 
-def handle(msg):
-    """One JSON-RPC message -> response dict, or None for notifications."""
+def _allowed(t, scope):
+    return scope != "read" or t["spec"]["annotations"]["readOnlyHint"]
+
+
+def handle(msg, scope="full"):
+    """One JSON-RPC message -> response dict, or None for notifications. scope 'read' (a read-only API token) lists and
+    runs only the read-only tools."""
     if not isinstance(msg, dict) or msg.get("jsonrpc") != "2.0": return _error(None, -32600, "invalid request")
     rid, method, p = msg.get("id"), msg.get("method"), msg.get("params") or {}
     if rid is None and method: return None                       # notification (initialized, cancelled, ...)
@@ -402,10 +408,13 @@ def handle(msg):
                                      capabilities=dict(tools=dict(listChanged=False)), serverInfo=dict(name="air-scanner", title="ESP Air Scanner", version=VERSION),
                                      instructions=INSTRUCTIONS))
         if method == "ping": return _result(rid, {})
-        if method == "tools/list": return _result(rid, dict(tools=[t["spec"] for t in TOOLS.values()]))
+        if method == "tools/list": return _result(rid, dict(tools=[t["spec"] for t in TOOLS.values() if _allowed(t, scope)]))
         if method == "tools/call":
             t = TOOLS.get(p.get("name"))
             if not t: return _error(rid, -32602, f"unknown tool {p.get('name')}")
+            if not _allowed(t, scope):
+                return _result(rid, dict(content=[dict(type="text", text=f"Error: {p.get('name')} changes the scanner, and this API token is "
+                                                  "read-only. Make a full-access token on the web page to use it.")], isError=True))
             try:
                 out = t["fn"](p.get("arguments") or {})
                 text = json.dumps(out, default=str)
@@ -420,14 +429,14 @@ def handle(msg):
         return _error(rid, -32603, str(e))
 
 
-def handle_http(body):
+def handle_http(body, scope="full"):
     """Streamable HTTP (POST /mcp): JSON in, (status, JSON or None) out. Batches allowed."""
     try: msg = json.loads(body or b"null")
     except ValueError: return 400, _error(None, -32700, "parse error")
     if isinstance(msg, list):
-        out = [r for r in (handle(m) for m in msg) if r is not None]
+        out = [r for r in (handle(m, scope) for m in msg) if r is not None]
         return (200, out) if out else (202, None)
-    r = handle(msg)
+    r = handle(msg, scope)
     return (200, r) if r is not None else (202, None)
 
 
