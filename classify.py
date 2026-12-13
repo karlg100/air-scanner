@@ -15,7 +15,7 @@ labels what is probably on the air, using the "fingerprints" of each technology:
   DECT                    narrow carriers on the DECT channel grid
   Cellular (n41)          wide, continuous block (LTE/NR downlink)
   Wi-Fi 5 GHz             20 MHz channels on the 5000+5n grid, grouped into 40/80/160 MHz channels when neighbouring
-                          20 MHz slices light up together in the same sweeps; matched against the UniFi APs' radios
+                          20 MHz slices light up together in the same sweeps; matched against your APs' radios
 
 Levels are relative dB, so every rule is relative to the measured noise floor or to neighbouring bins.
 Results are labelled high / likely / possible. They are heuristics, not packet decodes.
@@ -308,7 +308,7 @@ def classify(mean, mx, f_lo, step, ts=None, band="wifi", aps=None):
                       f"quietest channels, in {seen*100:.0f}% of sweeps: one {width} MHz channel. "
                       f"Primary channel probably {prim} (it stays up even in the quietest sweeps: beacons only go out on the primary). {_unii(a)}"
                       + (", DFS: the AP must watch for radar and leave if it hears it" if dfs else "")
-                      + (f". Matches the UniFi radio of {', '.join(ap)} (ch {aps[ap[0]]['5g'][0]}, {width} MHz)" if ap else ""))
+                      + (f". Matches the radio of your AP {', '.join(ap)} (ch {aps[ap[0]]['5g'][0]}, {width} MHz)" if ap else ""))
                 dets.append(_det("wifi", lab, FC5(a) - 10, FC5(b) + 10, conf, ev, channel=prim, width=width,
                                  channels=chs, dfs=dfs, ap=ap or None, level_db=round(lvl, 1), seen_pct=round(seen * 100)))
                 used |= set(chs); claim(FC5(a) - 10, FC5(b) + 10)
@@ -344,11 +344,11 @@ def classify(mean, mx, f_lo, step, ts=None, band="wifi", aps=None):
                 hit = next((d for d in dets if d["kind"] == "wifi" and d["lo"] <= FC5(c) <= d["hi"]), None)
                 if hit:          # it's there, but the spectrum doesn't show its full width (idle sub-channels, or a neighbour on top)
                     hit["label"] += f" · {nm}?"; hit["ap"] = [n_]
-                    hit["evidence"] += (f". UniFi says {n_}'s 5 GHz radio is on channel {c} at {w} MHz: the rest of its width is "
+                    hit["evidence"] += (f". Your AP {n_}'s 5 GHz radio is on channel {c} at {w} MHz: the rest of its width is "
                                         f"quiet most of the time (wide channels only use all of it for big transfers) or shared with a neighbour")
                 elif occ[c]["exc"] < 5:
                     dets.append(_det("wifi", f"{nm} · ch {c} / {w} MHz not seen", FC5(c) - 10, FC5(c) + 10, "possible",
-                                     f"UniFi says {n_}'s 5 GHz radio is on channel {c} at {w} MHz, but that channel is only "
+                                     f"Your AP {n_}'s 5 GHz radio is on channel {c} at {w} MHz, but that channel is only "
                                      f"{occ[c]['exc']:.0f} dB over the quietest channels here: the AP may be far away, behind walls, or idle"))
         if g.has(5600, 5650):
             sl = g.sl(5600, 5650)

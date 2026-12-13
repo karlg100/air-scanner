@@ -293,15 +293,17 @@ class App:
                                   (fc - 30, fc + 10, f"{ch}-", ch - 4 >= 1) if self.width == "40-" else (fc - 10, fc + 10, str(ch), True)
                 out.append(dict(key=ch, lo=lo, hi=hi, label=lab, dashed=not ok))
             return out
-        if self.band == "wifi5":            # the APs' 80 MHz channels (UniFi snapshot), not all 28 channels
-            return [dict(key=1000 + a, lo=5000 + 5 * a - 10, hi=5000 + 5 * b + 10, label=f"{a}-{b}", dashed=False)
-                    for a, b in ((36, 48), (100, 112), (149, 161))]
+        if self.band == "wifi5":            # your APs' channel blocks (from their beacons), else the UNII sub-bands
+            blocks = ((self.data.meta or {}).get("my_ap5") or [[36, 48], [52, 64], [100, 144], [149, 165]])[:6]
+            return [dict(key=1000 + a, lo=5000 + 5 * a - 10, hi=5000 + 5 * b + 10, label=f"{a}-{b}" if a != b else str(a), dashed=False)
+                    for a, b in blocks]
         regs = (B or {}).get("regions") or {}
         pad = 1 if self.band == "dect" else 0
         return [dict(key=int(k), lo=r[1] - pad, hi=r[2] + pad, label=LABEL.get(int(k), r[0]), dashed=False) for k, r in regs.items()]
     def trend_keys(self):
         if self.band == "wifi": return [str(c) for c in sorted(self.enabled)]
-        fixed = {"dect": ["102", "101"], "n41": ["141"], "focus": ["900"], "wifi5": ["1036", "1108", "1149"]}
+        ap5 = [str(1000 + b[0]) for b in ((self.data.meta or {}).get("my_ap5") or [])][:4] or ["1036", "1100", "1149"]
+        fixed = {"dect": ["102", "101"], "n41": ["141"], "focus": ["900"], "wifi5": ap5}
         if self.band in fixed: return fixed[self.band]
         return list((((self.data.meta or {}).get("bands") or {}).get(self.band) or {}).get("regions") or {})   # plugin bands
 
@@ -509,7 +511,7 @@ class App:
             n = W["packets"]; f = W.get("formats") or {}
             mix = " ".join(f"{k.split()[0].replace('802.', '')} {round(100 * v / n)}%" for k, v in sorted(f.items(), key=lambda x: -x[1])[:3])
             self.text(f"{n} Wi-Fi hdrs: {mix}"[:36], (rx, y), self.f_s, INK); y += 14
-            aps = [m["label"].replace(" (UniFi AP)", "") for m in W.get("macs", []) if m.get("label") and "AP" in m["label"]]
+            aps = [m["label"].replace(" (your AP)", "") for m in W.get("macs", []) if m.get("label") and m["label"].endswith("(your AP)")]
             if aps: self.text(("APs heard: " + ", ".join(dict.fromkeys(aps)))[:36], (rx, y), self.f_s, (47, 179, 68)); y += 14
         if self.band == "dect" and D.get("dect"):
             dd = D["dect"]; t = f"DECT: {len(dd.get('rfpis', []))} base(s) decoded" if dd.get("packets") else f"DECT: none in {dd.get('captures', 0)} caps"

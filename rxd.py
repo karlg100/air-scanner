@@ -358,20 +358,7 @@ class Supervisor:
         for rid in list(self.workers): self.stop_worker(rid)
 
 
-# ---- the Pi's own Wi-Fi link ----
-_AP = {}
-try:
-    with open(os.path.join(HERE, "ap_names.json")) as f:
-        _AP = {k: v for k, v in json.load(f).items() if not k.startswith("_")}
-except Exception:
-    pass
-
-
-def ap_name(bssid):
-    o = (bssid or "").lower().split(":")
-    return _AP.get(":".join(o[1:5])) if len(o) == 6 else None
-
-
+# ---- the Pi's own Wi-Fi link (its BSSID is how netlabels.py knows which network is yours) ----
 def read_link(iface="wlan0"):
     """dict(state='connected'|'disconnected'|'off'|'unknown', freq, channel, bssid, ap, signal)."""
     empty = dict(freq=None, channel=None, bssid=None, ap=None, signal=None)
@@ -389,7 +376,7 @@ def read_link(iface="wlan0"):
         elif line.startswith("signal:"): sig = float(line.split()[1])
     ch = None
     if freq: ch = 14 if abs(freq - 2484) < 1 else int(round((freq - 2407) / 5)) if freq < 3000 else int(round((freq - 5000) / 5))
-    return dict(state="connected", freq=freq, channel=ch, bssid=bssid, ap=ap_name(bssid), signal=sig)
+    return dict(state="connected", freq=freq, channel=ch, bssid=bssid, ap=None, signal=sig)
 
 
 def main():
