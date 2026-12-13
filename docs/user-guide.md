@@ -105,7 +105,8 @@ receiver's own radio has heard (an ESP32-C5 receiver is needed for this), and wh
   - So is every access point broadcasting that SSID, and everything else those APs broadcast (an IoT or hidden SSID).
   - Everything else counts as a neighbour.
   - It works with any brand of AP: an AP's several BSSIDs are grouped by how close their addresses are.
-  - On Ethernet with Wi-Fi off, nothing is marked as yours until you mark it.
+  - While the Pi's Wi-Fi is off (quiet mode), the last network it was connected to still counts. On a Pi that has
+    only ever used Ethernet, nothing is marked as yours until you mark it.
 - **Change it:** set an AP or an SSID to **yours** or **neighbour**, or back to **auto**.
   - Marking an SSID as yours makes every AP carrying it yours.
   - Marking an AP as a neighbour (a flat downstairs on the same SSID name, say) overrides that.
