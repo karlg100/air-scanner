@@ -39,6 +39,17 @@ def test_unreachable_web_server_is_a_tool_error(monkeypatch):
     assert r["isError"] and "isn't reachable" in r["content"][0]["text"]
 
 
+def test_whats_on_the_air_handles_both_decoded_shapes(monkeypatch):
+    # Wi-Fi/Zigbee detections carry decoded=True/False; rtl_433 ones carry a list of devices
+    dets = [dict(label="Wi-Fi ch 6", lo=2426, hi=2448, confidence="high", decoded=True),
+            dict(label="Zigbee?", lo=2424, hi=2426, confidence="possible", decoded=False),
+            dict(label="Acurite", lo=433.9, hi=433.94, confidence="decoded", decoded=[dict(model="Acurite-Tower", id=1, brief="21.3 C", n=3)])]
+    monkeypatch.setattr(M, "api", lambda *a, **k: dict(detections=dets, floor=-90, sweeps=10))
+    out = M.TOOLS["whats_on_the_air"]["fn"](dict(band="wifi"))["detections"]
+    assert out[0]["packet_confirmed"] is True and out[1]["packet_confirmed"] is False
+    assert out[2]["decoded"][0]["model"] == "Acurite-Tower"
+
+
 def _free_port():
     s = socket.socket(); s.bind(("127.0.0.1", 0)); p = s.getsockname()[1]; s.close(); return p
 
