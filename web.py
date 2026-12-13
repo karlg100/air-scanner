@@ -185,12 +185,76 @@ def classify_band(band, seconds):
         if band == "wifi5":
             try: res["detections"] = cross_check5(res["detections"], res["t0"] - 300, res["t1"])
             except Exception: pass
+        if band not in BUILTIN_BANDS and band != "focus":
+            try: res["detections"] = cross_check_decoded(res["detections"], band, res["t0"], res["t1"])
+            except Exception: pass
         if band in ("wifi", "wifi5"):
             try: res["detections"] = cross_check_radio(res["detections"], band, res["t0"], res["t1"])
             except Exception: pass
             res["detections"].sort(key=lambda d: ({"radio": -1, "high": 0, "likely": 1, "possible": 2}.get(d["confidence"], 3), d["lo"]))
     _CLS_CACHE[key] = (time.time(), res)
     return res
+
+# ---- listeners (rtl_433 and the like): what they decoded, and which detections that confirms ----
+_DEC_KEYS = (("temperature_C", "{:.1f} °C"), ("temperature_F", "{:.1f} °F"), ("humidity", "{:.0f} %"), ("pressure_kPa", "{:.1f} kPa"),
+             ("pressure_PSI", "{:.1f} psi"), ("wind_avg_km_h", "wind {:.1f} km/h"), ("rain_mm", "rain {:.1f} mm"), ("battery_ok", None),
+             ("state", "{}"), ("button", "button {}"), ("cmd", "cmd {}"), ("code", "code {}"), ("consumption_data", "{} units"))
+
+def _dec_brief(data):
+    out = []
+    for k, f in _DEC_KEYS:
+        if k not in data: continue
+        v = data[k]
+        if k == "battery_ok": out.append("battery " + ("ok" if v else "LOW")); continue
+        try: out.append(f.format(v))
+        except Exception: out.append(f"{k} {v}")
+    return ", ".join(out[:4])
+
+def decoded_devices(band, t0, t1):
+    """Devices a listener decoded in a band: [{model, id, source, n, first, last, freq, rssi, snr, brief}], most recent first."""
+    try:
+        rows = db().execute("SELECT ts, source, freq, model, dev_id, rssi, snr, data FROM decodes WHERE band = ? AND ts BETWEEN ? AND ? ORDER BY ts",
+                            (band, t0, t1)).fetchall()
+    except sqlite3.OperationalError:
+        return []
+    g = {}
+    for ts, src, f, model, did, rssi, snr, data in rows:
+        e = g.setdefault((model, did), dict(model=model, id=did, source=src, n=0, first=ts, last=ts, freqs=[], rssi=None, snr=None, brief=""))
+        e["n"] += 1; e["last"] = ts; e["freqs"].append(f)
+        if rssi is not None: e["rssi"] = max(rssi, e["rssi"] if e["rssi"] is not None else rssi)
+        if snr is not None: e["snr"] = snr
+        try: e["brief"] = _dec_brief(json.loads(data or "{}")) or e["brief"]
+        except Exception: pass
+    out = []
+    for e in g.values():
+        e["freq"] = round(float(np.median(e.pop("freqs"))), 4); out.append(e)
+    return sorted(out, key=lambda e: -e["last"])
+
+def cross_check_decoded(dets, band, t0, t1):
+    """Detections that a listener's decodes explain become "decoded ✓" with the device names; decoded devices that no
+    detection covers (too brief for the sweeps to catch) are added as detections of their own."""
+    devs = decoded_devices(band, t0 - 120, t1 + 60)
+    if not devs: return dets
+    used = set()
+    for d in dets:
+        hit = [e for e in devs if d["lo"] - 0.03 <= e["freq"] <= d["hi"] + 0.03]
+        if not hit: continue
+        used.update(id(e) for e in hit)
+        models = sorted({e["model"] for e in hit})
+        n = sum(e["n"] for e in hit)
+        d["label"] = (models[0] + (f" #{hit[0]['id']}" if len(hit) == 1 and hit[0]["id"] else f" ({len(hit)} devices)" if len(hit) > 1 else "")
+                      if len(models) == 1 else f"{len(hit)} devices: " + ", ".join(models[:3]))
+        d["confidence"] = "decoded"; d["decoded"] = hit
+        d["evidence"] = f"{hit[0]['source']} decoded {n} packet(s): " + "; ".join(
+            f"{e['model']} #{e['id']}" + (f" ({e['brief']})" if e["brief"] else "") for e in hit[:4]) + ". " + d.get("evidence", "")
+    for e in devs:
+        if id(e) in used: continue
+        dets.append(clf._det("decoded", e["model"] + (f" #{e['id']}" if e["id"] else ""), e["freq"] - 0.02, e["freq"] + 0.02, "decoded",
+                             f"{e['source']} decoded {e['n']} packet(s) at {e['freq']:.3f} MHz" + (f": {e['brief']}" if e["brief"] else "") +
+                             (f", RSSI {e['rssi']:.1f} dB" if e.get("rssi") is not None else "") + "; too brief to show in the sweeps", decoded=[e]))
+    order = {"decoded": -1, "radio": -1, "high": 0, "likely": 1, "possible": 2}
+    dets.sort(key=lambda d: (order.get(d["confidence"], 3), d["lo"]))
+    return dets
 
 def ble_summary(t0, t1):
     c = db()
@@ -773,7 +837,10 @@ def rawcap_summary(t0, t1):
             o["verdict"] = "OFDM confirmed"
         else:
             o["verdict"] = "packets, none OFDM yet" if o["with_packets"] else "no packets caught yet"
-    return dict(ofdm=ofdm, ble=ble, packets=pk[-40:][::-1], window_s=seconds, decoded=decoded_summary(rows))
+    dec = decoded_summary(rows)
+    try: dec["devices"] = {b: decoded_devices(b, t0, t1) for b in BD.BAND_ORDER if b not in BUILTIN_BANDS}
+    except Exception: dec["devices"] = {}
+    return dict(ofdm=ofdm, ble=ble, packets=pk[-40:][::-1], window_s=seconds, decoded=dec)
 
 _TL_CACHE = {}          # (band, chunk_len, chunk_start) -> detections   (past chunks never change)
 def classify_timeline(band, t0, t1):

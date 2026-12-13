@@ -148,3 +148,15 @@ range away from 2.4/5 GHz, bands a plugin adds) goes through `classify.generic_b
   detections join the list.
 - **I/Q:** **Capture I/Q** and raw captures work in every band: burst inventory plus any decoder a plugin registered
   for the band.
+
+## Decoded by rtl_433 ("decoded ✓")
+
+On the 433, 868 and 915 MHz bands a receiver that covers them (an RTL-SDR) listens continuously for a few seconds every
+minute and rtl_433 decodes what it hears: weather stations, tyre-pressure sensors, doorbells, remotes, utility meters
+and 250+ other protocols, each with a checksum or integrity check. Results go to the `decodes` table.
+
+- A detection whose frequency range covers a decoded device becomes **decoded ✓**, named after the device ("Acurite-00275rm #3253"),
+  with its readings in the evidence.
+- A decoded device that no detection covers is added on its own: most sensors transmit for a few milliseconds every
+  30–60 s, too briefly for the sweeps to catch.
+- The band's **Decoded** list shows every device: model, id, frequency, packets, last heard, readings, RSSI.

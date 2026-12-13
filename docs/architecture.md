@@ -61,7 +61,9 @@ The worker knows nothing about the hardware; everything goes through the `Receiv
    - Captures rotate round-robin across the assigned bands: BLE/Wi-Fi/802.15.4 at 2.4 GHz, busy channels first at 5 GHz,
      DECT, n41 slices, and burst inventory plus plugin decoders anywhere else.
    - Captures are skipped while the decoder has work pending.
-8. At least `AIRSCAN_MIN_CYCLE_S` (2 s) per cycle, so a fast receiver doesn't flood the database.
+8. **Listeners** (`receivers.LISTENERS`, e.g. rtl_433 on the ISM bands): `listen_s` seconds of continuous I/Q every
+   `listen_every_s`, one assigned band per turn; decodes go to the `decodes` table.
+9. At least `AIRSCAN_MIN_CYCLE_S` (2 s) per cycle, so a fast receiver doesn't flood the database.
 
 **Recovery:**
 - A worker whose device is present but silent for 6 reconnects in a row exits (code 3), and the supervisor starts a
@@ -76,6 +78,7 @@ The worker knows nothing about the hardware; everything goes through the `Receiv
 | `rxd.py` | Receiver supervisor (above): discovery, receiver ids, one worker per receiver, hardware jobs, USB recovery, Pi Wi-Fi link, pruning. |
 | `scanner.py` | Scanner worker (above): drives one receiver through the plugin interface. Also `open_db()` (the schema), focus sweeps and I/Q dwell. |
 | `receivers/` | Plugins and their interface: `base.py` (Driver, Receiver, Caps, generic_plan), `esp_sdr.py`, `rtlsdr.py`, `sim.py`, `hostdsp.py` (spectra from I/Q, stitching, spur and DC patching), `usbutil.py`. See [plugins.md](plugins.md). |
+| `receivers/rtl433.py` | The rtl_433 listener: streams I/Q as cu8 into `rtl_433 -F json`, stores the decodes. |
 | `rawjobs.py` | Raw-capture schedule per band and the analysis run in the decoder process (plus plugin decoders). |
 | `espsdr.py` | (used by the esp_sdr plugin) ESP-SDR serial client: SYNC/INFO/CAPS, `cmd`, `cap16` (raw I/Q with CRC), `spec_run` (on-chip FFT, mirror-corrected). |
 | `bands.py` | The single definition of bands (built in, and those plugins add), the receiver table (`load_receivers` from what the supervisor found), support, default assignment, plans and the focus-mode owner. |
@@ -109,6 +112,7 @@ The worker knows nothing about the hardware; everything goes through the `Receiv
 | `modem_zsurvey(ts, channel, result, device)` | scanner | 802.15.4 survey per channel (energy detect, frames) |
 | `modem_label(ts, channel, result, device)` | decoder worker | Labelled CAPSNIFF results |
 | `pi_link(ts, state, freq, channel, …)` | supervisor | Changes in the Pi's own Wi-Fi link |
+| `decodes(ts, device, band, source, freq, model, dev_id, rssi, snr, data)` | scanner | Devices a listener decoded (rtl_433: sensors, remotes, meters) with their readings |
 | `rx_cmd(id, ts, target, action, args, state, result)` | web → supervisor | Hardware job queue: identify, flash, reset, restart, power_cycle, ignore, plugin actions |
 | `events(id, ts, text, created, source)` | web | Event tags |
 | `quiet(start, end)` | web | "Quiet Pi radio" periods |

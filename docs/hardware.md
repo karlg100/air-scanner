@@ -5,19 +5,41 @@
 Everything is off the shelf. These links are what an Amazon search turned up on 12 Dec 2026. They aren't affiliate
 links, and prices and listings change, so any equivalent part works.
 
+### Receivers, and the bands each one covers
+
+| Receiver | Tunes | Bands it can sweep | Also does | Where |
+| --- | --- | --- | --- | --- |
+| **Seeed Studio XIAO ESP32-C5** (the main receiver) | 2200–2650 and 5150–5900 MHz | **Wi-Fi 2.4 GHz**, **Wi-Fi 5 GHz** (all UNII-1…4 channels), **n41** up to 2650 MHz (partial) | Its own Wi-Fi radio surveys networks (SSIDs, channels, clients, dBm) and its 802.15.4 radio surveys **Zigbee / Thread**: the "radio ✓" confirmations and the dBm calibration. Native USB-C. | [Amazon](https://www.amazon.com/clp/B0GWQ8K461) · [pre-soldered](https://www.amazon.com/clp/B0GWPZR8C6) · [3-pack](https://www.amazon.com/Studio-ESP32-C5-Development-Bluetooth-Projects/dp/B0HMR2FVG6) |
+| ESP32 dev board with CH340 (optional) | 1850–2850 MHz | **Wi-Fi 2.4 GHz**, **DECT** (EU + US), **n41** (all of it) | Raw captures decoded for Wi-Fi, BLE, Zigbee and DECT. Any original ESP32 (ESP32-WROOM-32) with a USB-serial chip works. | [Amazon (AITRIP 3-pack)](https://www.amazon.com/AITRIP-Development-Microcontroller-Integrated-Amplifiers/dp/B0B19KRPRC) |
+| RTL-SDR dongle (optional): Nooelec NESDR SMArt v5 | about 24–1766 MHz (RTL2832U + R820T2/R860, 0.5 ppm TCXO) | **433 MHz ISM**, **868 MHz ISM** (EU), **915 MHz ISM** (US), **1090 MHz ADS-B**; focus mode anywhere in its range. **Not 2.4 or 5 GHz, DECT or n41.** | rtl_433 decodes sensors, remotes and meters on the ISM bands ("decoded ✓"). The listing says 100 kHz–1.75 GHz; below 24 MHz it needs direct-sampling mode, which the plugin doesn't use yet. Any RTL2832U + R820T2 dongle works. | [Amazon](https://www.amazon.com/dp/B01HA642SW) |
+| The Pi's own Bluetooth (built in) | 2.4 GHz | (not a sweeping receiver) | Passive **BLE** scan: devices, makers, RSSI | – |
+
+### Everything else
+
 | Part | Notes | Where |
 | --- | --- | --- |
 | **Raspberry Pi 5 (4 GB)** (recommended) | Much better USB power budget and decode speed than a Pi 3 | [Amazon](https://www.amazon.com/Raspberry-Pi-4GB-Board-Only/dp/B0HRMW8Q7L) |
 | Raspberry Pi 3 Model B (reference build) | What the project was built on. Works, but see [Power](#power). | [Amazon](https://www.amazon.com/Raspberry-Pi-3-Model-B/dp/B082QN6L1N) |
 | Official Pi 5 27 W USB-C supply | For a Pi 5 | [Amazon](https://www.amazon.com/Official-Type-C-Supply-Raspberry-Length/dp/B0D2XRWQZL) |
 | Official Pi 12.5 W micro-USB supply | For a Pi 3. Don't use a phone charger. | [Amazon](https://www.amazon.com/Raspberry-Pi-12-5W-Micro-Supply/dp/B0HSFM2X44) |
-| **Seeed Studio XIAO ESP32-C5** | The main receiver: 2.4 + 5 GHz, Wi-Fi and 802.15.4 modem. Native USB-C. | [Amazon](https://www.amazon.com/clp/B0GWQ8K461) · [pre-soldered](https://www.amazon.com/clp/B0GWPZR8C6) · [3-pack](https://www.amazon.com/Studio-ESP32-C5-Development-Bluetooth-Projects/dp/B0HMR2FVG6) |
-| ESP32 dev board with CH340 (optional) | Second receiver for DECT, n41 and 2.4 GHz. Any original ESP32 (ESP32-WROOM-32) with a USB-serial chip works. | [Amazon (AITRIP 3-pack)](https://www.amazon.com/AITRIP-Development-Microcontroller-Integrated-Amplifiers/dp/B0B19KRPRC) |
 | Adafruit PiTFT Plus 3.5" 480×320 (optional) | The touchscreen. Fits the 40-pin header on a Pi 2/3/4/5. | [Amazon](https://www.amazon.com/480x320-Touchscreen-Raspberry-Pi-assembled/dp/B01MZ2PMNS) · [alternative listing](https://www.amazon.com/PiTFT-Plus-480x320-Touchscreen-Raspberry/dp/B017PDWNKE) |
 | Powered USB hub (recommended on a Pi 3) | Keeps the receivers from browning out | [Amazon (Plugable 7-port)](https://www.amazon.com/Plugable-Charging-Adapter-Support-Android/dp/B005P2BY5I) |
-| RTL-SDR dongle (optional) | Adds the bands below 1.7 GHz: 433/868/915 MHz ISM (sensors, remotes, LoRa, Z-Wave, meters) and 1090 MHz ADS-B. **Can't hear 2.4 or 5 GHz.** Any RTL2832U + R820T2 dongle works; a TCXO one (Nooelec NESDR Smart, RTL-SDR Blog V3/V4) stays on frequency. | [Amazon (Nooelec NESDR Smart)](https://www.amazon.com/dp/B01HA642SW) |
+| Antennas | The C5 needs a dual-band (2.4 + 5 GHz) U.FL antenna. An RTL-SDR kit's telescopic dipole covers the sub-GHz bands (about 17 cm per arm for 433 MHz, 8 cm for 915, 7 cm for 1090). | |
 | microSD card, 32 GB high-endurance | The database writes constantly. A high-endurance card lasts much longer. | [Amazon (SanDisk High Endurance)](https://www.amazon.com/SanDisk-Endurance-microSDHC-Adapter-Monitoring/dp/B07P14QHB7) |
 | USB cables | USB-C data cable for the C5; micro-USB data cable for most ESP32 boards. Charge-only cables won't work. | |
+
+**Which bands with which receivers:**
+
+| Band | ESP32-C5 | ESP32 (CH340) | RTL-SDR |
+| --- | --- | --- | --- |
+| Wi-Fi 2.4 GHz (2398–2486) | yes | yes | – |
+| Wi-Fi 5 GHz (5150–5895) | yes | – | – |
+| DECT (1876–1934) | – | yes | – |
+| Cellular n41 (2496–2696) | partial (to 2650) | yes | – |
+| 433 MHz ISM | – | – | yes |
+| 868 MHz ISM (EU) | – | – | yes |
+| 915 MHz ISM (US) | – | – | yes |
+| 1090 MHz ADS-B | – | – | yes |
 
 A minimal build is a Pi, a supply, a card and one XIAO ESP32-C5.
 On a Pi 5, the PiTFT needs its overlay (`pitft35-resistive`) and works the same way, but it hasn't been tested there.
@@ -63,8 +85,12 @@ or repeating signals show clearly. Very rare short bursts can be missed.
   the bands nobody else sweeps; move them in the hardware panel. A 26 MHz band (915) takes about 15 tunings.
 - **What's identified:** the generic classifier finds signals in any band (width, duty cycle, steady or bursty) and
   names them from the band's list of expected signals (433.92 MHz remotes, Z-Wave, LoRaWAN channels, ADS-B). **Capture
-  I/Q** works as on the ESP32s. Protocol decoders (ADS-B, rtl_433-style sensors) are a plugin away
-  ([plugins.md](plugins.md#writing-a-plugin)).
+  I/Q** works as on the ESP32s.
+- **rtl_433 decoding:** every `listen_every_s` (60 s) the dongle stops sweeping for `listen_s` (10 s) and listens on
+  433.92, 868.3 or 915 MHz (one assigned band per turn), streaming its I/Q into rtl_433. Every sensor, remote or meter
+  rtl_433 recognises (250+ protocols) is stored with its readings; the matching detection becomes **decoded ✓** and
+  the band's "Decoded" list shows the devices. Needs `rtl-433` (install.sh installs it). An ADS-B decoder (dump1090)
+  could plug in the same way ([plugins.md](plugins.md#listeners)).
 - **USB reset:** the card's **USB reset** re-enumerates the dongle (it has no reset line of its own).
 
 ## Power

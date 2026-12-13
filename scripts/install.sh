@@ -22,6 +22,10 @@ chmod +x "$DEST/radio.sh"
 cp -r "$SRC/tools/." "$DEST/tools/"
 cp -r "$SRC/firmware" "$DEST/"
 
+if command -v apt-get >/dev/null && ! { dpkg -s librtlsdr0 && dpkg -s rtl-433; } >/dev/null 2>&1; then
+  echo "packages for RTL-SDR dongles: librtlsdr0, rtl-433"
+  sudo apt-get install -y -q librtlsdr0 rtl-433 >/dev/null || echo "  (couldn't install them; RTL-SDR support stays off until they're there)"
+fi
 [ -x "$HOME/venv/bin/python" ] || { echo "creating ~/venv"; python3 -m venv "$HOME/venv"; }
 "$HOME/venv/bin/pip" install -q -r "$SRC/requirements.txt"
 

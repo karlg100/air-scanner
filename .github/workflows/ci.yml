@@ -25,7 +25,10 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt pytest pyflakes
-          sudo apt-get install -y shellcheck
+          sudo apt-get install -y shellcheck rtl-433
+          mkdir -p tests/data
+          curl -fsSL -o tests/data/acurite_00275rm_ext.cu8 \
+            https://raw.githubusercontent.com/merbanan/rtl_433_tests/master/tests/acurite/Acurite_00275rm/ext.cu8 || true
       - name: Compile every Python file
         run: python -m compileall -q *.py tools scripts tests
       - name: Pyflakes (undefined names and other real errors)

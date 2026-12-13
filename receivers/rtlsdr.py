@@ -159,7 +159,11 @@ class RtlSdrDriver(Driver):
                 dict(key="bias_tee", label="Bias tee (5 V on the antenna)", type="toggle", default=False,
                      help="Powers an LNA or active antenna through the coax. Only on dongles that have one (RTL-SDR Blog V3/V4, NESDR Smart v5). Never with a DC-shorted antenna."),
                 dict(key="raw_every", label="Raw I/Q captures per sweep", type="number", default=2, min=0, max=10,
-                     help="Captures for burst analysis and decoders in each assigned band. 0 turns them off.")]
+                     help="Captures for burst analysis and decoders in each assigned band. 0 turns them off."),
+                dict(key="listen_s", label="rtl_433 listen time (s)", type="number", default=10, min=0, max=60,
+                     help="Sweeping pauses while the dongle listens continuously on 433.92 / 868.3 / 915 MHz and rtl_433 decodes sensors, remotes and meters (needs rtl_433: sudo apt install rtl-433). 0 turns it off."),
+                dict(key="listen_every_s", label="rtl_433 listen every (s)", type="number", default=60, min=10, max=3600,
+                     help="One assigned ISM band per turn. Most sensors transmit every 30-60 s, so longer listens catch more.")]
 
 
 class RtlSdrReceiver(Receiver):
@@ -226,11 +230,11 @@ class RtlSdrReceiver(Receiver):
         if self.gain is None: self.set_gain(30)
         return notes
 
-    def _read(self, n):
-        """n complex samples (n rounded up to a multiple of 256)."""
+    def _read(self, n, reset=True):
+        """n complex samples (n rounded up to a multiple of 256). reset=False continues the stream with no gap."""
         nbytes = ((2 * n + 511) // 512) * 512
         buf = (ctypes.c_ubyte * nbytes)(); got = ctypes.c_int(0)
-        self.L.rtlsdr_reset_buffer(self.dev)
+        if reset: self.L.rtlsdr_reset_buffer(self.dev)
         r = self.L.rtlsdr_read_sync(self.dev, buf, nbytes, ctypes.byref(got))
         if r < 0: raise DeviceGone(f"read_sync failed ({r})")
         a = np.frombuffer(buf, dtype=np.uint8, count=got.value)
@@ -256,6 +260,16 @@ class RtlSdrReceiver(Receiver):
         if fc is not None: self.tune(fc)
         x, raw = self._read(min(n or 65536, self.caps.max_iq))
         return x, RATES[self.rate], raw
+
+    def stream(self, fc, rate, seconds, chunk=131072):
+        """Gap-free I/Q straight from the dongle's USB stream."""
+        import time
+        self._set_rate(rate)
+        if fc is not None: self.tune(fc)
+        end = time.time() + seconds; first = True
+        while time.time() < end:
+            x, raw = self._read(chunk, reset=first); first = False
+            yield x, raw
 
     def iq_plan(self, lo, hi):
         span = hi - lo; c = (lo + hi) / 2

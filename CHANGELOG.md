@@ -25,6 +25,15 @@ The full narrative, with measurements and dead ends, is in [docs/history.md](doc
   - Sweep plans keep LOs off expected signals.
 - **Hardware panel built from the plugins:** receiver cards, settings forms validated against each plugin's schema,
   plugin actions, and job progress for any device; the touchscreen prompts for any new device.
+- **rtl_433 decoding** on the 433/868/915 MHz bands: the receiver listens continuously for `listen_s` every
+  `listen_every_s` and streams I/Q into rtl_433. Decodes go to a `decodes` table; matching detections become
+  **decoded ✓** and each band lists the decoded devices with their readings. Listeners are a plugin hook
+  (`api.add_listener`).
+- **Supervisor fixes from the first run on the Pi:**
+  - a CH340 ESP32 that ignores the gentle probe gets a reset-then-SYNC, the way the scanner connects;
+  - failed probes are retried after a minute;
+  - pruning deletes in small batches so workers never hit "database is locked".
+- **Hardware list** shows which bands each receiver covers.
 - **I/Q analysis** groups bursts at 5 kHz resolution for narrow captures (was 0.5 MHz always).
 - **Install:** librtlsdr, an RTL-SDR TV-driver blacklist, udev rules for receivers, `dialout`/`plugdev` groups; the
   old capture units are removed.

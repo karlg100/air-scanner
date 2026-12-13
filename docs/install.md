@@ -20,7 +20,7 @@ A Pi 5 should work the same way; it has more headroom for decoding and a much be
 
 ```sh
 sudo apt install -y git python3-venv python3-numpy python3-pygame python3-evdev python3-serial \
-                    uhubctl iw rfkill bluez librtlsdr0      # librtlsdr0: only for RTL-SDR dongles
+                    uhubctl iw rfkill bluez librtlsdr0 rtl-433   # the last two: RTL-SDR dongles and rtl_433 decoding (install.sh adds them)
 python3 -m venv ~/venv
 ~/venv/bin/pip install -r requirements.txt     # numpy, pyserial, esptool
 ```

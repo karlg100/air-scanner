@@ -154,7 +154,9 @@ log with `tools/c5_log.py`. [hardware.md](hardware.md#when-a-receiver-stops-answ
 2. It appears as `rtl0` and takes the 433, 868, 915 and 1090 MHz bands. Each gets its own panel on the page. Use the
    band chips at the top to show or hide them.
 3. **What's on the air** lists what the classifier sees: 433.92 MHz remotes and sensors, Z-Wave, LoRaWAN channels,
-   aircraft on 1090 MHz, and unidentified signals with their width and duty cycle.
+   aircraft on 1090 MHz, and unidentified signals with their width and duty cycle. Sensors that rtl_433 decodes show as
+   **decoded ✓** with their name, ID and readings (temperature, humidity, battery, …), and the band's **Decoded** list
+   shows every device heard. Raise **rtl_433 listen time** on the dongle's card to catch more of them.
 4. Drag across a signal and choose **Capture I/Q** to measure its bursts and save the samples as SigMF for rtl_433,
    inspectrum or URH.
 5. If signals look a few kHz off, set **Frequency correction (ppm)** on the dongle's card.

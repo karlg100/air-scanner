@@ -335,7 +335,7 @@ class Supervisor:
         """Delete data older than KEEP_DAYS in small batches, so the scanners never wait long for the database. Whatever
         doesn't fit in this pass's time budget goes next hour."""
         cut = time.time() - KEEP_DAYS * 86400; t_end = time.time() + budget_s
-        for t in ("sweeps", "metrics", "band_sweeps", "rawcap", "modem_survey", "modem_label", "modem_zsurvey"):
+        for t in ("sweeps", "metrics", "band_sweeps", "rawcap", "modem_survey", "modem_label", "modem_zsurvey", "decodes"):
             while time.time() < t_end:
                 n = self.db.execute(f"DELETE FROM {t} WHERE rowid IN (SELECT rowid FROM {t} WHERE ts < ? LIMIT ?)", (cut, batch)).rowcount
                 self.db.commit()
