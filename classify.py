@@ -585,7 +585,9 @@ def generic_band(g, M, X, band, is_claimed=lambda a, b: False):
     import bands as BD
     known = (BD.BANDS.get(band) or {}).get("known") or []
     step = g.step
-    base = float(np.percentile(np.median(M, 0), 20))
+    # The floor is measured on the peak-hold spectrum, the one being thresholded: on a real RTL-SDR peak-hold noise sits
+    # 10-14 dB above the average spectrum's floor, which made whole busy bands (FM, NOAA) look like one signal.
+    base = float(np.percentile(np.median(X, 0), 20))
     x_p90 = np.percentile(X, 90, 0)
     hot = np.where(x_p90 - base >= 8)[0]
     if not len(hot): return []
