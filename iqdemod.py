@@ -276,6 +276,12 @@ def _fsk(z, fs, bw, smooth=None):
     share = [float(np.mean(lab4 == j)) for j in range(4)]
     # 4-FSK has four evenly spaced, well-used levels; a 2-FSK split four ways gives two tight pairs and a big gap
     four = r4 < 0.45 * r2 and gaps.max() < 1.6 * max(gaps.min(), 1e-9) and min(share) > 0.12
+    if four:                                                 # 4-FSK piles samples up at the middle levels; Gaussian 2-FSK (BLE,
+        h, e = np.histogram(ifr, bins=40, range=(c4[0] - gaps.min() / 2, c4[3] + gaps.min() / 2))   # many sensors) is flat there
+        dens = lambda f: h[min(len(h) - 1, max(0, int(np.searchsorted(e, f) - 1)))]
+        for j in (1, 2):
+            valley = max(dens((c4[j - 1] + c4[j]) / 2), dens((c4[j] + c4[j + 1]) / 2))
+            if dens(c4[j]) < 1.8 * max(valley, 1): four = False
     if four:                                                 # Gaussian-filtered 2-FSK (BLE, many sensors) only passes through
         ch4 = np.flatnonzero(np.diff(lab4)) + 1              # the middle frequencies; real 4-FSK holds them for whole symbols
         st4 = np.concatenate([[0], ch4]); ln4 = np.diff(np.concatenate([st4, [len(lab4)]]))
