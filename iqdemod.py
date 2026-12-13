@@ -276,12 +276,22 @@ def _fsk(z, fs, bw, smooth=None):
     share = [float(np.mean(lab4 == j)) for j in range(4)]
     # 4-FSK has four evenly spaced, well-used levels; a 2-FSK split four ways gives two tight pairs and a big gap
     four = r4 < 0.45 * r2 and gaps.max() < 1.6 * max(gaps.min(), 1e-9) and min(share) > 0.12
+    if four:                                                 # Gaussian-filtered 2-FSK (BLE, many sensors) only passes through
+        ch4 = np.flatnonzero(np.diff(lab4)) + 1              # the middle frequencies; real 4-FSK holds them for whole symbols
+        st4 = np.concatenate([[0], ch4]); ln4 = np.diff(np.concatenate([st4, [len(lab4)]]))
+        inner = [L for s_, L in zip(st4[1:-1], ln4[1:-1]) if lab4[s_] in (1, 2)]
+        outer = [L for s_, L in zip(st4[1:-1], ln4[1:-1]) if lab4[s_] in (0, 3)]
+        if outer:                                            # count only visits lasting half a typical outer run or more
+            mo = float(np.median(outer))
+            long_in = sum(L >= 0.5 * mo for L in inner); long_out = sum(L >= 0.5 * mo for L in outer)
+            if long_in < 0.3 * long_out: four = False
     if (c2[1] - c2[0]) < 4 * r2 and not four: return dict(levels=1, note="no clear frequency levels: not FSK", spread_khz=round(float(np.std(ifr)) / 1e3, 2))
     cc = c4 if four else c2
     lab = np.argmin(np.abs(ifr[:, None] - cc[None, :]), 1)
     ch = np.flatnonzero(np.diff(lab)) + 1
     st = np.concatenate([[0], ch]); ln = np.diff(np.concatenate([st, [len(lab)]]))
     runs = ln[1:-1] if len(ln) > 2 else ln
+    runs = runs[runs >= 0.3 * np.median(runs)] if len(runs) else runs      # brief visits while passing between levels
     out = dict(levels=4 if four else 2, freqs_khz=[round(float(c) / 1e3, 2) for c in cc], deviation_khz=round(float((cc[-1] - cc[0]) / 2) / 1e3, 2))
     if len(runs) < 4: out["note"] = "too few transitions to find the symbol rate"; return out
     base = float(np.percentile(runs, 15))
@@ -296,6 +306,9 @@ def _fsk(z, fs, bw, smooth=None):
     for s, L in zip(st, ln):
         k = int(round(L / base))
         if k: syms.append(str(int(lab[s])) * k)
+    mid = [int(round(L / base)) for L in ln[1:-1]]
+    if sum(mid) >= 4:                                         # rate over the whole middle, transitions included
+        out["symbol_rate_kbaud"] = round(fs * sum(mid) / float(np.sum(ln[1:-1])) / 1e3, 3)
     s = "".join(syms)
     if out["levels"] == 2:
         b = _bits_out(list(s)); m = re.search(r"(?:10){6,}1?|(?:01){6,}0?", s)

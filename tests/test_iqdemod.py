@@ -110,3 +110,28 @@ def test_noisy_signals_still_decode(tmp_path):
           868.0, -100e3, 867.85, 867.95, noise=20, seed=201)
     f = iqdemod.demodulate(iqdemod.load(str(tmp_path), "20260101-000008"))
     assert f["mode"] == "fsk" and f["hex"] == "aaaaaaaa2dd4c0ffee42"
+
+
+def gfsk(b, baud=50e3, dev=25e3, bt=0.5):
+    sps = int(FS / baud); sym = np.repeat(np.array([1.0 if c == "1" else -1.0 for c in b]), sps)
+    t = np.arange(-2 * sps, 2 * sps + 1) / sps; g = np.exp(-(2 * np.pi ** 2 * bt ** 2) * t ** 2 / np.log(2)); g /= g.sum()
+    return np.exp(1j * 2 * np.pi * np.cumsum(np.convolve(sym, g, "same") * dev) / FS)
+
+
+def fsk4(sy, baud=25e3, dev=30e3):
+    lv = {"0": -3, "1": -1, "2": 1, "3": 3}
+    f = np.repeat(np.array([lv[c] for c in sy], float) * dev / 3, int(FS / baud))
+    return np.exp(1j * 2 * np.pi * np.cumsum(f) / FS)
+
+
+def test_gaussian_fsk_is_two_level_and_real_4fsk_is_four(tmp_path):
+    w = bits("aaaaaaaa2dd4c0ffee42")
+    store(tmp_path, "20260101-000009", np.concatenate([np.zeros(3000, np.complex64), gfsk(w), np.zeros(3000, np.complex64)]),
+          868.0, -100e3, 867.85, 867.95)
+    r = iqdemod.demodulate(iqdemod.load(str(tmp_path), "20260101-000009"))
+    assert r["levels"] == 2 and r["hex"] == "aaaaaaaa2dd4c0ffee42"
+    sy = "0123" * 4 + "3102201330211230"
+    store(tmp_path, "20260101-000010", np.concatenate([np.zeros(3000, np.complex64), fsk4(sy), np.zeros(3000, np.complex64)]),
+          868.0, -100e3, 867.85, 867.95)
+    r = iqdemod.demodulate(iqdemod.load(str(tmp_path), "20260101-000010"))
+    assert r["levels"] == 4 and sy in r["symbols"] and abs(r["symbol_rate_kbaud"] - 25) < 1.5
