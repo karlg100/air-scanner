@@ -1486,14 +1486,14 @@ def hw_status(force=False):
                  ["Note", "Its own transmissions show on its channel. Use 'Quiet Pi radio' for clean captures."]],
         config=[], actions=[dict(id="quiet15", label="Quiet radio 15 min")] if not qon else [dict(id="radio_on", label="Radio on now")]))
     # Touchscreen
-    fb = os.path.exists("/dev/fb1"); touch = "stmpe" in (_read("/proc/bus/input/devices", "") or "")
-    bls = [d for d in (os.listdir("/sys/class/backlight") if os.path.isdir("/sys/class/backlight") else [])]
-    bl_off = bool(bls) and _read(f"/sys/class/backlight/{bls[0]}/bl_power") not in (None, "0")
+    import screenctl
+    fb = screenctl.find_fb(); touch = "stmpe" in (_read("/proc/bus/input/devices", "") or "")
+    lit = screenctl.screen_on(); bl_off = lit is False
     tst = "absent" if not fb else "ok" if svc["airscan-tft"] == "active" else "warn"
     out.append(dict(id="tft", name="Touchscreen", title="PiTFT 3.5\" touchscreen", state=tst,
         summary={"ok": "screen off" if bl_off else "running", "warn": "app " + svc["airscan-tft"], "absent": "display not found"}[tst],
-        details=[["Display", "/dev/fb1 480×320" if fb else "missing"], ["Touch", "stmpe-ts" if touch else "not found"],
-                 ["Backlight", "off" if bl_off else "on" if bls else "–"], ["App service", svc["airscan-tft"]]],
+        details=[["Display", f"{fb['dev']} ({fb['name']}) {fb['size']}" if fb else "missing"], ["Touch", "stmpe-ts" if touch else "not found"],
+                 ["Backlight", "off" if bl_off else "on" if lit else "–"], ["App service", svc["airscan-tft"]]],
         config=[], actions=[dict(id="restart", label="Restart app"), dict(id="backlight", label="Turn screen on" if bl_off else "Turn screen off")]))
     # Power
     P = throttled() or {}
@@ -1624,11 +1624,12 @@ def hw_action(body):
     if dev == "tft" and act == "restart":
         _sh(["sudo", "-n", "systemctl", "restart", "airscan-tft"], timeout=30); return dict(ok=True)
     if dev == "tft" and act == "backlight":
-        bls = os.listdir("/sys/class/backlight") if os.path.isdir("/sys/class/backlight") else []
-        if not bls: raise ValueError("no backlight control")
-        off = _read(f"/sys/class/backlight/{bls[0]}/bl_power") not in (None, "0")
-        subprocess.run(["sudo", "-n", "tee", f"/sys/class/backlight/{bls[0]}/bl_power"], input="0" if off else "1", text=True, capture_output=True, timeout=5)
-        return dict(ok=True, screen="on" if off else "off")
+        import screenctl
+        lit = screenctl.screen_on()
+        if lit is None: raise ValueError("no backlight control")
+        done = screenctl.set_screen(not lit)
+        if not all(done.values()): raise ValueError("couldn't switch " + ", ".join(k for k, v in done.items() if not v))
+        return dict(ok=True, screen="off" if lit else "on")
     if dev == "wifi" and act == "quiet15": return quiet_start(15)
     if dev == "wifi" and act == "radio_on": return quiet_end()
     raise ValueError("unknown device or action")

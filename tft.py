@@ -15,6 +15,7 @@ os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
 os.environ.setdefault("SDL_NO_SIGNAL_HANDLERS", "1")   # SDL would otherwise swallow SIGTERM and systemd can't stop us
 import numpy as np
 import pygame
+import screenctl
 
 API = os.environ.get("AIRSCAN_API", "http://127.0.0.1:8080")
 W, H = 480, 320
@@ -133,7 +134,7 @@ class Output:
                 name = open(f"/sys/class/graphics/{d}/name").read().strip().lower()
             except OSError:
                 continue
-            if any(k in name for k in ("hx8357", "pitft", "panel", "mipi")) or os.environ.get("AIRSCAN_FB") == d:
+            if any(k in name for k in screenctl.FB_NAMES) or os.environ.get("AIRSCAN_FB") == d:
                 self.dev = f"/dev/{d}"
                 self.bpp = int(open(f"/sys/class/graphics/{d}/bits_per_pixel").read())
                 vw, vh = map(int, open(f"/sys/class/graphics/{d}/virtual_size").read().split(","))
@@ -806,7 +807,7 @@ class App:
     def on_up(self, x, y):
         px, py, pt = self.press or (x, y, time.time()); self.press = None
         long_press = time.time() - pt > 2.5; tap = abs(x - px) < 14 and abs(y - py) < 14
-        if self.screen_off:
+        if self.screen_off or screenctl.screen_on() is False:     # off here, or from the web page: a touch wakes it
             self.screen_off = False; self.backlight(True); self.dirty = True; return
         if self.cal_pts is not None:
             self.cal_raw.append(self.last_raw)
@@ -936,8 +937,8 @@ class App:
     def start_calibration(self):
         self.panel = None; self.cal_pts = [(30, 30), (W - 30, 30), (W - 30, H - 30), (30, H - 30), (W // 2, H // 2)]; self.cal_raw = []; self.dirty = True
     def backlight(self, on):
-        for b in (os.listdir("/sys/class/backlight") if os.path.isdir("/sys/class/backlight") else []):
-            os.system(f"echo {0 if on else 1} | sudo -n tee /sys/class/backlight/{b}/bl_power >/dev/null 2>&1")
+        try: screenctl.set_screen(on)          # both backlight signals (see screenctl.py)
+        except Exception as e: print(f"tft: backlight: {e}", flush=True)
 
     def loop(self):
         last = 0
