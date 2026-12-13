@@ -458,7 +458,7 @@ def classify(mean, mx, f_lo, step, ts=None, band="wifi", aps=None):
 HALOW_W = (1.0, 2.0, 4.0, 8.0, 16.0)
 
 
-def ism900(g, M, X, thr=8.0):
+def ism900(g, M, X, thr=12.0):
     """902-928 MHz: what a single sweep can't show. A frequency-hopping network lights a different narrow channel each
     time it transmits, so over many sweeps it appears as many slots, each lit now and then. Their grid and widths tell
     utility-meter broadcasts (Itron ERT: narrow, 910-920 MHz), LoRa/Meshtastic (125 kHz chirps on LoRaWAN's 200 kHz grid)
@@ -469,7 +469,8 @@ def ism900(g, M, X, thr=8.0):
     if M.shape[0] < 5 or sel.sum() < 20: return out
     f = g.f[sel]; Xs = X[:, sel]; step = g.step
     base_r = np.median(Xs, 1, keepdims=True)                  # each sweep's own peak-hold noise level: peak-hold noise
-    hot = Xs - base_r >= thr                                   # sits well above the average spectrum's (sweeps x bins)
+    hot = Xs - base_r >= thr                                   # sits well above the average spectrum's (sweeps x bins).
+    # 12 dB: on a real RTL-SDR, ~0.2% of noise bins reach 8 dB over the row median, enough to fake a hopping pattern
     duty = hot.mean(0)
     # --- wide flat bursty blocks: HaLow ---
     wide_runs = []
