@@ -11,7 +11,7 @@ links, and prices and listings change, so any equivalent part works.
 | --- | --- | --- | --- | --- |
 | **Seeed Studio XIAO ESP32-C5** (the main receiver) | 2200–2650 and 5150–5900 MHz | **Wi-Fi 2.4 GHz**, **Wi-Fi 5 GHz** (all UNII-1…4 channels), **n41** up to 2650 MHz (partial) | Its own Wi-Fi radio surveys networks (SSIDs, channels, clients, dBm) and its 802.15.4 radio surveys **Zigbee / Thread**: the "radio ✓" confirmations and the dBm calibration. Native USB-C. | [Amazon](https://www.amazon.com/clp/B0GWQ8K461) · [pre-soldered](https://www.amazon.com/clp/B0GWPZR8C6) · [3-pack](https://www.amazon.com/Studio-ESP32-C5-Development-Bluetooth-Projects/dp/B0HMR2FVG6) |
 | ESP32 dev board with CH340 (optional) | 1850–2850 MHz | **Wi-Fi 2.4 GHz**, **DECT** (EU + US), **n41** (all of it) | Raw captures decoded for Wi-Fi, BLE, Zigbee and DECT. Any original ESP32 (ESP32-WROOM-32) with a USB-serial chip works. | [Amazon (AITRIP 3-pack)](https://www.amazon.com/AITRIP-Development-Microcontroller-Integrated-Amplifiers/dp/B0B19KRPRC) |
-| RTL-SDR dongle (optional): Nooelec NESDR SMArt v5 | about 24–1766 MHz (RTL2832U + R820T2/R860, 0.5 ppm TCXO) | **433 MHz ISM**, **868 MHz ISM** (EU), **915 MHz ISM** (US), **1090 MHz ADS-B**; focus mode anywhere in its range. **Not 2.4 or 5 GHz, DECT or n41.** | rtl_433 decodes sensors, remotes and meters on the ISM bands ("decoded ✓"). The listing says 100 kHz–1.75 GHz; below 24 MHz it needs direct-sampling mode, which the plugin doesn't use yet. Any RTL2832U + R820T2 dongle works. | [Amazon](https://www.amazon.com/dp/B01HA642SW) |
+| RTL-SDR dongle (optional): Nooelec NESDR SMArt v5 | about 24–1766 MHz (RTL2832U + R820T2/R860, 0.5 ppm TCXO) | **433 MHz ISM**, **868 MHz ISM** (EU), **915 MHz ISM** (US), **1090 MHz ADS-B**; focus mode anywhere in its range. **Not 2.4 or 5 GHz, DECT or n41.** | rtl_433 decodes sensors, remotes and meters on the ISM bands ("decoded ✓"). Also 0.1–28.8 MHz (HF) by direct sampling, which the plugin switches in below 24 MHz (see below). Any RTL2832U + R820T2 dongle works. | [Amazon](https://www.amazon.com/dp/B01HA642SW) |
 | The Pi's own Bluetooth (built in) | 2.4 GHz | (not a sweeping receiver) | Passive **BLE** scan: devices, makers, RSSI | – |
 
 ### Everything else
@@ -111,6 +111,26 @@ or repeating signals show clearly. Very rare short bursts can be missed.
   the band's "Decoded" list shows the devices. Needs `rtl-433` (install.sh installs it). An ADS-B decoder (dump1090)
   could plug in the same way ([plugins.md](plugins.md#listeners)).
 - **USB reset:** the card's **USB reset** re-enumerates the dongle (it has no reset line of its own).
+
+### Which dongle
+
+They all use the same RTL2832U chip and the same 8-bit samples. What differs is the tuner in front of it, how they
+reach HF, and the extras. The plugin reads the model from the USB descriptor and shows it on the hardware card.
+
+| | HF (below 24 MHz) | Tuner range | Bias tee | Notes |
+| --- | --- | --- | --- | --- |
+| **Nooelec NESDR SMArt v5** | Direct sampling (Q branch), 0.1–28.8 MHz: **on automatically** | R820T2, 24–1766 MHz | none | 0.5 ppm TCXO, aluminium case. v1–v4 SMArts have no HF; the v5 has a logo on the back and its USB descriptor says "NESDR SMArt v5" |
+| Nooelec NESDR SMArTee | none | R820T2, 25–1750 MHz | always on (can't be switched off) | For powering an LNA; never use a DC-shorted antenna |
+| Nooelec NESDR SMArt XTR / SMArTee XTR | none | E4000, 55–2300 MHz, gap near 1100–1250 | none / always on | Goes higher (to 2.3 GHz), weaker below 500 MHz, not recommended for ADS-B |
+| RTL-SDR Blog V3 | Direct sampling, 0.5–28.8 MHz: on automatically | R820T2, 24–1766 MHz | switchable | Same idea as the SMArt v5 |
+| **RTL-SDR Blog V4** | **Built-in upconverter**, 0.5–28.8 MHz: switched in automatically | R828D, 24–1766 MHz | switchable | The best HF of these: tuner gain applies on HF, input filtering, notches for AM and FM broadcast. Needs a librtlsdr with V4 support (the RTL-SDR Blog build, or osmocom from 2024 on); the card says if the installed one can't switch HF in |
+
+**Direct sampling vs the V4's upconverter.** Direct sampling feeds the antenna straight into the RTL chip's ADC. It
+needs no extra hardware, but it has no gain control and no filtering. Strong stations between 14.4 and 28.8 MHz also
+show up mirrored below 14.4 MHz, and it needs a long wire or a proper HF antenna (the stock whip hears little).
+The V4 mixes HF up into the tuner's range, so it gets the tuner's gain, filtering and lower noise. Setting:
+**HF by direct sampling** (Automatic / On / Off) on the dongle's hardware card. An external upconverter such as the
+Ham It Up is set with **Upconverter offset** instead.
 
 ## Power
 
