@@ -207,6 +207,36 @@ def satdump_decode(path, meta, put):
     put(state="decoded" if got else "no pictures", pictures=got, log_tail=None if got else tail, rc=r.returncode)
     log.info("satdump: %d pictures from %s (rc %s)", len(got), os.path.basename(path), r.returncode)
 
+
+class SessionWatch:
+    """While a listening session or recording streams, report its state and notice when it's stopped or changed, on
+    its own thread and database connection: a database write that waits on another process must never hold up the
+    reads from the dongle (its USB buffer overflows and the audio falls behind)."""
+    KEYS = ("id", "mhz", "mode", "pi", "squelch", "decoder")
+
+    def __init__(self, worker, a, st, every=1.0):
+        self.w, self.a, self.st, self.every = worker, a, st, every
+        self.ended = False; self._quit = threading.Event()
+        self.t = threading.Thread(target=self.run, daemon=True); self.t.start()
+
+    def run(self):
+        c = open_db()
+        try:
+            while not self._quit.wait(self.every):
+                try:
+                    meta_set(c, "audio_state", dict(self.st))
+                    now = meta_get(c, "audio")
+                    if not (now and now.get("rx") == self.w.dev and float(now.get("until") or 0) > time.time()
+                            and all(now.get(k) == self.a.get(k) for k in self.KEYS)):
+                        self.ended = True; return
+                except Exception as e:
+                    log.debug("session watch: %s", e)
+        finally:
+            c.close()
+
+    def close(self):
+        self._quit.set(); self.t.join(timeout=5)
+
 class Ctx:
     """What a receiver's extras (Receiver.jobs()) get to work with."""
     def __init__(self, w):
@@ -475,7 +505,7 @@ class Worker:
         self.state("listening", info=f"{a['mhz']:g} MHz {mode}" + (f" ({a.get('label') or a['decoder']})" if dec else ""))
         st = dict(id=a["id"], rx=self.dev, mhz=a["mhz"], mode=mode, state="playing", pi=bool(play), started=time.time(),
                   decoder=a.get("decoder"), label=a.get("label"), rec=a.get("rec"))
-        t_check = 0.0; n_out = 0
+        t_check = 0.0; n_out = 0; watch = SessionWatch(self, a, st)
         try:
             for x, _raw in self.rx.stream(fc, rate, max(1.0, float(a["until"]) - time.time()), chunk=32768):
                 pcm16 = dem.process(x); pcm = pcm16.tobytes(); n_out += len(pcm) // 2
@@ -488,9 +518,9 @@ class Worker:
                     t_check = time.monotonic()
                     st.update(level_db=dem.level_db, squelch_open=dem.open if dem.squelch else None, seconds=round(n_out / audio.FS_AUDIO, 1), ts=time.time())
                     if dec: st["pictures"] = dec.status()
-                    meta_set(self.db, "audio_state", st)
-                    if not self._same_session(a): break
+                    if self.stop or watch.ended: break
         finally:
+            watch.close()
             sock.close()
             if dec: dec.close()
             if play:
@@ -522,7 +552,7 @@ class Worker:
         self.state("listening", info=f"recording {a['mhz']:g} MHz" + (f" ({a['label']})" if a.get("label") else ""))
         st = dict(id=a["id"], rx=self.dev, mhz=a["mhz"], mode="iq", state="recording", started=time.time(), label=a.get("label"), rec=a.get("rec"))
         log.info("recording I/Q: %.4f MHz at %g kS/s on %s -> %s", a["mhz"], fs / 1e3, self.dev, name)
-        n = 0; t_check = 0.0; peak = 0.0
+        n = 0; t_check = 0.0; peak = 0.0; watch = SessionWatch(self, a, st)
         try:
             with open(path, "wb") as f:
                 for x, raw in self.rx.stream(float(a["mhz"]), rate, max(1.0, float(a["until"]) - time.time()), chunk=65536):
@@ -532,9 +562,10 @@ class Worker:
                     if time.monotonic() - t_check >= 1.0 or self.stop:
                         t_check = time.monotonic()
                         lvl = float(np.mean(np.abs(x) ** 2)) if len(x) else 0.0; peak = max(peak, lvl)
-                        st.update(seconds=round(n / fs, 1), mb=round(2 * n / 1e6, 1), ts=time.time()); meta_set(self.db, "audio_state", st)
-                        if not self._same_session(a): break
+                        st.update(seconds=round(n / fs, 1), mb=round(2 * n / 1e6, 1), ts=time.time())
+                        if self.stop or watch.ended: break
         finally:
+            watch.close()
             put(state="recorded", seconds=round(n / fs, 1), bytes=2 * n, ended=time.time())
             st.update(state="stopped", ts=time.time()); meta_set(self.db, "audio_state", st)
             log.info("recording I/Q: %.0f s, %.0f MB", n / fs, 2 * n / 1e6)
