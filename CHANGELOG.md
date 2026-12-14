@@ -13,6 +13,12 @@ The full narrative, with measurements and dead ends, is in [docs/history.md](doc
     when it's installed.
   - Pictures section and ⏱ Recordings dialog on the page. MCP: `list_pictures`, `get_picture` (returns the image),
     `list_recordings`, `schedule_recording`, `delete_recording`; `play_on_pi_speaker` can decode.
+- **Fix: audio fell behind on a Pi 3.** The RTL-SDR's stream read and processed on one thread, and read_sync drops
+  what arrives while it isn't being called: about a quarter of the samples at 250 kS/s. A reader thread now keeps the
+  transfers going (measured 0.99 of real time, was 0.73). `audio_state` reports `load` and `realtime`.
+- **Fix: phone layout.** A band's description in the sticky bar wrapped into a tall column that covered half the
+  screen; it's now one truncated line on wide screens and hidden on phones. The Bands buttons, Recordings dialog and
+  pictures also fit a phone.
 - **Listen to stations:** AM, FM broadcast, FM voice and SSB, in the browser (Web Audio, nothing to install) or on the
   Pi's headphone jack.
   - Demodulation is plain numpy at 250 kS/s (`audio.py`) in the receiver's worker, which pauses its sweeps meanwhile.
