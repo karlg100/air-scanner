@@ -1519,7 +1519,28 @@ def classify_timeline(band, t0, t1):
     if band in ("wifi", "wifi5"):
         try: boxes = cross_check_radio(boxes, band, t0, t1)
         except Exception: pass
+    if band in SURVEYS:                       # the survey also lists what the bands inside its range found
+        for k, B in survey_parts(band, m):
+            try: sub = classify_timeline(k, t0, t1)["boxes"]
+            except Exception: continue
+            boxes += [dict(b, src_band=k) for b in sub if B["f_lo"] <= b["center"] <= B["f_hi"]]
     return dict(band=band, chunk_s=chunk, t0=t0, t1=t1, boxes=boxes)
+
+
+SURVEYS = ("survey", "hfsurvey")
+
+
+def survey_parts(band, m=None):
+    """The bands swept inside a survey's range (currently assigned to a receiver): their sweeps and detections are
+    shown in the survey's waterfall and list too, at their own (finer, more frequent) sweeps."""
+    S = BD.BANDS.get(band)
+    if not S: return []
+    if m is None:
+        c = db()
+        try: m = dict(c.execute("SELECT key, value FROM meta"))
+        finally: c.close()
+    on = BD.read_assign(m)
+    return [(k, B) for k, B in BD.BANDS.items() if k not in SURVEYS and on.get(k) and B["f_lo"] < S["f_hi"] and B["f_hi"] > S["f_lo"]]
 
 def quiet_end():
     now = time.time()
@@ -2093,7 +2114,8 @@ def meta(c):
 
 def enc(a, lo=0.0, hi=127.5):
     """Quantise dB to uint8 at 0.5 dB steps for compact transfer."""
-    q = np.clip(np.round((np.asarray(a, dtype=np.float32) - lo) * 2), 0, 255).astype(np.uint8)
+    a = np.asarray(a, dtype=np.float32)
+    q = np.where(np.isnan(a), 255, np.clip(np.round((np.nan_to_num(a) - lo) * 2), 0, 254)).astype(np.uint8)   # 255: no data
     return base64.b64encode(q.tobytes()).decode()
 
 def band_rows(c, band, col, t0=None, limit=None, t1=None):
@@ -2108,6 +2130,7 @@ def band_rows(c, band, col, t0=None, limit=None, t1=None):
 
 def waterfall(c, t0, t1, rows, kind, band="wifi"):
     col = "max" if kind == "max" else "mean"
+    if band in SURVEYS: return survey_waterfall(c, t0, t1, rows, kind, band)
     data = band_rows(c, band, col, t0, t1=t1)
     if not data:
         return dict(t0=t0, t1=t1, rows=[])
@@ -2121,6 +2144,41 @@ def waterfall(c, t0, t1, rows, kind, band="wifi"):
         v = blk.max(0) if kind == "max" else 10 * np.log10((10 ** (blk / 10)).mean(0))
         out.append([float(edges[b]), float(edges[b + 1]), enc(v)])
     return dict(t0=t0, t1=t1, rows=out)
+
+def survey_waterfall(c, t0, t1, rows, kind, band):
+    """The survey's own sweeps (every few minutes, whole range) with the bands being swept inside it filled in at their
+    own times: a row where only those bands were swept shows them, and leaves the rest empty (255 = no data)."""
+    col = "max" if kind == "max" else "mean"
+    S = BD.BANDS[band]
+    own = band_rows(c, band, col, t0, t1=t1)
+    n = len(np.frombuffer(own[0][1], np.float16)) if own else int(round((S["f_hi"] - S["f_lo"]) / S["step"])) + 1
+    m = dict(c.execute("SELECT key, value FROM meta"))
+    parts = []
+    for k, B in survey_parts(band, m):
+        pr = band_rows(c, k, col, t0, t1=t1)
+        if not pr: continue
+        nb = len(np.frombuffer(pr[0][1], np.float16))
+        f = B["f_lo"] + np.arange(nb) * B["step"]
+        ix = np.round((f - S["f_lo"]) / S["step"]).astype(int); ok = (ix >= 0) & (ix < n)
+        parts.append((np.array([r[0] for r in pr]), np.stack([np.frombuffer(r[1], np.float16).astype(np.float32) for r in pr]), ix, ok))
+    if not own and not parts: return dict(t0=t0, t1=t1, rows=[])
+    edges = np.linspace(t0, t1, rows + 1)
+    acc = {}
+    def put(ts, V, ix=None, ok=None):
+        idx = np.clip(np.searchsorted(edges, ts, side="right") - 1, 0, rows - 1)
+        for b in np.unique(idx):
+            blk = V[idx == b]
+            v = blk.max(0) if kind == "max" else 10 * np.log10((10 ** (blk / 10)).mean(0))
+            row = acc.setdefault(int(b), np.full(n, np.nan, np.float32))
+            if ix is None: np.fmax(row, v, out=row)
+            else: np.fmax.at(row, ix[ok], v[ok])
+    if own:
+        V = np.stack([np.frombuffer(r[1], np.float16).astype(np.float32) for r in own])
+        if V.shape[1] == n: put(np.array([r[0] for r in own]), V)
+    for ts, V, ix, ok in parts: put(ts, V, ix, ok)
+    return dict(t0=t0, t1=t1, rows=[[float(edges[b]), float(edges[b + 1]), enc(acc[b])] for b in sorted(acc)],
+                parts=[k for k, _ in survey_parts(band, m)])
+
 
 def latest(c, band="wifi"):
     n = 20 if band == "wifi" else 4

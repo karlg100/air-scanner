@@ -3,6 +3,16 @@
 The full narrative, with measurements and dead ends, is in [docs/history.md](docs/history.md).
 
 ## Unreleased (dev)
+- **Fix: sensors and remotes missed.** The classifier only counted bins over the floor in 10% of sweeps; a 433 MHz
+  sensor that a sweep catches about one time in ten (a few ms every minute or so) slipped under it. Bins well over the
+  floor in at least 3% of sweeps (two or more) now count as a bursty signal. On the Pi this finds the 433.93 MHz
+  device and ADS-B bursts that were missing.
+- **Spectrum tags for every detection:** each detected signal gets a tag on its spectrum (♪ audio, IMG pictures, CW,
+  BLE, ? unidentified, • known). Hover shows the same details card as the waterfall (with ▶ to play audio); click pins
+  it and highlights it everywhere; **In the list** jumps to it in the detection list. The waterfall's card can be
+  clicked into now too.
+- **Survey:** its waterfall fills in the bands being swept inside its range at their own sweeps (empty where nothing
+  was swept), and its detection list includes what those bands found ("found in …").
 - **Bands dialog:**
   - Filter by what a receiver can tune (tap a receiver, or **Show bands**) and by how well its antenna suits the band.
     Bands no receiver here can tune are hidden unless you ask for them.
