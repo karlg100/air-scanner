@@ -126,9 +126,19 @@ h1{font-size:20px;margin:0;font-weight:650;letter-spacing:-.01em}
 .bdlg-h{display:flex;align-items:center;justify-content:space-between;padding:12px 16px 4px}
 .bdlg-h h3{margin:0;font-size:16px}
 .bdlg-x{font:inherit;border:0;background:none;color:var(--muted);font-size:18px;cursor:pointer}
-.bdlg-rx{display:flex;gap:8px;flex-wrap:wrap;padding:4px 16px 8px}
+.bdlg-rx{display:flex;gap:8px;flex-wrap:wrap;padding:4px 16px 8px;flex-shrink:0}
+.bdlg-f{flex-shrink:0}
 .bdlg-rx .rxc{border:1px solid var(--line);border-radius:9px;padding:5px 9px;font-size:12px;color:var(--muted)}
 .bdlg-rx .rxc b{color:var(--ink);font-size:13px}
+.bdlg-rx .rxc{display:flex;flex-direction:column;gap:4px;min-width:0}
+.bdlg-rx .rxc.sel{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset}
+.rxpick{all:unset;cursor:pointer;color:var(--muted)}.rxpick:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.rxant{display:flex;gap:6px;align-items:center}
+.rxant select,.bdlg-sel select{font:inherit;font-size:12.5px;padding:3px 6px;border:1px solid var(--line);border-radius:7px;background:var(--bg);color:var(--ink);max-width:100%;min-width:0}
+.bdlg-f2{padding-top:0}
+.bdlg-f:has(+ .bdlg-f2){border-bottom:0}
+.bdlg-sel{display:flex;gap:6px;align-items:center;font-size:12.5px;color:var(--muted);min-width:0}
+.bdlg-hidden{padding:10px 0 4px;font-size:12px}
 .bdlg-f{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:0 16px 8px;border-bottom:1px solid var(--line)}
 .bdlg-f input[type=search]{flex:1 1 220px;min-width:0;font:inherit;font-size:13px;padding:6px 9px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
 .bdlg-only{font-size:12.5px;color:var(--muted);display:flex;gap:5px;align-items:center;white-space:nowrap}
@@ -191,6 +201,11 @@ h1{font-size:20px;margin:0;font-weight:650;letter-spacing:-.01em}
 .mtag.audio{color:#0891b2;border-color:#0891b255}.mtag.pictures{color:#9333ea;border-color:#9333ea55}.mtag.video{color:#ca8a04;border-color:#ca8a0455}
 .playb{font:inherit;font-size:11.5px;border:1px solid var(--accent);background:color-mix(in srgb,var(--accent) 12%,var(--panel));color:var(--ink);border-radius:6px;padding:1px 7px;cursor:pointer;white-space:nowrap}
 @media (max-width:640px){
+  #banddlg .bdlg{overflow-y:auto}
+  #banddlg .bdlg-list{overflow:visible;flex:none}
+  .bdlg-rx{flex-wrap:nowrap;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:6px}
+  .bdlg-rx .rxc{flex:0 0 82%;scroll-snap-align:start;font-size:11.5px;padding:5px 8px;gap:3px}
+  .bdlg-f2 .bdlg-sel{flex:1 1 100%}.bdlg-f2 .bdlg-sel select{flex:1}
   .ovhead{flex-direction:column;align-items:stretch}
   .ovbtns{gap:6px}.ovbtns .ovbtn{flex:1 1 auto;padding:6px 8px}
   .bdlgback{padding:8px}.bdlg{max-height:calc(100vh - 16px);max-height:calc(100dvh - 16px)}
@@ -671,6 +686,11 @@ body.fsmode .chanbar{position:fixed;top:0;left:0;right:0;margin:0;z-index:20;bac
       <input id="bdlg-q" type="search" placeholder="Search bands: aircraft, weather, 433, meters…" autocomplete="off">
       <div class="seg xs" id="bdlg-region" role="group" aria-label="Region"><button data-r="all">All</button><button data-r="US">US</button><button data-r="EU">EU</button></div>
       <label class="bdlg-only"><input type="checkbox" id="bdlg-on"> Only bands being scanned</label>
+    </div>
+    <div class="bdlg-f bdlg-f2">
+      <label class="bdlg-sel">Show bands<select id="bdlg-rxf"><option value="">any receiver here can tune</option></select></label>
+      <label class="bdlg-sel">Antenna<select id="bdlg-fit"><option value="">any fit</option><option value="ok">suits it or usable</option><option value="good">suits it</option></select></label>
+      <label class="bdlg-only"><input type="checkbox" id="bdlg-all"> Include bands nothing here can tune</label>
     </div>
     <div id="bdlg-list" class="bdlg-list"></div>
     <details class="bdlg-add" id="bdlg-add"><summary><b>+ Your own range</b> <span class="mutedc">· scan any frequencies a receiver here can tune</span></summary>
@@ -2858,7 +2878,7 @@ async function listenPoll(){
 }
 
 // ---------- the Bands dialog: who scans what, what it costs, your own ranges ----------
-let BCAT = null, BQ = {q: "", region: "all", only: false};
+let BCAT = null, BQ = {q: "", region: "all", only: false, rx: "", fit: "", all: false};
 try { BQ.region = localStorage.getItem("airscan.region") || "all"; } catch(e) {}
 const bmsg = (t, err) => { const m = $("#bdlg-msg"); m.textContent = t || ""; m.className = "bdlg-msg" + (err ? " err" : ""); };
 async function openBandDlg(){
@@ -2870,11 +2890,25 @@ function closeBandDlg(){ $("#banddlg").hidden = true; refreshOverview(); refresh
 function renderBandDlg(){
   if (!BCAT) return;
   const rxs = BCAT.receivers, rxName = id => (rxs.find(r => r.id === id) || {}).name || id;
+  if (BQ.rx && !rxs.some(r => r.id === BQ.rx)) BQ.rx = "";
   $("#bdlg-rx").innerHTML = rxs.map(r => { const st = RXSTATE[r.state] || (r.state ? ["", r.state] : ["off", "not connected"]);
-    return `<div class="rxc"><b>${esc(r.name)}</b> · ${esc(st[1])} · ${r.ranges.map(x => `${x[0]}–${x[1]}`).join(", ")} MHz<br>Antenna: ${esc(r.antenna_label || "not set")} · ${r.bands.length} band${r.bands.length === 1 ? "" : "s"} · cycle ${r.cycle_s != null ? fmtS(r.cycle_s) : "≈" + fmtS(r.cycle_est_s)}</div>`; }).join("");
+    const opts = (BCAT.antenna_options || []).map(o => `<option value="${o.value}" ${o.value === r.antenna ? "selected" : ""}>${esc(o.value === "unknown" ? "Not set" : o.label)}</option>`).join("");
+    return `<div class="rxc${BQ.rx === r.id ? " sel" : ""}"><button class="rxpick" data-rxpick="${r.id}" aria-pressed="${BQ.rx === r.id}" title="Show only the bands the ${esc(r.name)} can tune"><b>${esc(r.name)}</b> · ${esc(st[1])} · ${r.ranges.map(x => `${x[0]}–${x[1]}`).join(", ")} MHz</button>
+      <label class="rxant">Antenna <select data-ant="${r.id}" aria-label="Antenna on the ${esc(r.name)}">${opts}</select></label>
+      <span>${r.bands.length} band${r.bands.length === 1 ? "" : "s"} · cycle ${r.cycle_s != null ? fmtS(r.cycle_s) : "≈" + fmtS(r.cycle_est_s)}</span></div>`; }).join("");
+  const rxf = $("#bdlg-rxf");
+  rxf.innerHTML = `<option value="">any receiver here can tune</option>` + rxs.map(r => `<option value="${r.id}">the ${esc(r.name)} can tune (${r.ranges.map(x => `${x[0]}–${x[1]}`).join(", ")} MHz)</option>`).join("");
+  rxf.value = BQ.rx; $("#bdlg-fit").value = BQ.fit; $("#bdlg-all").checked = BQ.all;
+  $("#bdlg-fit").disabled = false;
   document.querySelectorAll("#bdlg-region button").forEach(b => b.setAttribute("aria-pressed", b.dataset.r === BQ.region));
   const q = BQ.q.trim().toLowerCase();
-  const match = b => (!BQ.only || b.assigned) && (BQ.region === "all" || !b.region || b.region === BQ.region || b.assigned) &&
+  const tunable = b => Object.entries(b.support).filter(([d, v]) => v !== "no" && (!BQ.rx || d === BQ.rx)).map(([d]) => d);
+  const fitOk = b => { if (!BQ.fit) return true;
+    const fs = tunable(b).map(d => b.antenna && b.antenna[d]).filter(Boolean);
+    if (!fs.length) return !tunable(b).length ? false : true;           // antenna not set: don't hide it
+    return fs.some(f => f.fit === "good" || (BQ.fit === "ok" && f.fit === "usable")); };
+  const ability = b => b.assigned && (!BQ.rx || b.assigned === BQ.rx) || (BQ.all && !BQ.rx) || (tunable(b).length > 0 && fitOk(b));
+  const match = b => ability(b) && (!BQ.only || b.assigned) && (BQ.region === "all" || !b.region || b.region === BQ.region || b.assigned) &&
     (!q || [b.label, b.short, b.about, b.group, String(b.lo), String(b.hi)].join(" ").toLowerCase().includes(q));
   const groups = [...BCAT.groups.filter(g => g !== "Other"), "Custom", "Other"];
   let html = "";
@@ -2887,11 +2921,11 @@ function renderBandDlg(){
       const sel = `<select data-band="${b.id}" class="${b.assigned ? "on" : ""}" aria-label="Receiver for ${esc(b.short)}">
         <option value="">Off</option>${can.map(([d, v]) => `<option value="${d}" ${b.assigned === d ? "selected" : ""}>${esc(rxName(d))}${v === "partial" ? " (part)" : ""}</option>`).join("")}
         ${b.assigned && !can.some(([d]) => d === b.assigned) ? `<option value="${b.assigned}" selected>${esc(rxName(b.assigned))}</option>` : ""}</select>`;
-      const who = b.assigned || (can[0] || [])[0], cost = who && b.cost[who];
+      const who = (BQ.rx && b.support[BQ.rx] && b.support[BQ.rx] !== "no" ? BQ.rx : null) || b.assigned || (can[0] || [])[0], cost = who && b.cost[who];
       const costTxt = b.every_s ? `${cost ? (cost.measured ? "" : "≈") + fmtS(cost.s) + ", " : ""}every ${fmtS(b.every_s)}` : cost ? `${cost.measured ? "" : "≈"}${fmtS(cost.s)} per sweep` : "";
       const notes = Object.values(b.notes || {}).join("; ");
       const af = who && b.antenna && b.antenna[who];
-      const afTag = af ? `<span class="tag af ${af.fit}" title="${esc(((BCAT.receivers.find(r => r.id === who) || {}).antenna_label || "Antenna") + ": " + af.note)}">antenna ${af.fit === "good" && af.arm_cm ? "· arms " + Math.round(af.arm_cm) + " cm" : af.fit}</span>` : "";
+      const afTag = af ? `<span class="tag af ${af.fit}" title="${esc(((BCAT.receivers.find(r => r.id === who) || {}).antenna_label || "Antenna") + ": " + af.note)}">antenna ${af.arm_cm ? (af.fit === "good" ? "" : af.fit + " ") + "· " + Math.round(af.arm_cm) + " cm" : af.fit}</span>` : "";
       html += `<div class="brow" style="--cc:${b.color || "#64748b"}">
         <div class="bn"><i></i>${esc(b.label)}${b.region ? `<span class="tag">${esc(b.region)}</span>` : ""}${afTag}</div>
         <div class="bc"><span class="cost" title="${b.every_s ? "Swept on its own schedule" : "Time this band adds to the receiver's cycle"}">${costTxt}</span>${sel}${b.custom ? `<button class="del" data-del="${b.id}" title="Delete this range">Delete</button>` : ""}</div>
@@ -2899,7 +2933,9 @@ function renderBandDlg(){
       </div>`;
     }
   }
-  $("#bdlg-list").innerHTML = html || `<div class="mutedc" style="padding:12px 0">No band matches.</div>`;
+  const hidden = BCAT.bands.filter(b => !ability(b)).length;
+  $("#bdlg-list").innerHTML = (html || `<div class="mutedc" style="padding:12px 0">No band matches.</div>`) +
+    (hidden ? `<div class="mutedc bdlg-hidden">${hidden} band${hidden === 1 ? "" : "s"} hidden: ${BQ.rx ? `out of the ${esc(rxName(BQ.rx))}'s range` : "no receiver here tunes them"}${BQ.fit ? " or the antenna doesn't suit them" : ""}.</div>` : "");
   // custom-range receiver choices
   const cur = $("#cr-rx").value;
   $("#cr-rx").innerHTML = rxs.map(r => `<option value="${r.id}">${esc(r.name)} (${r.ranges.map(x => `${x[0]}–${x[1]}`).join(", ")} MHz)</option>`).join("") + `<option value="">Don't scan yet</option>`;
@@ -2916,6 +2952,17 @@ $("#banddlg").addEventListener("click", e => { if (e.target.id === "banddlg" || 
 document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("#banddlg").hidden) { e.preventDefault(); closeBandDlg(); } });
 $("#bdlg-q").addEventListener("input", e => { BQ.q = e.target.value; renderBandDlg(); });
 $("#bdlg-on").addEventListener("change", e => { BQ.only = e.target.checked; renderBandDlg(); });
+$("#bdlg-rxf").addEventListener("change", e => { BQ.rx = e.target.value; renderBandDlg(); });
+$("#bdlg-fit").addEventListener("change", e => { BQ.fit = e.target.value; renderBandDlg(); });
+$("#bdlg-all").addEventListener("change", e => { BQ.all = e.target.checked; renderBandDlg(); });
+$("#bdlg-rx").addEventListener("click", e => { const b = e.target.closest("[data-rxpick]"); if (!b) return; BQ.rx = BQ.rx === b.dataset.rxpick ? "" : b.dataset.rxpick; renderBandDlg(); });
+$("#bdlg-rx").addEventListener("change", async e => {
+  const s = e.target.closest("select[data-ant]"); if (!s) return;
+  s.disabled = true; bmsg("Saving…");
+  try { const r = await postJSON("/api/hw/config", {device: s.dataset.ant, key: "antenna", value: s.value});
+        BCAT = await j("/api/bands"); renderBandDlg(); bmsg(r.note ? r.note[0].toUpperCase() + r.note.slice(1) + ": band fits updated." : "Saved."); }
+  catch(err) { bmsg("Couldn't change it: " + err.message, true); s.disabled = false; }
+});
 $("#bdlg-region").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; BQ.region = b.dataset.r;
   try { localStorage.setItem("airscan.region", BQ.region); } catch(e) {} renderBandDlg(); });
 $("#bdlg-list").addEventListener("change", async e => {

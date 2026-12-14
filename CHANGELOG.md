@@ -3,6 +3,12 @@
 The full narrative, with measurements and dead ends, is in [docs/history.md](docs/history.md).
 
 ## Unreleased (dev)
+- **Bands dialog:**
+  - Filter by what a receiver can tune (tap a receiver, or **Show bands**) and by how well its antenna suits the band.
+    Bands no receiver here can tune are hidden unless you ask for them.
+  - Each receiver's **antenna** can be chosen at the top of the dialog.
+  - New antenna profiles: V-dipole for weather satellites, single-rod telescopic whip. Telescopic antennas now know
+    their length limits and suggest three-quarter-wave lengths where a quarter wave is too short.
 - **HF on the NESDR SMArt v5 (and RTL-SDR Blog V3):** direct sampling (Q branch) is switched in below 24 MHz, so the
   dongle covers 0.1–28.8 MHz with no extra hardware. On automatically for dongles built for it; setting **HF by direct
   sampling** (Automatic / On / Off). docs/hardware.md compares the Nooelec and RTL-SDR Blog dongles. Driver settings

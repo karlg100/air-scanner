@@ -410,7 +410,7 @@ def bands_catalogue():
                               streams=R.get("spectrum") == "host",
                               bands=[b["id"] for b in mine], cycle_est_s=round(est, 1),
                               cycle_s=((bt.get("_cycle") or {}).get(d) or {}).get("s")))
-    return dict(bands=bands, receivers=receivers, groups=BD.GROUP_ORDER, now=time.time())
+    return dict(bands=bands, receivers=receivers, groups=BD.GROUP_ORDER, now=time.time(), antenna_options=antennas.options())
 
 
 _OV = {}
