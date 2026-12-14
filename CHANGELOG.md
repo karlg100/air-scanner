@@ -3,6 +3,16 @@
 The full narrative, with measurements and dead ends, is in [docs/history.md](docs/history.md).
 
 ## Unreleased (dev)
+- **Pictures from the air:** HF weather fax (120 lpm, IOC 576: start/stop tones, phasing), SSTV (Martin M1/M2, Scottie
+  S1/S2, Robot 36, PD 90/120/180, VIS header, sync-tracked lines) and Meteor-M weather satellites.
+  - `imaging.py`: numpy-only decoders on the listening audio; pictures grow line by line into PNGs (data/images).
+  - **Recordings:** a schedule (daily UTC or once) the supervisor starts by itself, with presets for the main fax
+    stations and the ISS; a scheduled recording holds its receiver. Listen gains **Decode pictures**.
+  - **Satellites:** Celestrak orbits and SGP4 pass prediction (`satpass.py`, needs `sgp4`) for the Pi's location (kept
+    in its database only). Passes are recorded as raw I/Q (data/baseband, newest three kept) and decoded by SatDump
+    when it's installed.
+  - Pictures section and ⏱ Recordings dialog on the page. MCP: `list_pictures`, `get_picture` (returns the image),
+    `list_recordings`, `schedule_recording`, `delete_recording`; `play_on_pi_speaker` can decode.
 - **Listen to stations:** AM, FM broadcast, FM voice and SSB, in the browser (Web Audio, nothing to install) or on the
   Pi's headphone jack.
   - Demodulation is plain numpy at 250 kS/s (`audio.py`) in the receiver's worker, which pauses its sweeps meanwhile.

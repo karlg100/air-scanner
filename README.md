@@ -46,6 +46,7 @@ Everything is listen-only.
 | Identification | Spectral classifier (Wi-Fi channels and widths, BLE, Bluetooth hopping, Zigbee/Thread, DECT, LTE/NR blocks, microwave ovens, receiver spurs). |
 | Decoders | 802.11 (OFDM L-SIG/HT/VHT/HE, legacy MAC, 802.11b DSSS), BLE advertising, IEEE 802.15.4, DECT, LTE/NR numerology. All numpy-only. |
 | Radio confirmation | The C5's own Wi-Fi receiver surveys every channel (SSIDs, BSSIDs, real channel widths, BSS colour, clients, dBm). Its 802.15.4 receiver surveys Zigbee/Thread PANs. Detections the radio confirms are marked **radio ✓**. |
+| Listening and pictures | With an RTL-SDR: AM, FM and SSB audio in the browser or on the Pi's speaker; HF weather fax and SSTV decoded to pictures; a recording schedule; Meteor-M weather-satellite passes predicted and recorded (pictures via SatDump if installed). |
 | I/Q capture | Select a range and choose *Capture I/Q*: bursts are measured, classified and decoded, and the samples are saved as SigMF. |
 | History | SQLite with 14-day retention. Waterfall scrolls back through history, event tags, Pi Wi-Fi link tracking, "quiet Pi radio" mode. |
 | Hardware | Status chips, per-receiver settings, flashing new ESP32 boards from the web page, receiver on/off, USB power-cycle recovery. |

@@ -14,7 +14,7 @@ calibration source to approximate dBm. See docs/architecture.md and docs/plugins
 
 Without --driver (old systemd units), AIRSCAN_DEVICE=sdr24|sdr5 finds that ESP-SDR board on its own.
 """
-import os, sys, time, json, sqlite3, signal, logging, argparse, re
+import os, sys, time, json, sqlite3, signal, logging, argparse, re, threading, shutil, subprocess
 import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -32,6 +32,9 @@ RAW_GAIN_DROP = int(os.environ.get("AIRSCAN_RAW_GAIN_DROP", "18"))   # every oth
 PRIMARY = ("wifi", "wifi5")                                          # swept every cycle; others every extra_every cycles
 FOCUS_CODE = 900
 IQ_DIR = os.path.join(os.path.dirname(DB_PATH), "iqdwell")
+IMG_DIR = os.path.join(os.path.dirname(DB_PATH), "images")         # decoded pictures (fax, SSTV, satellite)
+BB_DIR = os.path.join(os.path.dirname(DB_PATH), "baseband")        # raw I/Q recordings (satellite passes)
+BB_KEEP = int(os.environ.get("AIRSCAN_BASEBAND_KEEP", "3"))        # recordings kept (they're ~450 MB per pass)
 IQ_KEEP = 40
 MIN_CYCLE_S = float(os.environ.get("AIRSCAN_MIN_CYCLE_S", "2"))   # fast receivers: don't sweep (and write) more often than this
 MAX_FAILS = 6                                                        # present but not answering this often: exit, get restarted
@@ -152,6 +155,57 @@ def pool():
     _POOL["pending"] = [f for f in _POOL["pending"] if not f.done()]
     return _POOL["ex"]
 
+
+
+def prune_baseband(keep=None):
+    """Keep the newest few raw recordings (each pass is hundreds of MB); their JSON notes stay."""
+    keep = BB_KEEP if keep is None else keep
+    try: files = sorted((f for f in os.listdir(BB_DIR) if f.endswith(".cu8")), reverse=True)
+    except OSError: return
+    for f in files[keep:]:
+        try: os.remove(os.path.join(BB_DIR, f))
+        except OSError: pass
+
+
+def satdump_bin():
+    return os.environ.get("AIRSCAN_SATDUMP") or shutil.which("satdump")
+
+
+def satdump_decode(path, meta, put):
+    """Run SatDump's pipeline on a recording; copy the pictures it makes into the gallery."""
+    exe = satdump_bin()
+    if not exe:
+        put(state="recorded", note="SatDump isn't installed; the recording is kept for download (see docs/pictures.md)"); return
+    out = path[:-4] + "-satdump"
+    cmd = ["nice", "-n", "15", exe, meta["pipeline"], "baseband", path, out, "--samplerate", str(int(meta["fs"])),
+           "--baseband_format", "cu8", "--dc_block"]
+    put(state="decoding")
+    log.info("satdump: %s", " ".join(cmd))
+    try:
+        r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=3 * 3600)
+        tail = r.stdout.decode("utf-8", "replace")[-1500:]
+    except Exception as e:
+        put(state="failed", error=str(e)[:300]); return
+    pics = []
+    for root, _d, files in os.walk(out):
+        for f in files:
+            if f.lower().endswith(".png"): pics.append(os.path.join(root, f))
+    def rank(p):
+        n = os.path.basename(p).lower()
+        return (0 if "corrected" in n else 1, 0 if ("rgb" in n or "221" in n or "msu_mr_rgb" in n) else 1, -os.path.getsize(p))
+    pics.sort(key=rank)
+    os.makedirs(IMG_DIR, exist_ok=True)
+    got = []
+    for k, p in enumerate(pics[:int(os.environ.get("AIRSCAN_SATDUMP_MAX", "8"))]):
+        iid = f"{meta['id']}-sat{k + 1}"
+        shutil.copyfile(p, os.path.join(IMG_DIR, iid + ".png"))
+        m = dict(id=iid, session=meta["id"], kind="satellite", label=meta.get("label") or "Satellite", mhz=meta["mhz"],
+                 mode=os.path.splitext(os.path.basename(p))[0], file=iid + ".png", state="done", started=meta["started"],
+                 ended=time.time(), sat=meta.get("sat"), baseband=meta["file"])
+        with open(os.path.join(IMG_DIR, iid + ".json"), "w") as f: json.dump(m, f)
+        got.append(iid)
+    put(state="decoded" if got else "no pictures", pictures=got, log_tail=None if got else tail, rc=r.returncode)
+    log.info("satdump: %d pictures from %s (rc %s)", len(got), os.path.basename(path), r.returncode)
 
 class Ctx:
     """What a receiver's extras (Receiver.jobs()) get to work with."""
@@ -392,10 +446,14 @@ class Worker:
         return a if a and a.get("rx") == self.dev and float(a.get("until") or 0) > time.time() else None
 
     def run_audio(self, a):
+        """A listening session (audio to the browser / Pi speaker), a picture decode on that audio (a['decoder']:
+        wefax, sstv or auto) or a raw recording (mode 'iq': the I/Q itself, for satellite pictures)."""
         import audio, socket, subprocess, shutil
         from receivers.base import Receiver
         if type(self.rx).stream is Receiver.stream: raise RuntimeError("this receiver can't stream continuously (needed for audio)")
-        if audio.RATE_CODE not in self.rx.caps.rates: raise RuntimeError("this receiver has no 250 kS/s rate")
+        rate = int(a.get("rate") or audio.RATE_CODE)
+        if rate not in self.rx.caps.rates: raise RuntimeError(f"this receiver has no {rate / 1e3:g} kS/s rate")
+        if a.get("mode") == "iq": return self.run_record_iq(a, rate)
         mode = a.get("mode") or audio.auto_mode(a["mhz"])
         dem = audio.Demodulator(mode, squelch=a.get("squelch"))
         fc = float(a["mhz"]) - dem.offset / 1e6
@@ -407,13 +465,21 @@ class Worker:
             dev = os.environ.get("AIRSCAN_AUDIO_DEVICE") or ("plughw:CARD=Headphones,DEV=0" if os.path.exists("/proc/asound/Headphones") else "default")
             play = subprocess.Popen(["aplay", "-q", "-t", "raw", "-f", "S16_LE", "-r", str(int(audio.FS_AUDIO)), "-c", "1", "-D", dev],
                                     stdin=subprocess.PIPE, stderr=subprocess.DEVNULL)
-        log.info("audio: %.4f MHz %s on %s%s", a["mhz"], mode, self.dev, " (Pi speaker)" if play else "")
-        self.state("listening", info=f"{a['mhz']:g} MHz {mode}")
-        st = dict(id=a["id"], rx=self.dev, mhz=a["mhz"], mode=mode, state="playing", pi=bool(play), started=time.time())
+        dec = None
+        if a.get("decoder"):
+            import imaging
+            dec = imaging.Decoder(a["decoder"], IMG_DIR, str(a["id"]), a["mhz"],
+                                  on_done=lambda m: log.info("picture %s: %s, %d lines", m["id"], m.get("mode"), m["lines"]))
+        log.info("audio: %.4f MHz %s on %s%s%s", a["mhz"], mode, self.dev, " (Pi speaker)" if play else "",
+                 f" decoding {a['decoder']}" if dec else "")
+        self.state("listening", info=f"{a['mhz']:g} MHz {mode}" + (f" ({a.get('label') or a['decoder']})" if dec else ""))
+        st = dict(id=a["id"], rx=self.dev, mhz=a["mhz"], mode=mode, state="playing", pi=bool(play), started=time.time(),
+                  decoder=a.get("decoder"), label=a.get("label"), rec=a.get("rec"))
         t_check = 0.0; n_out = 0
         try:
-            for x, _raw in self.rx.stream(fc, audio.RATE_CODE, max(1.0, float(a["until"]) - time.time()), chunk=32768):
-                pcm = dem.process(x).tobytes(); n_out += len(pcm) // 2
+            for x, _raw in self.rx.stream(fc, rate, max(1.0, float(a["until"]) - time.time()), chunk=32768):
+                pcm16 = dem.process(x); pcm = pcm16.tobytes(); n_out += len(pcm) // 2
+                if dec: dec.feed(pcm16)
                 for i in range(0, len(pcm), 8192): sock.sendto(head + pcm[i:i + 8192], dst)
                 if play:
                     try: play.stdin.write(pcm)
@@ -421,17 +487,59 @@ class Worker:
                 if time.monotonic() - t_check >= 1.0 or self.stop:
                     t_check = time.monotonic()
                     st.update(level_db=dem.level_db, squelch_open=dem.open if dem.squelch else None, seconds=round(n_out / audio.FS_AUDIO, 1), ts=time.time())
+                    if dec: st["pictures"] = dec.status()
                     meta_set(self.db, "audio_state", st)
-                    now_a = self.audio_request(self._meta())             # the browser's keep-alive moves "until"; only a
-                    same = now_a and all(now_a.get(k) == a.get(k) for k in ("id", "mhz", "mode", "pi", "squelch"))   # new station restarts
-                    if self.stop or not same: break
+                    if not self._same_session(a): break
         finally:
             sock.close()
+            if dec: dec.close()
             if play:
                 try: play.stdin.close(); play.wait(timeout=3)
                 except Exception: play.kill()
             st.update(state="stopped", ts=time.time()); meta_set(self.db, "audio_state", st)
             log.info("audio: stopped after %.0f s", n_out / audio.FS_AUDIO)
+
+    def _same_session(self, a):
+        """Still the session we started? The browser's keep-alive moves 'until'; a new station or mode restarts."""
+        now_a = self.audio_request(self._meta())
+        return not self.stop and now_a and all(now_a.get(k) == a.get(k) for k in ("id", "mhz", "mode", "pi", "squelch", "decoder"))
+
+    def run_record_iq(self, a, rate):
+        """Record raw I/Q (8-bit unsigned interleaved, 'cu8') centred on a['mhz'] to data/baseband, then hand it to
+        SatDump if it's installed (in the background, so the receiver goes back to work)."""
+        os.makedirs(BB_DIR, exist_ok=True)
+        fs = self.rx.caps.rates[rate]
+        name = f"{time.strftime('%Y%m%d-%H%M%S', time.gmtime())}-{a['mhz']:g}MHz-{int(fs)}sps-{a['id']}"
+        path = os.path.join(BB_DIR, name + ".cu8")
+        meta = dict(id=a["id"], file=name + ".cu8", mhz=a["mhz"], fs=fs, format="cu8", label=a.get("label"), sat=a.get("sat"),
+                    pipeline=a.get("pipeline"), started=time.time(), state="recording", rx=self.dev, rec=a.get("rec"))
+        jpath = os.path.join(BB_DIR, name + ".json")
+        def put(**kw):
+            meta.update(kw); tmp = jpath + ".tmp"
+            with open(tmp, "w") as f: json.dump(meta, f)
+            os.replace(tmp, jpath)
+        put()
+        self.state("listening", info=f"recording {a['mhz']:g} MHz" + (f" ({a['label']})" if a.get("label") else ""))
+        st = dict(id=a["id"], rx=self.dev, mhz=a["mhz"], mode="iq", state="recording", started=time.time(), label=a.get("label"), rec=a.get("rec"))
+        log.info("recording I/Q: %.4f MHz at %g kS/s on %s -> %s", a["mhz"], fs / 1e3, self.dev, name)
+        n = 0; t_check = 0.0; peak = 0.0
+        try:
+            with open(path, "wb") as f:
+                for x, raw in self.rx.stream(float(a["mhz"]), rate, max(1.0, float(a["until"]) - time.time()), chunk=65536):
+                    if raw is not None: b = (np.asarray(raw, np.int16) + 128).clip(0, 255).astype(np.uint8)
+                    else: b = (np.stack([x.real, x.imag], 1) * 127.5 + 127.5).clip(0, 255).astype(np.uint8)
+                    f.write(b.tobytes()); n += len(b)
+                    if time.monotonic() - t_check >= 1.0 or self.stop:
+                        t_check = time.monotonic()
+                        lvl = float(np.mean(np.abs(x) ** 2)) if len(x) else 0.0; peak = max(peak, lvl)
+                        st.update(seconds=round(n / fs, 1), mb=round(2 * n / 1e6, 1), ts=time.time()); meta_set(self.db, "audio_state", st)
+                        if not self._same_session(a): break
+        finally:
+            put(state="recorded", seconds=round(n / fs, 1), bytes=2 * n, ended=time.time())
+            st.update(state="stopped", ts=time.time()); meta_set(self.db, "audio_state", st)
+            log.info("recording I/Q: %.0f s, %.0f MB", n / fs, 2 * n / 1e6)
+        if a.get("pipeline"): threading.Thread(target=satdump_decode, args=(path, meta, put), daemon=True).start()
+        prune_baseband()
 
     def iq_request(self, meta):
         try: q = json.loads(meta.get("iq_req") or "null")

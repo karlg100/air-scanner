@@ -435,11 +435,12 @@ def t_overview(a):
       "repeaters), usb/lsb (SSB: ham HF). mode auto picks the usual one for the frequency. The receiver pauses its sweeps "
       "while it plays. For the person near the Pi; you can't hear it yourself.",
       dict(mhz=dict(type="number"), mode=dict(type="string", enum=["auto", "am", "wfm", "nfm", "usb", "lsb"]),
-           minutes=dict(type="number", description="1-240, default 10"), receiver=dict(type="string")),
+           minutes=dict(type="number", description="1-240, default 10"), receiver=dict(type="string"),
+           decode=dict(type="string", enum=["wefax", "sstv", "auto"], description="also decode pictures from the audio (see list_pictures)")),
       ["mhz"], read_only=False, idempotent=False)
 def t_play_pi(a):
     return api("POST", "/api/audio/start", body=dict(mhz=a["mhz"], mode=a.get("mode") or "auto", pi=True,
-                                                     minutes=a.get("minutes") or 10, rx=a.get("receiver")))
+                                                     minutes=a.get("minutes") or 10, rx=a.get("receiver"), decoder=a.get("decode")))
 
 
 @tool("stop_audio", "Stop playing audio", "Stop whatever station is playing (on the Pi's speaker or in a browser); the receiver "
@@ -448,6 +449,61 @@ def t_stop_audio(a):
     st = api("GET", "/api/audio")
     api("POST", "/api/audio/stop", body={})
     return dict(stopped=st.get("request"), was=st.get("state"))
+
+
+@tool("list_pictures", "List decoded pictures", "Pictures the scanner has decoded from the air: HF weather fax charts (wefax), "
+      "slow-scan TV (sstv, e.g. from the ISS) and weather-satellite images (satellite, via SatDump). Newest first, with mode, "
+      "frequency, time, size in lines and state (receiving / done / partial). Use get_picture to look at one.",
+      dict(limit=dict(type="integer", description="default 20")), [])
+def t_list_pictures(a):
+    ps = api("GET", "/api/pictures")["pictures"][: int(a.get("limit") or 20)]
+    keep = ("id", "kind", "mode", "mhz", "started", "ended", "lines", "width", "state", "file", "label")
+    return dict(pictures=[{k: p.get(k) for k in keep} for p in ps])
+
+
+@tool("get_picture", "Look at a decoded picture", "Returns a decoded picture (PNG) so you can see it: describe a weather chart, "
+      "read an SSTV image, check whether a decode worked. id from list_pictures.",
+      dict(id=dict(type="string")), ["id"])
+def t_get_picture(a):
+    import base64
+    p = next((x for x in api("GET", "/api/pictures")["pictures"] if x["id"] == a["id"]), None)
+    if not p: raise ToolError(f"no picture {a['id']!r} (see list_pictures)")
+    with urllib.request.urlopen(BASE + "/api/picture?" + urllib.parse.urlencode(dict(file=p["file"])), timeout=60) as r: b = r.read()
+    out = {k: p.get(k) for k in ("id", "kind", "mode", "mhz", "started", "lines", "width", "state")}
+    if len(b) > 3_000_000: out["note"] = f"the PNG is {len(b) // 1000} kB, too big to send; open it on the web page"
+    else: out["_image"] = dict(data=base64.b64encode(b).decode(), mimeType="image/png")
+    return out
+
+
+@tool("list_recordings", "Scheduled recordings and satellite passes", "The recording schedule (fax broadcasts, SSTV, anything at a "
+      "set time), the presets, upcoming weather-satellite passes (if a location is set and satellites are on), and raw I/Q "
+      "recordings kept on the Pi. Times are unix seconds; daily times are UTC.", {}, [])
+def t_list_recordings(a):
+    r = api("GET", "/api/recordings"); b = api("GET", "/api/baseband")
+    st = r.get("station") or {}
+    return dict(recordings=r["recordings"], presets=r["presets"], satellites_on=bool(st.get("sats")), location_set=st.get("lat") is not None,
+                passes=r["passes"], raw_recordings=[{k: m.get(k) for k in ("id", "label", "mhz", "fs", "started", "seconds", "state", "kept", "pictures", "note")}
+                                                    for m in b["recordings"][:20]], satdump_installed=b["satdump"])
+
+
+@tool("schedule_recording", "Schedule a recording", "Record (and decode) a transmission at a set time: daily at HH:MM UTC, or once at "
+      "a unix time. decoder wefax for HF weather fax (mode usb, frequency 1.9 kHz below the published one: the presets in "
+      "list_recordings have them), sstv for slow-scan TV (ISS events: 145.800 MHz nfm), auto for either. mode iq keeps the raw I/Q "
+      "instead (for decoding elsewhere). Needs a streaming receiver that tunes the frequency (HF needs an HF-capable one).",
+      dict(label=dict(type="string"), mhz=dict(type="number"), mode=dict(type="string", enum=["auto", "am", "wfm", "nfm", "usb", "lsb", "iq"]),
+           decoder=dict(type="string", enum=["wefax", "sstv", "auto", "none"]), daily_utc=dict(type="string", description="HH:MM in UTC"),
+           at=dict(type="number", description="unix time, for a one-off"), minutes=dict(type="number", description="1-240")),
+      ["mhz", "minutes"], read_only=False, idempotent=False)
+def t_schedule(a):
+    if not a.get("daily_utc") and not a.get("at"): raise ToolError("give daily_utc (HH:MM UTC) or at (unix time)")
+    return api("POST", "/api/recordings", body=dict(label=a.get("label"), mhz=a["mhz"], mode=a.get("mode") or "auto",
+               decoder=None if a.get("decoder") in (None, "none") else a["decoder"], daily=a.get("daily_utc"), at=a.get("at"), minutes=a["minutes"]))
+
+
+@tool("delete_recording", "Delete a scheduled recording", "Remove a recording from the schedule (id from list_recordings).",
+      dict(id=dict(type="string")), ["id"], read_only=False, destructive=True, idempotent=True)
+def t_del_rec(a):
+    return api("POST", "/api/recordings/delete", body=dict(id=a["id"]))
 
 
 @tool("hardware_action", "Hardware action", "Run an action from a hardware card (see get_hardware for each device's actions): identify, "
@@ -512,8 +568,10 @@ def handle(msg, scope="full"):
                                                   "read-only. Make a full-access token on the web page to use it.")], isError=True))
             try:
                 out = t["fn"](p.get("arguments") or {})
+                img = out.pop("_image", None) if isinstance(out, dict) else None
                 text = json.dumps(out, default=str)
                 res = dict(content=[dict(type="text", text=text)], isError=False)
+                if img: res["content"].append(dict(type="image", data=img["data"], mimeType=img["mimeType"]))
                 if isinstance(out, dict): res["structuredContent"] = json.loads(text)
                 return _result(rid, res)
             except (ToolError, ValueError, KeyError) as e:

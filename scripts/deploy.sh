@@ -12,8 +12,8 @@ CHANGED=$(rsync -ai --checksum \
 echo "$CHANGED"
 [ "$RESTART" = 1 ] || exit 0
 svc=""
-echo "$CHANGED" | grep -qE '^(web|classify|bands|modem|iqanalyse|netlabels|mcp_server|apitokens)\.py$|^index\.html$|^(receivers|plugins)/' && svc="$svc airscan-web"
-echo "$CHANGED" | grep -qE '^(scanner|rxd|rawjobs|espsdr|bands|modem|iqanalyse|rawiq|phy[a-z0-9]*|burstclass|espflash|classify)\.py$|^(receivers|plugins)/' && svc="$svc airscan-rx"
+echo "$CHANGED" | grep -qE '^(web|classify|bands|modem|iqanalyse|netlabels|mcp_server|apitokens|recorder|satpass)\.py$|^index\.html$|^(receivers|plugins)/' && svc="$svc airscan-web"
+echo "$CHANGED" | grep -qE '^(scanner|rxd|rawjobs|espsdr|bands|modem|iqanalyse|rawiq|phy[a-z0-9]*|burstclass|espflash|classify|audio|imaging|recorder|satpass)\.py$|^(receivers|plugins)/' && svc="$svc airscan-rx"
 echo "$CHANGED" | grep -qE '^tft\.py$' && svc="$svc airscan-tft"
 echo "$CHANGED" | grep -qE '^ble_scan\.py$' && svc="$svc airscan-ble"
 [ -n "$svc" ] && ssh "$HOST" "for s in $svc; do systemctl is-active --quiet \$s && sudo systemctl restart \$s && echo restarted \$s; done; true"
