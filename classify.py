@@ -643,17 +643,25 @@ def generic_band(g, M, X, band, is_claimed=lambda a, b: False):
     # 10-14 dB above the average spectrum's floor, which made whole busy bands (FM, NOAA) look like one signal.
     base = float(np.percentile(np.median(X, 0), 20))
     x_p90 = np.percentile(X, 90, 0)
-    hot = np.where(x_p90 - base >= 8)[0]
+    # Sensors, remotes and meters send a few ms every 30-60 s, so a sweep catches them now and then (one in ten, or
+    # fewer). A bin that's well over the floor in several sweeps is a signal too, even if not in 10% of them.
+    n = X.shape[0]
+    hits = (X - base >= 10).sum(0)
+    bursty = hits >= max(2, int(np.ceil(0.03 * n)))
+    x_hi = np.percentile(X, 100 - min(50.0, 100.0 * max(2, int(np.ceil(0.03 * n))) / n), 0)   # level reached in those sweeps
+    prof = np.where(bursty, np.maximum(x_p90, x_hi), x_p90)
+    hot = np.where((x_p90 - base >= 8) | bursty)[0]
     if not len(hot): return []
     noise_papr = float(np.median(X - M))
     runs = [s_ for r in np.split(hot, np.where(np.diff(hot) > 2)[0] + 1)
-            for s_ in _split_peaks(r, x_p90, (BD.BANDS.get(band) or {}).get("chan") or 0, step)]
+            for s_ in _split_peaks(r, prof, (BD.BANDS.get(band) or {}).get("chan") or 0, step)]
     out = []
     for r in runs:
         fa, fb = float(g.f[r[0]]) - step / 2, float(g.f[r[-1]]) + step / 2
         if is_claimed(fa, fb): continue
-        k = r[np.argmax(x_p90[r])]; fpk = float(g.f[k]); pk = float(x_p90[k] - base)
+        k = r[np.argmax(prof[r])]; fpk = float(g.f[k]); pk = float(prof[k] - base)
         on = (X[:, r].max(1) - base >= 8).mean()                     # fraction of sweeps it shows up in
+        if pk < 8: continue
         papr = float(np.median(X[:, r].max(1) - M[:, r].max(1)))    # peak-hold vs average: high = bursts
         steady = papr <= max(3.0, noise_papr + 0.5) and on > 0.9     # relative to noise: peak-hold noise sits 3-5 dB up
         w = fb - fa

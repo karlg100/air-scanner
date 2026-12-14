@@ -170,3 +170,17 @@ def test_adjustable_antennas_give_lengths_within_reach():
     assert A.fit("telescopic", 433, 434)["note"] == "set the rod to about 17 cm"
     assert A.fit("dipole", 915, 916)["fit"] == "good"
     assert {"vdipole", "telescopic"} <= {o["value"] for o in A.options()}
+
+
+def test_occasional_bursts_are_found():
+    """A sensor that a sweep catches in only ~1 sweep out of 10 (it sends a few ms every minute or so) is still found."""
+    import numpy as np, classify as clf, bands as BD
+    B = BD.BANDS["ism433"]; n = int(round((B["f_hi"] - B["f_lo"]) / B["step"])) + 1
+    f = B["f_lo"] + np.arange(n) * B["step"]; rng = np.random.default_rng(3)
+    M = rng.normal(0, 1, (230, n)); X = M + 8 + rng.normal(0, 1.5, (230, n))
+    hit = rng.random(230) < 0.08; sel = np.abs(f - 433.93) < 0.012
+    X[np.ix_(hit, sel)] += 19; M[np.ix_(hit, sel)] += 15
+    dets = clf.classify(M, X, B["f_lo"], B["step"], None, "ism433")["detections"]
+    assert len(dets) == 1 and abs(dets[0]["center"] - 433.93) < 0.02 and dets[0]["label"].startswith("433.92"), dets
+    # pure noise stays empty
+    assert clf.classify(M[~hit], X[~hit], B["f_lo"], B["step"], None, "ism433")["detections"] == []
