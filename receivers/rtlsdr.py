@@ -286,14 +286,36 @@ class RtlSdrReceiver(Receiver):
         return x, RATES[self.rate], raw
 
     def stream(self, fc, rate, seconds, chunk=131072):
-        """Gap-free I/Q straight from the dongle's USB stream."""
-        import time
+        """Gap-free I/Q straight from the dongle's USB stream. A reader thread keeps calling read_sync while the caller
+        works on the previous block: read_sync only moves data while it's being called, so a single thread that reads,
+        then processes, loses whatever arrives meanwhile (a quarter of it at 250 kS/s on a Pi 3)."""
+        import time, threading, queue
         self._set_rate(rate)
         if fc is not None: self.tune(fc)
-        end = time.monotonic() + seconds; first = True
-        while time.monotonic() < end:
-            x, raw = self._read(chunk, reset=first); first = False
-            yield x, raw
+        q = queue.Queue(maxsize=max(8, int(4 * RATES[self.rate] / chunk)))     # ~4 s of slack
+        stop = threading.Event(); err = []
+        def reader():
+            first = True; end = time.monotonic() + seconds
+            try:
+                while not stop.is_set() and time.monotonic() < end:
+                    blk = self._read(chunk, reset=first); first = False
+                    try: q.put(blk, timeout=2)
+                    except queue.Full: pass                        # the consumer stalled: drop rather than block USB
+            except Exception as e: err.append(e)
+            finally:
+                try: q.put_nowait(None)
+                except queue.Full:
+                    try: q.get_nowait(); q.put_nowait(None)
+                    except (queue.Empty, queue.Full): pass
+        t = threading.Thread(target=reader, daemon=True); t.start()
+        try:
+            while True:
+                blk = q.get()
+                if blk is None: break
+                yield blk
+            if err: raise err[0]
+        finally:
+            stop.set(); t.join(timeout=3)
 
     def iq_plan(self, lo, hi):
         span = hi - lo; c = (lo + hi) / 2
