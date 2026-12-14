@@ -146,6 +146,30 @@ h1{font-size:20px;margin:0;font-weight:650;letter-spacing:-.01em}
 .brow select.on{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 10%,var(--bg));font-weight:600}
 .brow .del{font:inherit;border:1px solid var(--line);background:var(--panel);color:#dc2626;border-radius:7px;padding:3px 7px;cursor:pointer;font-size:12px}
 .bdlg-add{border-top:1px solid var(--line);padding:8px 16px}
+.picsec[hidden]{display:none}
+.picnow{font-size:12.5px;color:var(--muted);margin:0 0 8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.picnow b{color:var(--ink)}
+.picgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px}
+.pic{border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--panel);display:flex;flex-direction:column;min-width:0}
+.pic a.im{display:block;background:#111;aspect-ratio:4/3;overflow:hidden}
+.pic img{width:100%;height:100%;object-fit:cover;object-position:top;display:block;image-rendering:auto}
+.pic .pm{padding:6px 9px 7px;font-size:12px;color:var(--muted);display:flex;flex-direction:column;gap:2px}
+.pic .pm b{color:var(--ink);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pic .pm .row{display:flex;justify-content:space-between;gap:6px;align-items:center}
+.pic .pm button{font:inherit;font-size:11.5px;border:1px solid var(--line);background:var(--panel);color:#dc2626;border-radius:6px;padding:1px 6px;cursor:pointer}
+.pic.live{border-color:var(--accent)}
+.recsec{padding:6px 16px 10px;overflow:auto;flex:1 1 auto;display:flex;flex-direction:column;gap:12px}
+.recsec h4{margin:4px 0 2px;font-size:12px;font-weight:650;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.recsec label{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--muted)}
+.recsec input,.recsec select{font:inherit;font-size:13px;padding:5px 8px;border:1px solid var(--line);border-radius:7px;background:var(--bg);color:var(--ink)}
+.recsec .lchk{flex-direction:row;align-items:center;gap:5px}
+.recrow{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end}
+.rtab{width:100%;border-collapse:collapse;font-size:12.5px}
+.rtab td,.rtab th{padding:5px 6px;border-bottom:1px solid var(--grid);text-align:left;vertical-align:middle}
+.rtab th{font-weight:600;color:var(--muted);font-size:11.5px}
+.rtab button{font:inherit;font-size:12px;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:6px;padding:2px 7px;cursor:pointer}
+.rtab button.del{color:#dc2626}
+.presetbtns{display:flex;gap:6px;flex-wrap:wrap}
 .bdlg-add summary{cursor:pointer;font-size:13px}
 .bdlg-form{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-top:8px}
 .bdlg-form label{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--muted)}
@@ -507,6 +531,7 @@ body.fsmode .chanbar{position:fixed;top:0;left:0;right:0;margin:0;z-index:20;bac
 <section id="overview" class="ovsec">
   <div class="ovhead"><h2>Bands <span class="hnote" id="ov-note"></span></h2>
     <div class="ovbtns"><button class="ovbtn" id="listenbtn" title="Listen to a station: AM, FM, SSB, in this browser or on the Pi's speaker">🎧 Listen</button>
+    <button class="ovbtn" id="recbtn" title="Weather fax, SSTV and weather-satellite recordings on a schedule">⏱ Recordings</button>
     <button class="ovbtn go" id="bandsbtn" title="Pick which receiver scans which band, or add your own range">Choose bands…</button></div></div>
   <div class="lpop" id="lpop" hidden>
     <div class="lrow">
@@ -514,6 +539,7 @@ body.fsmode .chanbar{position:fixed;top:0;left:0;right:0;margin:0;z-index:20;bac
       <label>Mode<select id="l-mode"><option value="auto">Auto</option><option value="wfm">FM broadcast</option><option value="nfm">FM voice</option><option value="am">AM</option><option value="usb">SSB upper (USB)</option><option value="lsb">SSB lower (LSB)</option></select></label>
       <label>Receiver<select id="l-rx"><option value="">Automatic</option></select></label>
       <label class="lchk"><input type="checkbox" id="l-sq" checked> Squelch</label>
+      <label title="Turn picture transmissions in the audio into images">Decode pictures<select id="l-dec"><option value="">No</option><option value="wefax">Weather fax</option><option value="sstv">SSTV</option><option value="auto">Fax or SSTV</option></select></label>
     </div>
     <div class="lrow">
       <button class="ovbtn go" id="l-play">▶ Play here</button>
@@ -524,11 +550,58 @@ body.fsmode .chanbar{position:fixed;top:0;left:0;right:0;margin:0;z-index:20;bac
   </div>
   <div class="ovgrid" id="ovgrid"><span class="mutedc">loading…</span></div>
 </section>
+<section id="picsec" class="picsec" hidden>
+  <h2>Pictures <span class="hnote">weather fax, SSTV and satellite images · they build up line by line as they arrive</span></h2>
+  <div class="picnow" id="picnow"></div>
+  <div class="picgrid" id="picgrid"></div>
+</section>
 <div class="pbar" id="pbar" hidden role="region" aria-label="Audio player">
   <span class="pdot" id="p-dot"></span><b id="p-what">–</b><span class="mutedc" id="p-sub"></span>
   <span class="pmeter" title="Signal level"><i id="p-lvl"></i></span>
   <label class="pvol">🔊<input type="range" id="p-vol" min="0" max="1.5" step="0.05" value="1"></label>
   <button class="ovbtn" id="p-stop">■ Stop</button>
+</div>
+<div class="bdlgback" id="recdlg" hidden role="dialog" aria-modal="true" aria-labelledby="recdlg-t">
+  <div class="bdlg">
+    <div class="bdlg-h"><h3 id="recdlg-t">Recordings</h3><button class="bdlg-x" data-rdx aria-label="Close">✕</button></div>
+    <div class="recsec">
+      <div>
+        <h4>Scheduled</h4>
+        <table class="rtab"><thead><tr><th>What</th><th>Frequency</th><th>When (your time)</th><th>Next</th><th></th></tr></thead><tbody id="rec-list"></tbody></table>
+      </div>
+      <div>
+        <h4>Add</h4>
+        <div class="presetbtns" id="rec-presets"></div>
+        <div class="recrow" style="margin-top:8px">
+          <label>Name<input id="r-label" maxlength="80" placeholder="Boston fax"></label>
+          <label>Frequency<span class="unit" style="display:flex;gap:4px;align-items:center"><input id="r-mhz" inputmode="decimal" style="width:100px" placeholder="6.3386"> MHz</span></label>
+          <label>Mode<select id="r-mode"><option value="usb">SSB upper (USB)</option><option value="nfm">FM voice</option><option value="am">AM</option><option value="lsb">SSB lower</option><option value="wfm">FM broadcast</option><option value="iq">Raw I/Q</option></select></label>
+          <label>Decode<select id="r-dec"><option value="wefax">Weather fax</option><option value="sstv">SSTV</option><option value="auto">Fax or SSTV</option><option value="">Nothing</option></select></label>
+          <label>Every day at<input id="r-time" type="time" value="12:00"></label>
+          <label>For<span class="unit" style="display:flex;gap:4px;align-items:center"><input id="r-min" type="number" min="1" max="240" value="20" style="width:64px"> min</span></label>
+          <button class="ovbtn go" id="r-add">Add</button>
+        </div>
+        <div class="mutedc" id="r-note" style="font-size:12px;margin-top:6px">Fax is upper sideband with the dial 1.9 kHz below the published frequency (the presets do that for you). HF needs an HF-capable receiver.</div>
+      </div>
+      <div>
+        <h4>Weather satellites</h4>
+        <div class="recrow">
+          <label class="lchk"><input type="checkbox" id="s-on"> Record Meteor-M passes automatically (137.9 MHz)</label>
+          <label>Latitude<input id="s-lat" inputmode="decimal" style="width:90px" placeholder="e.g. 51.48"></label>
+          <label>Longitude<input id="s-lon" inputmode="decimal" style="width:90px" placeholder="e.g. -0.01"></label>
+          <label>Lowest peak elevation<span class="unit" style="display:flex;gap:4px;align-items:center"><input id="s-el" type="number" min="5" max="80" value="25" style="width:60px">°</span></label>
+          <button class="ovbtn" id="s-save">Save</button>
+        </div>
+        <div class="mutedc" id="s-note" style="font-size:12px;margin-top:6px"></div>
+        <table class="rtab" style="margin-top:6px"><thead><tr><th>Satellite</th><th>Rises</th><th>Highest</th><th>Sets</th><th>Path</th></tr></thead><tbody id="s-passes"></tbody></table>
+      </div>
+      <div>
+        <h4>Raw recordings</h4>
+        <table class="rtab"><thead><tr><th>When</th><th>What</th><th>Length</th><th>State</th><th></th></tr></thead><tbody id="bb-list"></tbody></table>
+      </div>
+      <div class="bdlg-msg" id="rec-msg" role="status"></div>
+    </div>
+  </div>
 </div>
 <div class="bdlgback" id="banddlg" hidden role="dialog" aria-modal="true" aria-labelledby="banddlg-t">
   <div class="bdlg">
@@ -2650,7 +2723,7 @@ async function listenStart(mhz, mode, pi){
   await listenStop(false);
   let s;
   try { s = await postJSON("/api/audio/start", {mhz, mode, rx: $("#l-rx").value || null, pi, minutes: +$("#l-min").value || 30,
-                                              squelch: $("#l-sq").checked ? null : false}); }
+                                              squelch: $("#l-sq").checked ? null : false, decoder: $("#l-dec").value || null}); }
   catch(e) { lmsg("Couldn't start: " + e.message, true); $("#lpop").hidden = false; return; }
   P.sess = s;
   $("#pbar").hidden = false;
@@ -2658,6 +2731,7 @@ async function listenStart(mhz, mode, pi){
   $("#p-sub").textContent = `${s.label} · ${s.rx_name}${pi ? " · Pi speaker" : ""} · starting…`;
   lmsg(pi ? `Playing on the Pi for ${$("#l-min").value} min.` : "Playing here.");
   clearInterval(P.poll); P.poll = setInterval(listenPoll, 2000);
+  if (s.decoder) { $("#picsec").hidden = false; refreshPictures(); }
   if (!pi) playStream(s).catch(e => { if (e.name !== "AbortError") lmsg("Playback stopped: " + e.message, true); });
 }
 async function playStream(s){
@@ -2792,6 +2866,97 @@ $("#cr-add").onclick = async () => {
   } catch(err) { bmsg("Couldn't add it: " + err.message, true); }
   $("#cr-add").disabled = false;
 };
+
+// ---------- pictures: weather fax, SSTV, satellites ----------
+let PICS = [], PIC_T = 0;
+const tstr = t => t ? new Date(t * 1000).toLocaleString([], {month: "short", day: "numeric", hour: "2-digit", minute: "2-digit"}) : "–";
+const PICKIND = {wefax: "Weather fax", sstv: "SSTV", satellite: "Satellite"};
+async function refreshPictures(){
+  let p, a;
+  try { [p, a] = await Promise.all([j("/api/pictures"), j("/api/audio")]); } catch(e) { return; }
+  PICS = p.pictures;
+  const live = a.active && a.request && (a.request.decoder || a.request.mode === "iq") ? a : null;
+  $("#picsec").hidden = !PICS.length && !live;
+  if ($("#picsec").hidden) return;
+  const st = (live && live.state) || {};
+  $("#picnow").innerHTML = live ? `<span class="pdot"></span><b>${esc(live.request.label || (live.request.mhz + " MHz"))}</b>
+    ${live.request.mode === "iq" ? `recording raw I/Q at ${live.request.mhz} MHz · ${st.seconds != null ? fmtS(st.seconds) + ", " + st.mb + " MB" : "starting…"}`
+      : `listening for ${esc({wefax: "weather fax", sstv: "SSTV", auto: "fax or SSTV"}[live.request.decoder] || "pictures")} at ${live.request.mhz} MHz ${esc(live.request.mode)} · ${(st.pictures || []).map(x => x.image ? `receiving${x.mode ? " " + esc(x.mode) : ""}, ${x.lines} lines` : x.decoder === "sstv" ? "waiting for an SSTV header" : x.state === "start" ? "fax start tone heard" : x.state === "phasing" ? "fax phasing" : "waiting for a fax start tone").join(" · ") || "starting…"}`}
+    · until ${new Date(live.request.until * 1000).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"})}` : "";
+  const bust = Math.floor(Date.now() / 5000);
+  $("#picgrid").innerHTML = PICS.slice(0, 60).map(m => `<div class="pic${m.state === "receiving" ? " live" : ""}">
+      <a class="im" href="/api/picture?file=${encodeURIComponent(m.file)}" target="_blank" rel="noopener">${m.ready ? `<img loading="lazy" alt="${esc(PICKIND[m.kind] || m.kind)} ${esc(tstr(m.started))}" src="/api/picture?file=${encodeURIComponent(m.file)}${m.state === "receiving" ? "&t=" + bust : ""}">` : ""}</a>
+      <div class="pm"><b title="${esc(m.mode || "")}">${esc(PICKIND[m.kind] || m.kind)}${m.mode ? " · " + esc(m.mode) : ""}</b>
+        <div class="row"><span>${esc(tstr(m.started))} · ${m.mhz != null ? (+m.mhz).toFixed(m.mhz < 30 ? 4 : 3) + " MHz" : ""}</span></div>
+        <div class="row"><span>${m.state === "receiving" ? `receiving · ${m.lines} lines` : m.lines ? m.lines + " lines" : ""}${m.state === "partial" ? " · cut short" : ""}</span><button data-picdel="${esc(m.id)}" title="Delete this picture">Delete</button></div></div></div>`).join("");
+}
+$("#picgrid").addEventListener("click", async e => {
+  const d = e.target.closest("[data-picdel]"); if (!d) return;
+  if (!confirm("Delete this picture?")) return;
+  try { await postJSON("/api/pictures/delete", {id: d.dataset.picdel}); refreshPictures(); } catch(err) { alert("Couldn't delete it: " + err.message); }
+});
+
+// ---------- the Recordings dialog ----------
+let REC = null;
+const rmsg = (t, err) => { const m = $("#rec-msg"); m.textContent = t || ""; m.className = "bdlg-msg" + (err ? " err" : ""); };
+const utcHM = local => { const [h, m] = local.split(":").map(Number); const d = new Date(); d.setHours(h, m, 0, 0); return `${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}`; };
+const localHM = utc => { const [h, m] = utc.split(":").map(Number); const d = new Date(); d.setUTCHours(h, m, 0, 0); return d.toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"}); };
+const compass = a => ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][Math.round(a / 45) % 8];
+async function openRecDlg(){ $("#recdlg").hidden = false; rmsg("Loading…"); await loadRec(); }
+async function loadRec(){
+  try { const [r, b] = await Promise.all([j("/api/recordings"), j("/api/baseband")]); REC = r; REC.bb = b; rmsg(""); renderRec(); }
+  catch(e) { rmsg("Couldn't load: " + e.message, true); }
+}
+function renderRec(){
+  const r = REC;
+  $("#rec-list").innerHTML = r.recordings.length ? r.recordings.map(x => `<tr><td><b>${esc(x.label)}</b><br><span class="mutedc">${esc(x.mode)}${x.decoder ? " · decode " + esc(x.decoder) : ""}</span></td>
+    <td>${(+x.mhz).toFixed(x.mhz < 30 ? 4 : 3)} MHz</td><td>${x.daily ? "daily " + localHM(x.daily) : "once " + tstr(x.at)} · ${x.minutes} min</td>
+    <td>${x.enabled === false ? "off" : x.next ? tstr(x.next) : "–"}</td>
+    <td><button data-ren="${esc(x.id)}" data-on="${x.enabled === false ? 1 : 0}">${x.enabled === false ? "Turn on" : "Turn off"}</button> <button class="del" data-rdel="${esc(x.id)}">Delete</button></td></tr>`).join("")
+    : `<tr><td colspan="5" class="mutedc">Nothing scheduled. Pick a preset below or add your own.</td></tr>`;
+  $("#rec-presets").innerHTML = r.presets.map((p, i) => `<button class="ovbtn" data-preset="${i}" title="${esc(p.note || "")}">${esc(p.label)}</button>`).join("");
+  const st = r.station || {};
+  $("#s-on").checked = !!st.sats; $("#s-lat").value = st.lat ?? ""; $("#s-lon").value = st.lon ?? ""; $("#s-el").value = st.min_el ?? 25;
+  const tl = Object.values(r.tles || {});
+  $("#s-note").textContent = `Your location stays on this Pi and is only used to work out when satellites are overhead (two decimals, about 1 km, is plenty). ` +
+    (tl.length ? `Orbits from Celestrak, updated ${tl.map(t => fmtS(Date.now() / 1000 - t.fetched) + " ago").join(", ")}. ` : st.sats ? "Fetching orbits from Celestrak… " : "") +
+    (r.bb.satdump ? "SatDump is installed: passes are turned into pictures automatically." : "SatDump isn't installed, so passes are kept as raw recordings to download and decode elsewhere (see the user guide).") +
+    ` Needs a 137 MHz antenna (a V-dipole or QFH outdoors).`;
+  $("#s-passes").innerHTML = st.sats ? (r.passes.length ? r.passes.map(p => `<tr><td>${esc(p.name)}</td><td>${tstr(p.aos)}</td><td>${p.max_el}°</td><td>${new Date(p.los * 1000).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"})}</td><td>${compass(p.az_aos)} → ${compass(p.az_los)}</td></tr>`).join("")
+    : `<tr><td colspan="5" class="mutedc">${st.lat == null ? "Enter your location to see passes." : "Working out passes… (the list refreshes hourly)"}</td></tr>`) : `<tr><td colspan="5" class="mutedc">Off</td></tr>`;
+  $("#bb-list").innerHTML = r.bb.recordings.length ? r.bb.recordings.map(m => `<tr><td>${tstr(m.started)}</td><td>${esc(m.label || m.mhz + " MHz")}</td>
+    <td>${m.seconds != null ? fmtS(m.seconds) + ", " + Math.round((m.bytes || 0) / 1e6) + " MB" : "…"}</td><td>${esc(m.state)}${m.pictures && m.pictures.length ? " · " + m.pictures.length + " pictures" : ""}${m.note ? `<br><span class="mutedc">${esc(m.note)}</span>` : ""}</td>
+    <td>${m.kept ? `<a href="/api/baseband/file?file=${encodeURIComponent(m.file)}&download=1" title="8-bit I/Q (cu8) at ${m.fs / 1000} kS/s centred on ${m.mhz} MHz">Download</a>` : ""}</td></tr>`).join("")
+    : `<tr><td colspan="5" class="mutedc">None yet.</td></tr>`;
+}
+$("#recbtn").onclick = openRecDlg;
+$("#recdlg").addEventListener("click", async e => {
+  if (e.target.id === "recdlg" || e.target.closest("[data-rdx]")) { $("#recdlg").hidden = true; refreshPictures(); return; }
+  const p = e.target.closest("[data-preset]");
+  if (p) { const x = REC.presets[+p.dataset.preset]; $("#r-label").value = x.label; $("#r-mhz").value = x.mhz; $("#r-mode").value = x.mode; $("#r-dec").value = x.decoder || ""; $("#r-min").value = x.minutes;
+    $("#r-note").textContent = (x.note ? x.note + " " : "") + "Set the time from the broadcaster's schedule, then Add."; $("#r-time").focus(); return; }
+  const d = e.target.closest("[data-rdel]");
+  if (d) { try { await postJSON("/api/recordings/delete", {id: d.dataset.rdel}); await loadRec(); } catch(err) { rmsg(err.message, true); } return; }
+  const en = e.target.closest("[data-ren]");
+  if (en) { try { await postJSON("/api/recordings/enable", {id: en.dataset.ren, enabled: en.dataset.on === "1"}); await loadRec(); } catch(err) { rmsg(err.message, true); } }
+});
+$("#r-mode").addEventListener("change", e => { if (e.target.value === "iq") $("#r-dec").value = ""; });
+$("#r-add").onclick = async () => {
+  const body = {label: $("#r-label").value, mhz: parseFloat($("#r-mhz").value), mode: $("#r-mode").value, decoder: $("#r-dec").value || null,
+                minutes: +$("#r-min").value || 20, daily: utcHM($("#r-time").value || "12:00")};
+  if (!(body.mhz > 0)) { rmsg("Enter a frequency in MHz.", true); return; }
+  try { await postJSON("/api/recordings", body); rmsg(`Added: ${body.label || body.mhz + " MHz"}, every day at ${$("#r-time").value}.`); await loadRec(); }
+  catch(err) { rmsg("Couldn't add it: " + err.message, true); }
+};
+$("#s-save").onclick = async () => {
+  const lat = $("#s-lat").value.trim(), lon = $("#s-lon").value.trim();
+  if ($("#s-on").checked && (!lat || !lon)) { rmsg("Enter a latitude and longitude for satellite passes.", true); return; }
+  try { await postJSON("/api/station", {lat: lat === "" ? null : +lat, lon: lon === "" ? null : +lon, sats: $("#s-on").checked, min_el: +$("#s-el").value || 25});
+        rmsg($("#s-on").checked ? "Saved. Passes appear here within a minute." : "Saved."); setTimeout(loadRec, 8000); await loadRec(); }
+  catch(err) { rmsg("Couldn't save: " + err.message, true); }
+};
+document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("#recdlg").hidden) { e.preventDefault(); $("#recdlg").hidden = true; } });
+setInterval(refreshPictures, 5000); refreshPictures();
 (async () => { refreshHw(); setInterval(refreshHw, 10000); refreshOverview(); setInterval(refreshOverview, 20000); await refreshLive(); await refreshHistory(); refreshAir(); setTimeout(fsFromHash, 300); setInterval(refreshLive, 3000); setInterval(refreshHistory, 15000); setInterval(refreshAir, 15000); })();
 </script>
 </body>

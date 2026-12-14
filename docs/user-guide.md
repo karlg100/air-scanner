@@ -58,6 +58,41 @@ A bar at the bottom shows what's playing, its signal level and whether the squel
 - That receiver pauses its sweeps while it plays; its cards say "listening".
 - A browser session stops about 45 s after the last listener leaves.
 
+### Pictures: weather fax, SSTV and weather satellites
+
+Some stations send pictures. The scanner turns three kinds into images, shown in a **Pictures** section under the band
+cards as they build up line by line. Click one for full size. They're kept for 90 days (`AIRSCAN_IMAGES_KEEP_DAYS`).
+
+- **Weather fax (HF):** coast-guard and weather-service stations broadcast surface analyses, forecasts, ice and wave
+  charts on a timetable. Upper sideband, with the dial **1.9 kHz below** the published frequency. The decoder finds
+  the start tone, lines the chart up on the phasing signal and stops at the stop tone. Needs an HF-capable receiver.
+- **SSTV:** slow-scan TV, mostly from amateurs and, during ARISS events, from the ISS on 145.800 MHz FM. The decoder
+  reads the mode from the header (Martin, Scottie, Robot 36, PD 90/120/180) and keeps each line in step with its sync
+  pulse.
+- **Meteor-M weather satellites:** 137.9 MHz digital (LRPT). These are recorded as raw I/Q while a satellite passes
+  over, then turned into pictures by [SatDump](https://github.com/SatDump/SatDump) if it's installed (see below).
+
+**Live:** in **🎧 Listen**, set **Decode pictures** to Weather fax, SSTV or both, then play as usual.
+
+**⏱ Recordings** schedules them:
+
+- **Scheduled:** recordings that run every day at a set time (shown in your time, stored in UTC) for a set number of
+  minutes. Presets fill in the main fax stations (US east and west coasts, UK, Germany) and the ISS. Take the times from
+  the station's schedule (NOAA publishes `rfax.pdf`).
+- **Weather satellites:** tick the box and enter the Pi's latitude and longitude. The location stays in the Pi's own
+  database; two decimals is plenty. Orbits come from Celestrak every few hours, and every Meteor-M pass that peaks above
+  the elevation you set is recorded automatically. The list shows the next passes and where they cross the sky. A
+  137 MHz antenna outdoors (a V-dipole or QFH) makes the difference here.
+- **Raw recordings:** the I/Q files, with a Download link (8-bit unsigned I/Q, `cu8`, at 250 kS/s). The newest three
+  are kept (`AIRSCAN_BASEBAND_KEEP`); each pass is about 450 MB.
+
+A recording takes over its receiver for its length: it pauses sweeps and ends a browser listening session. While a
+recording runs, Listen says so instead of interrupting it.
+
+**SatDump** isn't packaged for the Pi. It can be built from source (a Pi 3 takes a few hours, `make -j1`); put it on
+the PATH or set `AIRSCAN_SATDUMP`. The pipeline used is `meteor_m2-x_lrpt` (`AIRSCAN_METEOR_PIPELINE`). Without it,
+download the recordings and open them in SatDump on a desktop: Baseband, format cu8, sample rate 250000.
+
 ### Antenna
 
 Each receiver's hardware card has an **Antenna** setting: the stock whip, a telescopic dipole, discone, VHF whip,

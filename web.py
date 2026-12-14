@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """air-scanner web UI: serves index.html and JSON from the capture database."""
-import os, json, time, base64, sqlite3, subprocess, threading
+import os, json, time, base64, sqlite3, subprocess, threading, re
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 import numpy as np
@@ -538,12 +538,18 @@ def audio_start(body):
     if not rx or rx not in can:
         raise ValueError(f"no receiver here can play {mhz:g} MHz (it needs a streaming receiver such as an RTL-SDR that tunes it)")
     pi = bool(body.get("pi"))
+    dec = body.get("decoder") or None
+    if dec not in (None, "wefax", "sstv", "auto"): raise ValueError("decoder: wefax, sstv or auto (pictures from the audio)")
     minutes = min(max(float(body.get("minutes") or 30), 1), 240)
     sid = f"{int(time.time() * 1000) % 10**10:x}"
-    req = dict(id=sid, rx=rx, mhz=round(mhz, 6), mode=mode, pi=pi, squelch=body.get("squelch"),
+    req = dict(id=sid, rx=rx, mhz=round(mhz, 6), mode=mode, pi=pi, squelch=body.get("squelch"), decoder=dec,
                until=time.time() + (minutes * 60 if pi else 45), started=time.time())
     c = db_rw()
     try:
+        cur, _ = _audio_meta(c)
+        if cur and cur.get("kind") == "rec" and cur.get("until", 0) > time.time() and not body.get("force"):
+            raise ValueError(f"a scheduled recording is running ({cur.get('label') or cur.get('mhz')}) until "
+                             f"{time.strftime('%H:%M', time.localtime(cur['until']))}; stop it first")
         c.execute("INSERT OR REPLACE INTO meta VALUES (?,?)", ("audio", json.dumps(req))); c.commit()
     finally:
         c.close()
@@ -567,7 +573,7 @@ def audio_extend(sid, seconds=45):
     c = db_rw()
     try:
         req, _ = _audio_meta(c)
-        if req and req.get("id") == sid and not req.get("pi") and req["until"] < time.time() + seconds:
+        if req and req.get("id") == sid and not req.get("pi") and not req.get("kind") and req["until"] < time.time() + seconds:
             req["until"] = time.time() + seconds
             c.execute("INSERT OR REPLACE INTO meta VALUES (?,?)", ("audio", json.dumps(req))); c.commit()
     finally:
@@ -582,6 +588,147 @@ def audio_status():
     return dict(active=bool(live), request=req if live else None, state=st if st and live and st.get("id") == req.get("id") else None,
                 browsers=n, fs=audio.FS_AUDIO, modes={k: v["label"] for k, v in audio.MODES.items()})
 
+
+
+# ---- pictures (fax, SSTV, satellites) and scheduled recordings (see imaging.py, recorder.py, satpass.py) ----
+IMG_DIR = os.path.join(os.path.dirname(DB_PATH), "images")
+BB_DIR = os.path.join(os.path.dirname(DB_PATH), "baseband")
+_SAFE_ID = re.compile(r"^[A-Za-z0-9._-]{1,120}$")
+
+
+def _json_files(folder):
+    out = []
+    try: names = os.listdir(folder)
+    except OSError: return out
+    for f in names:
+        if not f.endswith(".json"): continue
+        try: out.append(json.load(open(os.path.join(folder, f))))
+        except (OSError, ValueError): continue
+    return out
+
+
+def pictures(limit=200):
+    imgs = [m for m in _json_files(IMG_DIR) if m.get("lines", 1) or m.get("kind") == "satellite"]
+    for m in imgs:
+        p = os.path.join(IMG_DIR, m.get("file") or "")
+        m["ready"] = os.path.exists(p); m["size"] = os.path.getsize(p) if m["ready"] else 0
+        if m.get("state") == "receiving" and time.time() - (m.get("updated") or m.get("started") or 0) > 120: m["state"] = "stopped"
+    imgs.sort(key=lambda m: m.get("started") or 0, reverse=True)
+    return dict(pictures=imgs[:limit])
+
+
+def picture_delete(body):
+    i = str(body.get("id") or "")
+    if not _SAFE_ID.match(i): raise ValueError("id")
+    n = 0
+    for ext in (".png", ".json"):
+        try: os.remove(os.path.join(IMG_DIR, i + ext)); n += 1
+        except OSError: pass
+    return dict(ok=bool(n))
+
+
+def basebands():
+    import scanner
+    out = _json_files(BB_DIR)
+    for m in out:
+        p = os.path.join(BB_DIR, m.get("file") or "")
+        m["kept"] = os.path.exists(p)
+        if m.get("state") == "recording" and time.time() - (m.get("started") or 0) > 4 * 3600: m["state"] = "stopped"
+    out.sort(key=lambda m: m.get("started") or 0, reverse=True)
+    return dict(recordings=out[:100], satdump=bool(scanner.satdump_bin()))
+
+
+def recordings_get():
+    import recorder
+    c = db()
+    try: m = dict(c.execute("SELECT key, value FROM meta"))
+    finally: c.close()
+    j = lambda k, d: json.loads(m[k]) if m.get(k) else d
+    now = time.time()
+    recs = j("recordings", [])
+    for r in recs:
+        o = recorder.occurrences(r, now)
+        r["next"] = o[1] if o else None
+    st = j("station", {}) or {}
+    ps = (j("passes", {}) or {}).get("passes", []) if st.get("sats") else []
+    import satpass
+    return dict(recordings=recs, presets=recorder.PRESETS, station=st, passes=[p for p in ps if p["los"] > now][:12],
+                satellites=[dict(catnr=k, **v) for k, v in satpass.SATS.items()],
+                tles={k: dict(name=v.get("name"), fetched=v.get("fetched")) for k, v in (j("tles", {}) or {}).items()},
+                meteor_pipeline=recorder.METEOR_PIPELINE)
+
+
+def _meta_rw(key, fn):
+    c = db_rw()
+    try:
+        row = c.execute("SELECT value FROM meta WHERE key = ?", (key,)).fetchone()
+        cur = json.loads(row[0]) if row else None
+        new = fn(cur)
+        c.execute("INSERT OR REPLACE INTO meta VALUES (?,?)", (key, json.dumps(new))); c.commit()
+        return new
+    finally:
+        c.close()
+
+
+def recording_save(body):
+    """Add or change a scheduled recording: daily at HH:MM UTC, or once at a unix time."""
+    import audio
+    try: mhz = float(body.get("mhz"))
+    except (TypeError, ValueError): raise ValueError("mhz: frequency in MHz (for fax, the dial frequency: 1.9 kHz below the published one)")
+    mode = (body.get("mode") or "auto").lower()
+    if mode not in ("auto", "iq") and mode not in audio.MODES: raise ValueError("mode")
+    dec = body.get("decoder") or None
+    if dec not in (None, "wefax", "sstv", "auto"): raise ValueError("decoder: wefax, sstv or auto")
+    minutes = min(max(float(body.get("minutes") or 15), 1), 240)
+    r = dict(id=str(body.get("id") or f"r{int(time.time() * 1000) % 10**9:x}"), label=str(body.get("label") or f"{mhz:g} MHz")[:80],
+             mhz=round(mhz, 6), mode=mode, decoder=dec, minutes=minutes, rx=body.get("rx") or None, enabled=body.get("enabled", True) is not False)
+    if body.get("daily"):
+        hh, mm = (int(x) for x in str(body["daily"]).split(":")[:2])
+        if not (0 <= hh < 24 and 0 <= mm < 60): raise ValueError("daily: HH:MM (UTC)")
+        r["daily"] = f"{hh:02d}:{mm:02d}"
+    elif body.get("at"):
+        r["at"] = float(body["at"])
+    else: raise ValueError("when: daily (HH:MM UTC) or at (a time)")
+    def upd(cur):
+        cur = [x for x in (cur or []) if x.get("id") != r["id"]]
+        if len(cur) >= 50: raise ValueError("50 recordings at most")
+        return cur + [r]
+    _meta_rw("recordings", upd)
+    return r
+
+
+def recording_delete(body):
+    i = body.get("id")
+    _meta_rw("recordings", lambda cur: [x for x in (cur or []) if x.get("id") != i])
+    return dict(ok=True)
+
+
+def recording_enable(body):
+    i = body.get("id"); on = body.get("enabled", True) is not False
+    _meta_rw("recordings", lambda cur: [dict(x, enabled=on) if x.get("id") == i else x for x in (cur or [])])
+    return dict(ok=True)
+
+
+def station_set(body):
+    """This Pi's location (for satellite passes). Kept only in this Pi's database."""
+    def upd(cur):
+        cur = dict(cur or {})
+        if "lat" in body or "lon" in body:
+            if body.get("lat") in (None, "") or body.get("lon") in (None, ""):
+                cur.pop("lat", None); cur.pop("lon", None)
+            else:
+                lat, lon = round(float(body["lat"]), 3), round(float(body["lon"]), 3)
+                if not (-90 <= lat <= 90 and -180 <= lon <= 180): raise ValueError("lat/lon")
+                cur.update(lat=lat, lon=lon)
+        if "sats" in body: cur["sats"] = bool(body["sats"])
+        if "min_el" in body: cur["min_el"] = min(max(float(body["min_el"]), 5), 80)
+        if "sat_ids" in body: cur["sat_ids"] = [int(x) for x in body["sat_ids"] or []]
+        return cur
+    st = _meta_rw("station", upd)
+    c = db_rw()
+    try: c.execute("DELETE FROM meta WHERE key = 'passes'"); c.commit()
+    finally: c.close()
+    return st
 
 # ---- API tokens for the MCP endpoint (see apitokens.py) ----
 def token_list():
@@ -2011,11 +2158,33 @@ class H(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(b)
 
+    def send_data_file(self, path, q):
+        """A picture (PNG) or a raw recording (streamed: they're hundreds of MB)."""
+        name = q.get("file") or ""
+        if not _SAFE_ID.match(name): return self.send(400, "bad file name", "text/plain")
+        folder, ctype = (IMG_DIR, "image/png") if path == "/api/picture" else (BB_DIR, "application/octet-stream")
+        if (path == "/api/picture") != name.endswith(".png"): return self.send(400, "bad file name", "text/plain")
+        p = os.path.join(folder, name)
+        if not os.path.isfile(p): return self.send(404, "not found", "text/plain")
+        n = os.path.getsize(p)
+        self.send_response(200); self.send_header("Content-Type", ctype); self.send_header("Content-Length", str(n))
+        self.send_header("Cache-Control", "no-store")
+        if q.get("download"): self.send_header("Content-Disposition", f'attachment; filename="{name}"')
+        self.end_headers()
+        try:
+            with open(p, "rb") as f:
+                while True:
+                    b = f.read(1 << 20)
+                    if not b: break
+                    self.wfile.write(b)
+        except (BrokenPipeError, ConnectionResetError): pass
+
     def do_GET(self):
         if not self._host_ok(): return self.send(421, "unknown host name (set AIRSCAN_HOSTS to allow it)", "text/plain")
         sync_custom()
         u = urlparse(self.path); q = {k: v[0] for k, v in parse_qs(u.query).items()}
         if u.path == "/api/audio/stream": return self.audio_stream(q.get("id", ""))
+        if u.path in ("/api/picture", "/api/baseband/file"): return self.send_data_file(u.path, q)
         if u.path == "/mcp":                       # no server-initiated stream: POST only
             self.send_response(405); self.send_header("Allow", "POST"); self.send_header("Content-Length", "0"); self.end_headers(); return
         try:
@@ -2086,6 +2255,12 @@ class H(BaseHTTPRequestHandler):
                     res = bands_catalogue()
                 elif u.path == "/api/audio":
                     res = audio_status()
+                elif u.path == "/api/pictures":
+                    res = pictures()
+                elif u.path == "/api/recordings":
+                    res = recordings_get()
+                elif u.path == "/api/baseband":
+                    res = basebands()
                 elif u.path == "/api/audio/receivers":
                     res = dict(receivers=audio_receivers(float(q.get("mhz", 0))))
                 elif u.path == "/api/overview":
@@ -2168,6 +2343,11 @@ class H(BaseHTTPRequestHandler):
                 body = self._json_body()
                 res = audio_start(body) if u.path == "/api/audio/start" else audio_stop(body)
                 return self.send(200, json.dumps(res), "application/json")
+            if u.path in ("/api/recordings", "/api/recordings/delete", "/api/recordings/enable", "/api/station", "/api/pictures/delete"):
+                body = self._json_body()
+                fn = {"/api/recordings": recording_save, "/api/recordings/delete": recording_delete, "/api/recordings/enable": recording_enable,
+                      "/api/station": station_set, "/api/pictures/delete": picture_delete}[u.path]
+                return self.send(200, json.dumps(fn(body)), "application/json")
             if u.path in ("/api/custom-range", "/api/custom-range/delete"):
                 body = self._json_body()
                 res = custom_add(body) if u.path == "/api/custom-range" else custom_delete(body)

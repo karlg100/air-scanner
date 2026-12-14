@@ -56,6 +56,8 @@ class Supervisor:
         self._link = {"t": 0, "key": None}
         self._prune = time.monotonic() - 3600 + 300          # first pass 5 min after start, then hourly
         self._migrate()
+        import recorder
+        self.rec = recorder.Recorder(self.db, meta_get, meta_set)
 
     def _migrate(self):
         ig = meta_get(self.db, "esp_ignored")
@@ -188,6 +190,8 @@ class Supervisor:
         meta_set(self.db, "rxd", dict(pid=os.getpid(), ts=time.time(), drivers=sorted(self.drivers),
                                       plugins=[dict(source=s, name=n, error=e) for s, n, e in receivers.LOADED]))
         self.poll_link()
+        try: self.rec.tick()
+        except Exception as e: log.warning("recordings: %s", e)
         if time.monotonic() - self._prune > 3600: self.prune(); self._prune = time.monotonic()
 
     def publish_inventory(self, cands, ids):
@@ -343,6 +347,13 @@ class Supervisor:
                 time.sleep(0.05)
         self.db.execute("DELETE FROM rx_cmd WHERE ts < ?", (time.time() - 86400,))
         self.db.commit()
+        from scanner import IMG_DIR                       # pictures: kept longer than the scan data
+        cut_img = time.time() - float(os.environ.get("AIRSCAN_IMAGES_KEEP_DAYS", "90")) * 86400
+        try:
+            for f in os.listdir(IMG_DIR):
+                p = os.path.join(IMG_DIR, f)
+                if os.path.getmtime(p) < cut_img: os.remove(p)
+        except OSError: pass
 
     def run(self):
         log.info("supervisor up: drivers %s", ", ".join(self.drivers) or "none")

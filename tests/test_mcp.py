@@ -137,6 +137,35 @@ def test_end_to_end_against_a_running_scanner(tmp_path):
         with pytest.raises(urllib.error.HTTPError):
             jpost(f"http://127.0.0.1:{port}/api/audio/start", dict(mhz=9000))      # nothing here tunes 9 GHz
 
+        # scheduled recordings: a one-off raw I/Q recording that's already due (ends ~12 s from now) is started by the
+        # supervisor, holds the receiver against the Listen button, and lands in data/baseband
+        r = jpost(f"http://127.0.0.1:{port}/api/recordings", dict(label="Test pass", mhz=137.9, mode="iq", minutes=1, at=time.time() - 48))
+        assert r["id"] and r["mode"] == "iq"
+        rec = json.load(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/recordings", timeout=30))
+        assert rec["recordings"][0]["label"] == "Test pass" and any(p["decoder"] == "wefax" for p in rec["presets"])
+        for _ in range(40):
+            a_st = json.load(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/audio", timeout=30))
+            if a_st["active"] and (a_st["state"] or {}).get("state") == "recording": break
+            time.sleep(0.5)
+        assert a_st["request"]["kind"] == "rec" and a_st["state"]["mode"] == "iq", a_st
+        with pytest.raises(urllib.error.HTTPError) as e:
+            jpost(f"http://127.0.0.1:{port}/api/audio/start", dict(mhz=98.5))
+        assert "recording is running" in e.value.read().decode()
+        for _ in range(60):
+            bb = json.load(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/baseband", timeout=30))["recordings"]
+            if bb and bb[0]["state"] == "recorded": break
+            time.sleep(0.5)
+        assert bb[0]["state"] == "recorded" and bb[0]["bytes"] > 250000 and bb[0]["kept"] and bb[0]["fs"] == 250000, bb
+        raw = urllib.request.urlopen(f"http://127.0.0.1:{port}/api/baseband/file?file={bb[0]['file']}", timeout=30).read()
+        assert len(raw) == bb[0]["bytes"]
+        with pytest.raises(urllib.error.HTTPError):
+            urllib.request.urlopen(f"http://127.0.0.1:{port}/api/baseband/file?file=../a.db", timeout=30)
+        jpost(f"http://127.0.0.1:{port}/api/recordings/delete", dict(id=r["id"]))
+        st_ = jpost(f"http://127.0.0.1:{port}/api/station", dict(lat=10.0, lon=20.0, sats=True, min_el=30))
+        assert st_ == dict(lat=10.0, lon=20.0, sats=True, min_el=30.0)
+        assert json.load(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/pictures", timeout=30)) == dict(pictures=[])
+        jpost(f"http://127.0.0.1:{port}/api/station", dict(sats=False))
+
         # custom ranges: added through MCP, picked up by the scanner process, summarised, then deleted
         err, r = call("add_scan_range", label="Baby monitor", lo=462.0, hi=463.5, receiver="sim0"); assert not err and r["band"]["key"] == "u1", r
         err, msg = call("add_scan_range", label="Too high", lo=9000, hi=9100); assert err and "no receiver" in msg
