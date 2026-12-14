@@ -76,6 +76,26 @@ class FIR:
         return out if np.iscomplexobj(self.h) or np.iscomplexobj(x) else out.real
 
 
+class DecimFIR:
+    """Streaming FIR filter that keeps one output in every D and computes only those: each output is a dot product of
+    the taps with a window of input (a strided view, no copy of the input). An eighth of the work of filtering every
+    sample, and a Pi 3 needs that for broadcast FM."""
+    def __init__(self, taps, D):
+        self.h = np.asarray(taps)[::-1].copy(); self.L = len(self.h); self.D = D
+        self.hist = None; self.phase = 0                 # index in the next chunk of the first sample to output
+
+    def __call__(self, x):
+        if self.hist is None: self.hist = np.zeros(self.L - 1, np.result_type(x.dtype, self.h.dtype))
+        y = np.concatenate([self.hist, x])
+        start = self.phase                               # window starting at y[i] ends at x[i]: output for sample i
+        W = np.lib.stride_tricks.sliding_window_view(y, self.L)[start::self.D]
+        out = W @ self.h if len(W) else np.zeros(0, y.dtype)
+        last = start + self.D * len(W)                   # first sample index not yet output
+        self.phase = last - len(x)
+        self.hist = y[len(y) - (self.L - 1):]
+        return out
+
+
 class Demodulator:
     """I/Q (complex64 at FS_IN, the receiver tuned to the station minus `offset`) -> int16 audio at FS_AUDIO."""
     def __init__(self, mode="wfm", squelch=None, deemph=None, volume=1.0):
@@ -85,10 +105,14 @@ class Demodulator:
         self.n = 0                                           # NCO phase counter (samples)
         self.dec_phase = 0                                   # keeps the 1-in-8 pick aligned across chunks
         lo, hi = M["chan"]
-        self.chan = FIR(lowpass(hi, FS_IN, 129 if mode == "wfm" else 257))
+        # broadcast FM: at 250 kS/s the dongle's own filter already limits it to the channel, so no channel filter;
+        # narrow modes: channel filter and decimate by 8 in one step
+        self.chan = None if mode == "wfm" else DecimFIR(lowpass(hi, FS_IN, 201), DEC)
         if mode in ("usb", "lsb"): self.side = FIR(bandpass_complex(*M["side"], FS_AUDIO, 257))
         aud_fs = FS_IN if mode == "wfm" else FS_AUDIO
-        if M.get("audio"): self.aud = FIR(audio_taps(M["audio"], aud_fs, deemph if deemph is not None else M.get("deemph"), 255 if mode == "wfm" else 129))
+        if M.get("audio"):
+            taps = audio_taps(M["audio"], aud_fs, deemph if deemph is not None else M.get("deemph"), 255 if mode == "wfm" else 129)
+            self.aud = DecimFIR(taps, DEC) if mode == "wfm" else FIR(taps)     # WFM: audio filter + decimate by 8
         self.prev = np.complex64(1)                          # last sample, for the FM discriminator across chunks
         self.gain = None; self.dc = 0.0; self.volume = volume
         self.squelch = bool(M.get("squelch")) if squelch is None else bool(squelch)
@@ -97,8 +121,9 @@ class Demodulator:
 
     def _mix(self, x):
         if not self.offset: return x
-        k = np.arange(self.n, self.n + len(x)); self.n += len(x)
-        return x * np.exp(-2j * np.pi * self.offset / FS_IN * k).astype(np.complex64)
+        ph = (-2 * np.pi * self.offset / FS_IN) * (np.arange(len(x), dtype=np.float64) + self.n)
+        self.n = (self.n + len(x)) % 1_000_000_000
+        return x * (np.cos(ph) + 1j * np.sin(ph)).astype(np.complex64)
 
     def _decimate(self, y):
         out = y[self.dec_phase::DEC]
@@ -114,14 +139,13 @@ class Demodulator:
         if not len(x): return np.zeros(0, np.int16)
         x = np.asarray(x, np.complex64)
         x = x - x.mean()                                     # the dongle's DC offset
-        z = self.chan(self._mix(x))
-        p = float(np.mean(np.abs(z) ** 2)) + 1e-12
-        self.level_db = round(10 * np.log10(p), 1)
         if self.mode == "wfm":
+            z = x
+            self.level_db = round(10 * np.log10(float(np.mean(np.abs(z[::16]) ** 2)) + 1e-12), 1)
             a = self.aud(self._fm(z, FS_IN, 75e3).astype(np.float32))
-            a = self._decimate(a)
         else:
-            z = self._decimate(z)
+            z = self.chan(self._mix(x))                      # filtered and already decimated to FS_AUDIO
+            self.level_db = round(10 * np.log10(float(np.mean(np.abs(z) ** 2)) + 1e-12), 1)
             if self.mode == "nfm":
                 d = self._fm(z, FS_AUDIO, 5e3)
                 # noise squelch, as FM radios do: with no carrier the discriminator outputs hiss (sample-to-sample
