@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """air-scanner web UI: serves index.html and JSON from the capture database."""
-import os, json, time, base64, sqlite3, subprocess
+import os, json, time, base64, sqlite3, subprocess, threading
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 import numpy as np
 import classify as clf
+import antennas
 
 DB_PATH = os.environ.get("AIRSCAN_DB", os.path.expanduser("~/air-scanner/data/airscan.db"))
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -349,6 +350,13 @@ def _rx_cfg(m, dev):
     except (ValueError, KeyError): return {}
 
 
+def antenna_of(m, dev):
+    """The antenna profile set for a receiver (default by driver: ESP boards have their Wi-Fi antennas)."""
+    try: v = json.loads(m.get(BD.meta_keys(dev)[1]) or "{}").get("antenna")
+    except (ValueError, KeyError): v = None
+    return v or antennas.DEFAULT_BY_DRIVER.get((BD.RECEIVERS.get(dev) or {}).get("driver"), "unknown")
+
+
 def sweep_cost(m, dev, band, measured=None):
     """Seconds one sweep of `band` takes on `dev`: measured when the scanner has timed it, else estimated."""
     if measured and measured.get("rx") == dev: return dict(s=measured["s"], measured=True)
@@ -390,6 +398,7 @@ def bands_catalogue():
                           lo=B["f_lo"], hi=B["f_hi"], step=B["step"], about=B.get("about", ""), color=B.get("color"),
                           auto=B.get("auto", True), custom=k in BD.CUSTOM, every_s=B.get("every_s"), assigned=a.get(k),
                           support=sup, notes={d: BD.support_note(d, k) for d, v in sup.items() if v == "partial"},
+                          antenna={d: antennas.fit(antenna_of(m, d), B["f_lo"], B["f_hi"]) for d, v in sup.items() if v != "no"},
                           cost=cost, last_sweep=last.get(k)))
     receivers = []
     for d in rxs:
@@ -397,6 +406,8 @@ def bands_catalogue():
         mine = [b for b in bands if b["assigned"] == d]
         est = sum((b["cost"].get(d) or {}).get("s", 0) for b in mine if not b["every_s"])
         receivers.append(dict(id=d, name=R.get("name", d), ranges=[list(r) for r in R.get("rx", [])], state=st.get("state"),
+                              antenna=antenna_of(m, d), antenna_label=antennas.PRESETS.get(antenna_of(m, d), ("?",))[0],
+                              streams=R.get("spectrum") == "host",
                               bands=[b["id"] for b in mine], cycle_est_s=round(est, 1),
                               cycle_s=((bt.get("_cycle") or {}).get(d) or {}).get("s")))
     return dict(bands=bands, receivers=receivers, groups=BD.GROUP_ORDER, now=time.time())
@@ -424,7 +435,8 @@ def band_overview(seconds=900):
                         receiver_name=(BD.RECEIVERS.get(b["assigned"]) or {}).get("name") if b["assigned"] else None,
                         sweeps=len(rows), last_sweep=b["last_sweep"], every_s=b["every_s"],
                         sweep_s=(b["cost"].get(b["assigned"]) or {}).get("s") if b["assigned"] else None,
-                        sweep_measured=(b["cost"].get(b["assigned"]) or {}).get("measured") if b["assigned"] else None)
+                        sweep_measured=(b["cost"].get(b["assigned"]) or {}).get("measured") if b["assigned"] else None,
+                        antenna=(b.get("antenna") or {}).get(b["assigned"]) if b["assigned"] else None)
             if rows:
                 ts = np.array([r[0] for r in rows])
                 if len(ts) > 2: card["interval_s"] = round(float(np.median(np.diff(ts))), 1)
@@ -458,6 +470,117 @@ def band_overview(seconds=900):
     res = dict(seconds=seconds, now=now, cards=out, receivers=cat["receivers"])
     _OV[int(seconds)] = (time.time(), res)
     return res
+
+
+# ---- audio: listen to a station in the browser or on the Pi's speaker (audio.py demodulates in the receiver's worker) ----
+import queue as _queue
+AUDIO_PORT = int(os.environ.get("AIRSCAN_AUDIO_PORT", "8091"))
+_LISTENERS = {}                        # session id -> set of queues, one per browser stream
+_LIS_LOCK = threading.Lock()
+
+
+def _audio_rx_loop():
+    """Workers send PCM as UDP packets: b"ASA1" + 16-byte session id + int16 samples. Fan them out to the browsers."""
+    import socket
+    sk = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try: sk.bind(("127.0.0.1", AUDIO_PORT))
+    except OSError as e:
+        print(f"web: audio port {AUDIO_PORT} unavailable: {e}", flush=True); return
+    while True:
+        pkt = sk.recv(65536)
+        if pkt[:4] != b"ASA1": continue
+        sid = pkt[4:20].rstrip().decode(errors="replace")
+        with _LIS_LOCK: qs = list(_LISTENERS.get(sid, ()))
+        for q_ in qs:
+            if q_.full():
+                try: q_.get_nowait()                    # a slow browser drops the oldest audio, not the newest
+                except _queue.Empty: pass
+            q_.put_nowait(pkt[20:])
+
+
+def _audio_meta(c=None):
+    own = c is None; c = c or db()
+    try:
+        m = dict(c.execute("SELECT key, value FROM meta WHERE key IN ('audio', 'audio_state')"))
+    finally:
+        if own: c.close()
+    try: req = json.loads(m.get("audio") or "null")
+    except ValueError: req = None
+    try: st = json.loads(m.get("audio_state") or "null")
+    except ValueError: st = None
+    return req, st
+
+
+def audio_receivers(mhz):
+    """Receivers that can play `mhz`: they tune it and stream continuous I/Q (host-spectrum receivers: RTL-SDR...)."""
+    c = db()
+    try: m = dict(c.execute("SELECT key, value FROM meta"))
+    finally: c.close()
+    _load_rx(m)
+    out = []
+    for d, R in BD.RECEIVERS.items():
+        if R.get("spectrum") != "host" or not any(a <= mhz <= b for a, b in R.get("rx", [])): continue
+        st = rx_status(m, d).get("state")
+        if st in ("disabled", "absent", "gone"): continue
+        out.append((0 if st == "ok" else 1, d))
+    return [d for _, d in sorted(out)]
+
+
+def audio_start(body):
+    import audio
+    try: mhz = float(body.get("mhz"))
+    except (TypeError, ValueError): raise ValueError("mhz: the station's frequency in MHz")
+    mode = (body.get("mode") or "auto").lower()
+    if mode == "auto": mode = audio.auto_mode(mhz)
+    if mode not in audio.MODES: raise ValueError(f"mode: auto, {', '.join(audio.MODES)}")
+    can = audio_receivers(mhz)
+    rx = body.get("rx") or (can[0] if can else None)
+    if not rx or rx not in can:
+        raise ValueError(f"no receiver here can play {mhz:g} MHz (it needs a streaming receiver such as an RTL-SDR that tunes it)")
+    pi = bool(body.get("pi"))
+    minutes = min(max(float(body.get("minutes") or 30), 1), 240)
+    sid = f"{int(time.time() * 1000) % 10**10:x}"
+    req = dict(id=sid, rx=rx, mhz=round(mhz, 6), mode=mode, pi=pi, squelch=body.get("squelch"),
+               until=time.time() + (minutes * 60 if pi else 45), started=time.time())
+    c = db_rw()
+    try:
+        c.execute("INSERT OR REPLACE INTO meta VALUES (?,?)", ("audio", json.dumps(req))); c.commit()
+    finally:
+        c.close()
+    return dict(req, fs=audio.FS_AUDIO, label=audio.MODES[mode]["label"], rx_name=(BD.RECEIVERS.get(rx) or {}).get("name", rx),
+                note="sweeps on this receiver pause while it plays")
+
+
+def audio_stop(body=None):
+    c = db_rw()
+    try:
+        req, _ = _audio_meta(c)
+        if req and (not body or not body.get("id") or body.get("id") == req.get("id")):
+            c.execute("DELETE FROM meta WHERE key = 'audio'"); c.commit()
+    finally:
+        c.close()
+    return dict(ok=True)
+
+
+def audio_extend(sid, seconds=45):
+    """A browser is still listening: keep the session alive (Pi-speaker sessions keep their own end time)."""
+    c = db_rw()
+    try:
+        req, _ = _audio_meta(c)
+        if req and req.get("id") == sid and not req.get("pi") and req["until"] < time.time() + seconds:
+            req["until"] = time.time() + seconds
+            c.execute("INSERT OR REPLACE INTO meta VALUES (?,?)", ("audio", json.dumps(req))); c.commit()
+    finally:
+        c.close()
+
+
+def audio_status():
+    import audio
+    req, st = _audio_meta()
+    live = req and req.get("until", 0) > time.time()
+    with _LIS_LOCK: n = len(_LISTENERS.get((req or {}).get("id"), ()))
+    return dict(active=bool(live), request=req if live else None, state=st if st and live and st.get("id") == req.get("id") else None,
+                browsers=n, fs=audio.FS_AUDIO, modes={k: v["label"] for k, v in audio.MODES.items()})
 
 
 # ---- API tokens for the MCP endpoint (see apitokens.py) ----
@@ -1430,7 +1553,10 @@ def hw_status(force=False):
         if not present: details = [["Status", "Not plugged in. Plug it in and it starts on its own."]] + details[:2 if R.get("rx") else 0] + [["Last sweep", ago(st.get("last_ok"))]]
         config = [dict(key="enabled", label="Receiver", type="toggle", value=s != "disabled",
                        help="Off: not used, no 'offline' warnings, and the scanner never power-cycles USB for it. Its bands stay assigned for when it's back."),
-                  band_pills(rid)] if rid in BD.RECEIVERS else []
+                  band_pills(rid),
+                  dict(key="antenna", label="Antenna", type="select", value=antenna_of(m, rid), options=antennas.options(),
+                       help="Which antenna is connected. The Bands dialog and band cards then show how well it suits each band "
+                            "(and, for a telescopic dipole, how long to set the arms).")] if rid in BD.RECEIVERS else []
         for f in schema:
             v = cfgv.get(f["key"], f.get("default"))
             if f["key"] == "gain" and st.get("gain") is not None: v = st["gain"]
@@ -1576,6 +1702,19 @@ def hw_config(body):
             cur = BD.read_assign(dict(db().execute("SELECT key, value FROM meta WHERE key='band_assign'"))).get(b) == dev
             if (b in want) != cur: res = set_band(dev, b, b in want)
         return res or dict(ok=True)
+    if dev in BD.RECEIVERS and key == "antenna":
+        if val not in antennas.PRESETS: raise ValueError("unknown antenna")
+        ck = BD.meta_keys(dev)[1]
+        c = db_rw()
+        try:
+            r = c.execute("SELECT value FROM meta WHERE key = ?", (ck,)).fetchone()
+            cfg = json.loads(r[0]) if r else {}
+            cfg["antenna"] = val
+            c.execute("INSERT OR REPLACE INTO meta VALUES (?,?)", (ck, json.dumps(cfg))); c.commit()
+        finally:
+            c.close()
+        _HW["t"] = 0; _OV.clear()
+        return dict(ok=True, note=f"antenna: {antennas.PRESETS[val][0]}")
     if dev in BD.RECEIVERS:
         sch = _schema(m, dev).get(key)
         if not sch: raise ValueError("unknown setting")
@@ -1832,6 +1971,37 @@ class H(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
 
+    def audio_stream(self, sid):
+        """Raw 16-bit mono PCM at audio.FS_AUDIO for as long as the browser listens (and the session lasts)."""
+        import audio
+        req, _ = _audio_meta()
+        if not req or req.get("id") != sid: return self.send(404, "no such audio session", "text/plain")
+        q_ = _queue.Queue(maxsize=64)
+        with _LIS_LOCK: _LISTENERS.setdefault(sid, set()).add(q_)
+        self.send_response(200)
+        self.send_header("Content-Type", "application/octet-stream"); self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Audio-Rate", str(int(audio.FS_AUDIO))); self.send_header("X-Audio-Format", "s16le mono")
+        self.end_headers()
+        t_ext = 0.0; idle = 0
+        try:
+            audio_extend(sid)
+            while True:
+                try: chunk = q_.get(timeout=1.0); idle = 0
+                except _queue.Empty:
+                    idle += 1; chunk = None
+                    req, _ = _audio_meta()
+                    if not req or req.get("id") != sid or idle > 30: break       # stopped, replaced, or the worker never came
+                if chunk: self.wfile.write(chunk)
+                if time.monotonic() - t_ext > 10:
+                    t_ext = time.monotonic(); audio_extend(sid)
+        except (BrokenPipeError, ConnectionResetError, OSError):
+            pass
+        finally:
+            with _LIS_LOCK:
+                L = _LISTENERS.get(sid)
+                if L: L.discard(q_)
+                if L is not None and not L: _LISTENERS.pop(sid, None)
+
     def send(self, code, body, ctype):
         b = body.encode() if isinstance(body, str) else body
         self.send_response(code)
@@ -1845,6 +2015,7 @@ class H(BaseHTTPRequestHandler):
         if not self._host_ok(): return self.send(421, "unknown host name (set AIRSCAN_HOSTS to allow it)", "text/plain")
         sync_custom()
         u = urlparse(self.path); q = {k: v[0] for k, v in parse_qs(u.query).items()}
+        if u.path == "/api/audio/stream": return self.audio_stream(q.get("id", ""))
         if u.path == "/mcp":                       # no server-initiated stream: POST only
             self.send_response(405); self.send_header("Allow", "POST"); self.send_header("Content-Length", "0"); self.end_headers(); return
         try:
@@ -1913,6 +2084,10 @@ class H(BaseHTTPRequestHandler):
                     res = token_list()
                 elif u.path == "/api/bands":
                     res = bands_catalogue()
+                elif u.path == "/api/audio":
+                    res = audio_status()
+                elif u.path == "/api/audio/receivers":
+                    res = dict(receivers=audio_receivers(float(q.get("mhz", 0))))
                 elif u.path == "/api/overview":
                     res = band_overview(q.get("seconds", 900))
                 elif u.path == "/api/quiet":
@@ -1989,6 +2164,10 @@ class H(BaseHTTPRequestHandler):
                 return self.send(200, json.dumps(quiet_end()), "application/json")
             if u.path == "/api/scan":
                 return self.send(200, json.dumps(scan_set(q)), "application/json")
+            if u.path in ("/api/audio/start", "/api/audio/stop"):
+                body = self._json_body()
+                res = audio_start(body) if u.path == "/api/audio/start" else audio_stop(body)
+                return self.send(200, json.dumps(res), "application/json")
             if u.path in ("/api/custom-range", "/api/custom-range/delete"):
                 body = self._json_body()
                 res = custom_add(body) if u.path == "/api/custom-range" else custom_delete(body)
@@ -2035,4 +2214,6 @@ def _warm_timelines():
 
 if __name__ == "__main__":
     _warm_timelines()
-    ThreadingHTTPServer(("0.0.0.0", PORT), H).serve_forever()
+    threading.Thread(target=_audio_rx_loop, daemon=True, name="audio").start()
+    srv = ThreadingHTTPServer(("0.0.0.0", PORT), H); srv.daemon_threads = True
+    srv.serve_forever()

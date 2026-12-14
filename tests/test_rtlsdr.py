@@ -68,3 +68,27 @@ def test_missing_library_is_reported_not_fatal(monkeypatch, tmp_path):
         assert R.RtlSdrDriver().discover() == []                 # nothing on USB either: nothing to show
     finally:
         R._Lib._lib = R._Lib._error = None
+
+
+def test_blog_v4_covers_hf(rtl, monkeypatch):
+    monkeypatch.setenv("FAKE_RTL_V4", "1")
+    d = rtl.RtlSdrDriver(); rx = d.open(d.discover()[0], {})
+    try:
+        assert rx.v4 and rx.hf and rx.caps.ranges == [(0.5, 1766)] and "V4" in rx.caps.chip
+        assert rx.tune(10.0) == 10.0 and "V4 HF on" in rx.info
+        assert ["HF", "built in (V4), 0.5–28.8 MHz"] in rx.status()
+    finally:
+        rx.close()
+
+
+def test_upconverter_shifts_tuning_and_range(rtl):
+    d = rtl.RtlSdrDriver(); rx = d.open(d.discover()[0], {"upconverter_mhz": 125})
+    try:
+        assert rx.caps.ranges == [(0.1, 65.0)]
+        # the fake dongle's carrier is at 433.92 MHz on its input: with +125 MHz that is 308.92 MHz on the air
+        ax, m, mx, n = rx.spectrum(308.5, 60, bw=1.92, res=0.005)
+        assert abs(ax[np.argmax(mx)] - 308.92) < 0.01
+        notes = rx.configure({"upconverter_mhz": 0})
+        assert rx.caps.ranges == [(24, 1766)] and notes and "covers 24–1766" in notes[0]
+    finally:
+        rx.close()

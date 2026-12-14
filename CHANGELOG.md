@@ -3,6 +3,17 @@
 The full narrative, with measurements and dead ends, is in [docs/history.md](docs/history.md).
 
 ## Unreleased (dev)
+- **Listen to stations:** AM, FM broadcast, FM voice and SSB, in the browser (Web Audio, nothing to install) or on the
+  Pi's headphone jack.
+  - Demodulation is plain numpy at 250 kS/s (`audio.py`) in the receiver's worker, which pauses its sweeps meanwhile.
+  - Narrow FM gets a noise squelch, as in a radio.
+  - "Listen" panel, a player bar, ▶ on the cards' signals.
+  - MCP: `play_on_pi_speaker`, `stop_audio`.
+- **Antenna profiles** per receiver, with good / usable / poor fit per band in the Bands dialog and on the cards, and
+  telescopic-dipole arm lengths per band.
+- **HF:** RTL-SDR Blog V4 detection (HF from 500 kHz, checked against the installed librtlsdr), an upconverter offset
+  setting for other dongles, and an HF band group: survey, AM, NAVTEX, WWV, shortwave, amateur 160–10 m, 13.56 MHz.
+  The classifier finds switch-mode supply noise combs and labels AM/shortwave stations in kHz.
 - **Band cards:** the page opens on one summary card per band instead of every band's charts. Each card shows the
   receiver, last sweep, repeat interval, measured sweep time, peak, how busy the band is, a peak spectrum, the
   classifier's findings and decodes. **Charts** opens a band's full section.

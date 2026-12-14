@@ -28,6 +28,9 @@ Each endpoint clamps the window to its own limits.
 | `GET /api/scan` | – | Current scan mode |
 | `GET /api/bands` | – | The band catalogue for the Bands dialog: every band a receiver can hear (group, region, range, `support` and `cost` per receiver, measured or estimated seconds per sweep, `assigned`, `custom`, `last_sweep`), plus receivers with their cycle times |
 | `GET /api/overview` | `seconds` (60–86400, default 900) | One summary card per band in use: receiver and state, last sweep, interval, sweep time, floor, peak over floor, busy %, a 96-point peak spectrum (`spark`), detections by confidence and the top four, decoded devices |
+| `GET /api/audio` | – | What's playing: request (station, mode, receiver, Pi or browser, end time), worker state (`playing`, `level_db`, `squelch_open`), listening browsers |
+| `GET /api/audio/receivers` | `mhz` | Receivers that can play that frequency (streaming receivers that tune it) |
+| `GET /api/audio/stream` | `id` | The audio: raw 16-bit little-endian mono PCM, `X-Audio-Rate` (31250) header, for as long as you read it |
 | `GET /api/tokens` | – | MCP API tokens: `{tokens: [{id, name, hint, scope, created, last_used, last_ip}], required}` (never the tokens themselves) |
 | `GET /api/hw` | `force=1` to refresh | Hardware chips (receivers also carry `ranges` `[[lo, hi], …]` MHz and `range_label`, plus "Can scan" and "Bands it can sweep" detail rows): every receiver (`receiver: true`, built from its plugin's status, settings form and actions), devices the plugins found that aren't receivers yet (`candidate: true`, e.g. a new ESP32 to flash; `prompt: true` asks the user), Bluetooth, Pi Wi-Fi, touchscreen, power, USB; each with details, config fields, actions and a running `job` |
 | `GET /api/iq` | – | `{request, sessions}`: the current or last I/Q dwell request, and saved sessions (newest first) |
@@ -48,6 +51,8 @@ Each endpoint clamps the window to its own limits.
 | `POST /api/events/delete` | JSON `{id}` | Delete a tag |
 | `POST /api/netlabel` | JSON `{kind, key, owner?, name?}` | Label a network: `kind` `ap` (key = `ap_id` from `owners.aps`), `ssid` or `bssid`; `owner` `mine`, `neighbour` or `auto`; `name` (`""` clears it) |
 | `POST /api/hw/config` | JSON `{device, key, value}` | `enabled` (receiver on/off), `bands` (assignment), or any key in that receiver's settings form (validated against the plugin's min/max; e.g. `gain`, `dwell_ms`, `raw_every`, the C5's survey intervals, the RTL-SDR's `ppm` and `bias_tee`) |
+| `POST /api/audio/start` | JSON `{mhz, mode?, rx?, pi?, minutes?, squelch?}` | Start playing a station: `mode` `auto`, `am`, `wfm`, `nfm`, `usb` or `lsb`. `pi: true` plays on the Pi for `minutes`; otherwise read `/api/audio/stream` |
+| `POST /api/audio/stop` | JSON `{id?}` | Stop playing |
 | `POST /api/custom-range` | JSON `{label, lo, hi, step?, receiver?}` | Add your own band (key `u1`, `u2`…), optionally swept by `receiver` from its next cycle. Refused when no receiver here tunes it |
 | `POST /api/custom-range/delete` | JSON `{key}` | Remove a custom range and stop sweeping it |
 | `POST /api/tokens` | JSON `{name, scope}` | Make an MCP API token; `scope` `full` or `read`. The response has the `token`, shown this once. Refused (403) from another site's page. |

@@ -24,7 +24,7 @@ import bands as BD
 import rawjobs
 import receivers
 from receivers import hostdsp
-from receivers.base import DeviceGone
+from receivers.base import DeviceGone, NotAnswering
 
 DB_PATH = os.environ.get("AIRSCAN_DB", os.path.expanduser("~/air-scanner/data/airscan.db"))
 EXTRA_DWELL_MS = int(os.environ.get("AIRSCAN_EXTRA_DWELL_MS", "300"))
@@ -385,6 +385,52 @@ class Worker:
             log.info("%s on %s: %d decode(s): %s", name, b, len(decs), ", ".join(sorted({str(d.get("model")) for d in decs}))[:200])
 
     # -- "Capture I/Q" from the page --
+    # ---- audio: demodulate one station and send it to the web page (UDP to the web server) and/or the Pi's speaker ----
+    def audio_request(self, meta):
+        try: a = json.loads(meta.get("audio") or "null")
+        except ValueError: a = None
+        return a if a and a.get("rx") == self.dev and float(a.get("until") or 0) > time.time() else None
+
+    def run_audio(self, a):
+        import audio, socket, subprocess, shutil
+        from receivers.base import Receiver
+        if type(self.rx).stream is Receiver.stream: raise RuntimeError("this receiver can't stream continuously (needed for audio)")
+        if audio.RATE_CODE not in self.rx.caps.rates: raise RuntimeError("this receiver has no 250 kS/s rate")
+        mode = a.get("mode") or audio.auto_mode(a["mhz"])
+        dem = audio.Demodulator(mode, squelch=a.get("squelch"))
+        fc = float(a["mhz"]) - dem.offset / 1e6
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        dst = ("127.0.0.1", int(os.environ.get("AIRSCAN_AUDIO_PORT", "8091")))
+        head = b"ASA1" + str(a["id"]).encode()[:16].ljust(16)
+        play = None
+        if a.get("pi") and shutil.which("aplay"):
+            dev = os.environ.get("AIRSCAN_AUDIO_DEVICE") or ("plughw:CARD=Headphones,DEV=0" if os.path.exists("/proc/asound/Headphones") else "default")
+            play = subprocess.Popen(["aplay", "-q", "-t", "raw", "-f", "S16_LE", "-r", str(int(audio.FS_AUDIO)), "-c", "1", "-D", dev],
+                                    stdin=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        log.info("audio: %.4f MHz %s on %s%s", a["mhz"], mode, self.dev, " (Pi speaker)" if play else "")
+        self.state("listening", info=f"{a['mhz']:g} MHz {mode}")
+        st = dict(id=a["id"], rx=self.dev, mhz=a["mhz"], mode=mode, state="playing", pi=bool(play), started=time.time())
+        t_check = 0.0; n_out = 0
+        try:
+            for x, _raw in self.rx.stream(fc, audio.RATE_CODE, max(1.0, float(a["until"]) - time.time()), chunk=32768):
+                pcm = dem.process(x).tobytes(); n_out += len(pcm) // 2
+                for i in range(0, len(pcm), 8192): sock.sendto(head + pcm[i:i + 8192], dst)
+                if play:
+                    try: play.stdin.write(pcm)
+                    except (BrokenPipeError, OSError): play = None
+                if time.monotonic() - t_check >= 1.0 or self.stop:
+                    t_check = time.monotonic()
+                    st.update(level_db=dem.level_db, squelch_open=dem.open if dem.squelch else None, seconds=round(n_out / audio.FS_AUDIO, 1), ts=time.time())
+                    meta_set(self.db, "audio_state", st)
+                    if self.stop or self.audio_request(self._meta()) != a: break
+        finally:
+            sock.close()
+            if play:
+                try: play.stdin.close(); play.wait(timeout=3)
+                except Exception: play.kill()
+            st.update(state="stopped", ts=time.time()); meta_set(self.db, "audio_state", st)
+            log.info("audio: stopped after %.0f s", n_out / audio.FS_AUDIO)
+
     def iq_request(self, meta):
         try: q = json.loads(meta.get("iq_req") or "null")
         except Exception: q = None
@@ -444,6 +490,17 @@ class Worker:
             if self.rx: self.close()
             if self.S.get("state") != "disabled": log.info("%s disabled from the hardware panel", self.dev)
             self.state("disabled"); self.wait(); return
+        aq = self.audio_request(meta)
+        if aq:
+            if self.rx is None: self.connect(); self.state("ok", info=self.rx.info)
+            self.apply_settings()
+            try: self.run_audio(aq)
+            except (DeviceGone, NotAnswering): raise
+            except Exception as e:
+                log.warning("audio: %s", e)
+                meta_set(self.db, "audio_state", dict(id=aq.get("id"), rx=self.dev, state="error", error=str(e)[:200], ts=time.time()))
+                self.wait(2)
+            return
         mine = [b for b in BD.BAND_ORDER if BD.read_assign(meta).get(b) == self.dev]
         focus = self.read_focus(meta)
         q = self.iq_request(meta)
@@ -472,6 +529,7 @@ class Worker:
         sweep = [b for b in sweep if not BD.BANDS[b].get("every_s") or now_m - self.band_last.get(b, float("-inf")) >= BD.BANDS[b]["every_s"]]
         times = {}
         for band in sweep:
+            if times and self.audio_request(self._meta()): break       # someone pressed Play: don't make them wait a cycle
             self.band_last[band] = time.monotonic()
             ts = time.time(); t_b = time.monotonic()
             m, x, nf = self.sweep_band(band, band in primary); nff += nf
@@ -484,7 +542,7 @@ class Worker:
             r = job(self.ctx)
             if r and r[1]: replaced = True
         if not replaced: self.raw_jobs(mine)
-        self.listen(mine)
+        if not self.audio_request(self._meta()): self.listen(mine)
         self.state("ok")
         self.record_times(times, time.monotonic() - t0)
         rest = MIN_CYCLE_S - (time.monotonic() - t0)

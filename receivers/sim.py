@@ -14,6 +14,7 @@ if HERE not in sys.path: sys.path.insert(0, HERE)
 from receivers.base import Driver, Receiver, Caps, Candidate, fft_bins
 from receivers import hostdsp
 
+AUDIO_SCENE = [(98.5, "wfm"), (121.5, "am"), (162.55, "nfm")]
 # (centre MHz, width MHz, level dB over the floor, duty cycle 0-1)
 SCENE = [(2437.0, 18.0, 25, 0.35), (2412.0, 18.0, 12, 0.1), (5180.0, 18.0, 22, 0.5), (433.92, 0.05, 30, 0.2),
          (915.0, 0.125, 20, 0.15), (1090.0, 0.02, 15, 1.0), (2480.0, 1.0, 18, 0.05)]
@@ -38,7 +39,7 @@ class SimDriver(Driver):
         return SimReceiver(cand, settings)
 
     def caps_hint(self, cand):
-        return Caps(ranges=[(24, 6000)], rates={0: 20e6, 1: 2.4e6}, bw_max=18.0, spectrum="host", chip="simulated")
+        return Caps(ranges=[(24, 6000)], rates={0: 20e6, 1: 2.4e6, 250000: 250e3}, bw_max=18.0, spectrum="host", chip="simulated")
 
     def reset(self, cand, job, hard=False):
         job.update(msg="simulated reset"); return "simulated reset"
@@ -58,7 +59,7 @@ class SimReceiver(Receiver):
     def __init__(self, cand, settings):
         super().__init__()
         self.cand = cand; self.fc = 2437.0; self.gain = 30; self.rng = np.random.default_rng(int(cand.key[3:] or 0))
-        self.caps = Caps(ranges=[(24, 6000)], rates={0: 20e6, 1: 2.4e6}, bw_max=18.0, gain=(0, 50, 30), spectrum="host",
+        self.caps = Caps(ranges=[(24, 6000)], rates={0: 20e6, 1: 2.4e6, 250000: 250e3}, bw_max=18.0, gain=(0, 50, 30), spectrum="host",
                          max_iq=65536, iq_seconds=0.01, chip="simulated")
         self.info = "simulated receiver"
         self.configure(settings)
@@ -110,6 +111,25 @@ class SimReceiver(Receiver):
         x = self._synth(fs, n)
         raw = np.clip(np.round(np.stack([x.real, x.imag], 1)), -128, 127).astype(np.int16)
         return x, fs, raw
+
+    def stream(self, fc, rate, seconds, chunk=65536):
+        """Gap-free I/Q with three test stations carrying a 1 kHz tone: FM broadcast at 98.5 MHz, AM voice at 121.5 MHz
+        and FM voice at 162.55 MHz (for the audio demodulators)."""
+        import time
+        if fc is not None: self.tune(fc)
+        fs = self.caps.rates[rate]; n0 = 0; end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            t = (n0 + np.arange(chunk)) / fs; n0 += chunk; tone = np.sin(2 * np.pi * 1000 * t)
+            x = (np.random.normal(size=chunk) + 1j * np.random.normal(size=chunk)).astype(np.complex64) * 0.02
+            for f_mhz, kind in AUDIO_SCENE:
+                off = (f_mhz - self.fc) * 1e6
+                if abs(off) > fs / 2: continue
+                if kind == "am": x += (1 + 0.6 * tone) * np.exp(2j * np.pi * off * t) * 0.5
+                else:
+                    dev = 37.5e3 if kind == "wfm" else 3e3
+                    x += 0.5 * np.exp(2j * np.pi * off * t + 1j * dev / 1000 * (1 - np.cos(2 * np.pi * 1000 * t)))
+            time.sleep(chunk / fs * 0.9)                    # about real time
+            yield x.astype(np.complex64), None
 
     def status(self):
         return [["Gain", f"{self.gain:g} dB"], ["Receives", "24–6000 MHz (simulated)"]]

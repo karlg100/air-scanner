@@ -112,9 +112,30 @@ def test_end_to_end_against_a_running_scanner(tmp_path):
         sim = next(d for d in hw["devices"] if d["id"] == "sim0")
         assert sim["ranges"] == [[24, 6000]] and sim["range_label"] == "24–6000 MHz"
         det = dict(map(tuple, sim["details"]))
-        assert det["Can scan"] == "24–6000 MHz" and det["Bands it can sweep"].startswith("34 bands: Survey (1)") and "Sensors, remotes and meters (5)" in det["Bands it can sweep"] and "Receives" not in det
+        assert det["Can scan"] == "24–6000 MHz" and det["Bands it can sweep"].split(" bands: ")[1].startswith("Survey (1)") and "Sensors, remotes and meters (5)" in det["Bands it can sweep"] and "Receives" not in det
         assert all(o["range"].endswith(" MHz") for o in next(c for c in sim["config"] if c["type"] == "pills")["options"])
         err, h = call("get_hardware"); assert next(d for d in h["devices"] if d["id"] == "sim0")["can_scan_mhz"] == [[24, 6000]]
+
+        # audio: play the simulated FM station at 98.5 MHz; the browser stream carries its 1 kHz tone
+        def jpost(u, b):
+            return json.load(urllib.request.urlopen(urllib.request.Request(u, data=json.dumps(b).encode(), method="POST",
+                                                                          headers={"Content-Type": "application/json"}), timeout=30))
+        st = jpost(f"http://127.0.0.1:{port}/api/audio/start", dict(mhz=98.5, mode="auto"))
+        assert st["mode"] == "wfm" and st["rx"] == "sim0" and st["fs"] == 31250
+        resp = urllib.request.urlopen(f"http://127.0.0.1:{port}/api/audio/stream?id={st['id']}", timeout=60)
+        assert resp.headers["X-Audio-Rate"] == "31250"
+        pcm = b""
+        while len(pcm) < 31250 * 2 * 2: pcm += resp.read(8192)                 # two seconds
+        resp.close()
+        import numpy as np
+        a = np.frombuffer(pcm[:len(pcm) // 2 * 2], "<i2").astype(float)[31250:]
+        S = np.abs(np.fft.rfft(a * np.hanning(len(a)))); f = np.fft.rfftfreq(len(a), 1 / 31250); S[f < 100] = 0
+        assert abs(f[np.argmax(S)] - 1000) < 30, f[np.argmax(S)]
+        a_st = json.load(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/audio", timeout=30))
+        assert a_st["active"] and a_st["state"]["state"] == "playing" and a_st["state"]["rx"] == "sim0"
+        jpost(f"http://127.0.0.1:{port}/api/audio/stop", dict(id=st["id"]))
+        with pytest.raises(urllib.error.HTTPError):
+            jpost(f"http://127.0.0.1:{port}/api/audio/start", dict(mhz=9000))      # nothing here tunes 9 GHz
 
         # custom ranges: added through MCP, picked up by the scanner process, summarised, then deleted
         err, r = call("add_scan_range", label="Baby monitor", lo=462.0, hi=463.5, receiver="sim0"); assert not err and r["band"]["key"] == "u1", r

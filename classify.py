@@ -51,7 +51,7 @@ DECT_EU = [1881.792 + 1.728 * n for n in range(10)]
 COLORS = {"wifi": "#2563eb", "wifi_dsss": "#0891b2", "ble_adv": "#db2777", "bt_hop": "#9333ea",
           "zigbee": "#16a34a", "cw": "#dc2626", "wideband": "#ea580c", "microwave": "#b45309",
           "spur": "#64748b", "dect": "#7c3aed", "cell": "#0369a1", "unknown_burst": "#a16207",
-          "halow": "#0ea5e9", "hop": "#65a30d", "meter": "#4d7c0f", "lora": "#84cc16", "known": "#475569"}
+          "halow": "#0ea5e9", "comb": "#b91c1c", "hop": "#65a30d", "meter": "#4d7c0f", "lora": "#84cc16", "known": "#475569"}
 
 
 def lin(db):
@@ -437,6 +437,11 @@ def classify(mean, mx, f_lo, step, ts=None, band="wifi", aps=None):
     if generic and g.f[0] < 928 and g.f[-1] > 902 and g.step < 0.1:
         for d in ism900(g, M, X):
             dets.append(d); claim(d["lo"], d["hi"]) if d.get("claim", True) else None
+    # ---------- HF: evenly spaced combs from switch-mode supplies (house noise) ----------
+    if generic and g.f[-1] <= 65 and g.f[-1] - g.f[0] >= 0.3:
+        for d in hf_comb(g, M):
+            for t in d.get("teeth", []): claim(t - 1.5 * g.step, t + 1.5 * g.step)     # one finding, not 40 "carriers"
+            dets.append(d)
     # ---------- bands without a classifier of their own (sub-GHz ISM, ADS-B, a focus range away from 2.4 GHz) ----------
     if generic:
         dets += generic_band(g, M, X, band, is_claimed)
@@ -537,6 +542,53 @@ def ism900(g, M, X, thr=12.0):
     return out
 
 
+BROADCAST_HF = [(0.52, 1.71), (5.9, 6.2), (7.2, 7.45), (9.4, 9.9), (11.6, 12.1), (13.57, 13.87), (15.1, 15.8), (17.48, 17.9), (21.45, 21.85)]
+
+
+def hf_comb(g, M, over=6.0, min_teeth=8):
+    """Switch-mode power supplies (phone chargers, LED drivers, solar inverters, PC supplies) radiate harmonics of their
+    switching frequency: peaks evenly spaced across HF, usually tens to hundreds of kHz apart. Find the spacing that puts
+    the most average-spectrum peaks on one grid. Broadcast stations sit on 5/9/10 kHz grids too, so a comb that falls
+    mostly inside the broadcast bands doesn't count."""
+    avg = np.median(M, 0); n = len(avg)
+    if n < 64: return []
+    w = 31
+    pad = np.pad(avg, w // 2, mode="edge")
+    base = np.median(np.lib.stride_tricks.sliding_window_view(pad, w), 1)[:n]
+    ex = avg - base
+    pk = [i for i in range(2, n - 2) if ex[i] >= over and avg[i] == avg[i - 2:i + 3].max()]
+    if len(pk) < min_teeth: return []
+    f = g.f[np.array(pk)]
+    # candidate spacings: averaged over 1..6 teeth (the bin grid rounds single gaps), then refined by a line fit
+    cands = {round(float(np.median((f[m:] - f[:-m]) / m)), 5) for m in range(1, 7) if len(f) > m}
+    cands |= set(np.round(np.diff(f), 4).tolist())
+    best = None
+    for sp in cands:
+        if not 0.004 <= sp <= 1.0: continue
+        for _ in range(3):
+            tol = max(g.step * 0.75, sp * 0.03)
+            nidx = np.round((f - f[0]) / sp); on = np.abs(f - f[0] - nidx * sp) <= tol
+            if on.sum() < 3: break
+            A = np.vstack([nidx[on], np.ones(on.sum())]).T
+            sp_new, c0 = np.linalg.lstsq(A, f[on], rcond=None)[0]
+            if not 0.004 <= sp_new <= 1.0: break
+            sp = float(sp_new)
+        tol = max(g.step * 0.75, sp * 0.03)
+        nidx = np.round((f - f[0]) / sp); on = np.abs(f - f[0] - nidx * sp) <= tol
+        k = int(on.sum())
+        if k >= min_teeth and len(np.unique(nidx[on])) >= min_teeth and (best is None or k > best[1] or (k == best[1] and sp > best[0])):
+            best = (float(sp), k, f[on])
+    if not best: return []
+    sp, k, teeth = best
+    in_bc = np.mean([any(a <= x <= b for a, b in BROADCAST_HF) for x in teeth])
+    if in_bc > 0.7 or teeth.max() - teeth.min() < 6 * sp: return []
+    return [_det("comb", f"Switch-mode supply harmonics every {sp * 1000:.1f} kHz (house noise)", float(teeth.min()) - sp / 2,
+                 float(teeth.max()) + sp / 2, "likely" if k >= 15 else "possible",
+                 f"{k} peaks spaced {sp * 1000:.1f} kHz apart from {teeth.min():.3f} to {teeth.max():.3f} MHz: the harmonics of "
+                 f"something switching at {sp * 1000:.1f} kHz (a charger, LED driver, inverter or PC supply). Unplug suspects "
+                 "one at a time and watch it disappear; an active loop antenna can be turned to null it.", teeth=[round(float(t), 4) for t in teeth])]
+
+
 def _fmt_w(w):
     return f"{w * 1000:.0f} kHz" if w < 1 else f"{w:.2f} MHz"
 
@@ -575,7 +627,7 @@ def us_tv_channel(f):
 def _fill(label, fpk, fc):
     """known-signal label templates: {f} peak frequency (MHz), {tvch} US TV channel."""
     if "{" not in label: return label
-    try: return label.format(f=fpk, tvch=us_tv_channel(fc) or "?")
+    try: return label.format(f=fpk, khz=fpk * 1000, tvch=us_tv_channel(fc) or "?")
     except (KeyError, IndexError, ValueError): return label
 
 

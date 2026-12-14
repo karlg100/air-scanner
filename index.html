@@ -92,6 +92,33 @@ h1{font-size:20px;margin:0;font-weight:650;letter-spacing:-.01em}
 .bcard footer{display:flex;gap:6px;justify-content:flex-end;margin-top:2px}
 .bcard footer button{font:inherit;font-size:12px;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:7px;padding:3px 9px;cursor:pointer}
 .bcard footer button[aria-pressed="true"]{background:var(--cc);border-color:var(--cc);color:#fff}
+/* listen */
+.ovbtns{display:flex;gap:8px;flex-wrap:wrap}
+.lpop{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:0 0 10px;display:flex;flex-direction:column;gap:8px;background:var(--panel)}
+.lpop[hidden]{display:none}
+.lrow{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end}
+.lpop label{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--muted)}
+.lpop .unit{display:flex;gap:4px;align-items:center}
+.lpop input,.lpop select{font:inherit;font-size:13px;padding:5px 8px;border:1px solid var(--line);border-radius:7px;background:var(--bg);color:var(--ink)}
+.lpop #l-mhz{width:110px}.lpop #l-min{width:56px;padding:4px 6px}
+.lpop .lchk,.lpop .lmin{flex-direction:row;align-items:center;gap:5px;padding-bottom:6px}
+.l-msg{font-size:12px;padding-bottom:6px}
+.l-msg.err{color:#dc2626}
+.pbar{position:fixed;left:50%;transform:translateX(-50%);bottom:12px;z-index:40;display:flex;gap:10px;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:8px 12px;box-shadow:0 8px 30px #0004;max-width:calc(100vw - 24px);flex-wrap:nowrap;white-space:nowrap;font-size:13px}
+@media (max-width:640px){.pbar{flex-wrap:wrap;white-space:normal}}
+.pbar[hidden]{display:none}
+.pdot{width:9px;height:9px;border-radius:50%;background:#16a34a;animation:pp 1.4s infinite}
+.pdot.closed{background:var(--muted);animation:none}
+@keyframes pp{50%{opacity:.35}}
+.pmeter{width:70px;height:6px;border-radius:3px;background:var(--grid);overflow:hidden}
+.pmeter i{display:block;height:100%;width:0;background:#16a34a;transition:width .4s}
+.pvol{display:flex;gap:4px;align-items:center}
+.pvol input{width:90px}
+.bcard ul li .lis{border:0;background:none;color:var(--accent);cursor:pointer;padding:0 2px;font-size:12px;flex:none}
+.tag.af{font-size:10px;font-weight:600;border-radius:5px;padding:0 5px;border:1px solid var(--line)}
+.tag.af.good{color:#15803d;border-color:#86efac}.tag.af.usable{color:#a16207;border-color:#fde68a}.tag.af.poor{color:#dc2626;border-color:#fca5a5}
+.bcard .af-line{font-size:11.5px;flex-wrap:nowrap}.bcard .af-line span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hwcfg select{font:inherit;font-size:13px;border:1px solid var(--line);border-radius:7px;padding:4px 6px;background:var(--bg);color:var(--ink);max-width:260px}
 /* band dialog */
 .bdlgback{position:fixed;inset:0;z-index:45;background:#0006;display:flex;align-items:flex-start;justify-content:center;padding:5vh 12px 12px}
 .bdlgback[hidden]{display:none}
@@ -479,9 +506,30 @@ body.fsmode .chanbar{position:fixed;top:0;left:0;right:0;margin:0;z-index:20;bac
 
 <section id="overview" class="ovsec">
   <div class="ovhead"><h2>Bands <span class="hnote" id="ov-note"></span></h2>
-    <button class="ovbtn go" id="bandsbtn" title="Pick which receiver scans which band, or add your own range">Choose bands…</button></div>
+    <div class="ovbtns"><button class="ovbtn" id="listenbtn" title="Listen to a station: AM, FM, SSB, in this browser or on the Pi's speaker">🎧 Listen</button>
+    <button class="ovbtn go" id="bandsbtn" title="Pick which receiver scans which band, or add your own range">Choose bands…</button></div></div>
+  <div class="lpop" id="lpop" hidden>
+    <div class="lrow">
+      <label>Frequency<span class="unit"><input id="l-mhz" inputmode="decimal" placeholder="98.5"> MHz</span></label>
+      <label>Mode<select id="l-mode"><option value="auto">Auto</option><option value="wfm">FM broadcast</option><option value="nfm">FM voice</option><option value="am">AM</option><option value="usb">SSB upper (USB)</option><option value="lsb">SSB lower (LSB)</option></select></label>
+      <label>Receiver<select id="l-rx"><option value="">Automatic</option></select></label>
+      <label class="lchk"><input type="checkbox" id="l-sq" checked> Squelch</label>
+    </div>
+    <div class="lrow">
+      <button class="ovbtn go" id="l-play">▶ Play here</button>
+      <button class="ovbtn" id="l-pi" title="Play through the Pi's headphone jack">▶ Play on the Pi</button>
+      <label class="lmin">for <input id="l-min" type="number" min="1" max="240" value="30"> min</label>
+      <span class="mutedc l-msg" id="l-msg">The receiver pauses its sweeps while it plays.</span>
+    </div>
+  </div>
   <div class="ovgrid" id="ovgrid"><span class="mutedc">loading…</span></div>
 </section>
+<div class="pbar" id="pbar" hidden role="region" aria-label="Audio player">
+  <span class="pdot" id="p-dot"></span><b id="p-what">–</b><span class="mutedc" id="p-sub"></span>
+  <span class="pmeter" title="Signal level"><i id="p-lvl"></i></span>
+  <label class="pvol">🔊<input type="range" id="p-vol" min="0" max="1.5" step="0.05" value="1"></label>
+  <button class="ovbtn" id="p-stop">■ Stop</button>
+</div>
 <div class="bdlgback" id="banddlg" hidden role="dialog" aria-modal="true" aria-labelledby="banddlg-t">
   <div class="bdlg">
     <div class="bdlg-h"><h3 id="banddlg-t">Bands to scan</h3><button class="bdlg-x" data-bdx aria-label="Close">✕</button></div>
@@ -2340,6 +2388,8 @@ function renderHwPop(){
     ${d.config.length ? `<h4>Settings</h4>` + d.config.map(c => c.type === "pills"
       ? `<div class="hwcfg hwbands"><span>${esc(c.label)}</span><div class="bandpills">${c.options.filter(o => o.on).map(o => `<span class="bpill" aria-pressed="true" title="${esc((o.title || o.label) + " · " + (o.range || ""))}">${esc(o.label)}</span>`).join("") || `<span class="mutedc">none</span>`}
           <button class="hb go" data-openbands>Choose bands…</button></div><div class="hwhelp">The Bands dialog shows every band this receiver can hear, what each adds to its cycle, and lets you add your own range.${c.options.some(o => o.on && o.note) ? "<br>" + c.options.filter(o => o.on && o.note).map(o => esc(o.label + ": " + o.note)).join("<br>") : ""}</div></div>`
+      : c.type === "select"
+      ? `<div class="hwcfg"><label for="hwc-${c.key}">${esc(c.label)}</label><select id="hwc-${c.key}" data-cfgsel="${c.key}">${c.options.map(o => `<option value="${esc(o.value)}" ${o.value === c.value ? "selected" : ""}>${esc(o.label)}</option>`).join("")}</select><span></span><div class="hwhelp">${esc(c.help || "")}</div></div>`
       : c.type === "toggle"
       ? `<div class="hwcfg"><span>${esc(c.label)}</span><span></span><button class="pilltog" data-cfg="${c.key}" data-type="toggle" aria-pressed="${c.value}"><span class="dotmark"></span>${c.value ? "On" : "Off"}</button><div class="hwhelp">${esc(c.help || "")}</div></div>`
       : `<div class="hwcfg"><label for="hwc-${c.key}">${esc(c.label)}</label><input type="number" id="hwc-${c.key}" value="${c.value}" min="${c.min}" max="${c.max}" step="1"><button class="hb" data-cfg="${c.key}">Apply</button><div class="hwhelp">${esc(c.help || "")} (${c.min}–${c.max})</div></div>`).join("") : ""}
@@ -2351,6 +2401,12 @@ function renderHwPop(){
     <div class="hwmsg" id="hwmsg"></div>`;
   pop.querySelector("[data-x]").onclick = closeHw;
   const msg = t => { const m = $("#hwmsg"); if (m) m.textContent = t; };
+  pop.querySelectorAll("[data-cfgsel]").forEach(sel => sel.onchange = async () => {
+    sel.disabled = true; msg("Saving…");
+    try { const r = await evPost("/api/hw/config", {device: d.id, key: sel.dataset.cfgsel, value: sel.value}); msg(r.note ? "Saved · " + r.note : "Saved"); refreshOverview(); }
+    catch(e) { msg("Couldn't save: " + e.message); }
+    sel.disabled = false;
+  });
   pop.querySelectorAll("[data-cfg]").forEach(b => b.onclick = async () => {
     const key = b.dataset.cfg, value = b.dataset.type === "toggle" ? b.getAttribute("aria-pressed") !== "true" : $("#hwc-" + key).value;
     b.disabled = true; msg("Saving…");
@@ -2513,7 +2569,7 @@ matchMedia("(prefers-color-scheme: dark)").addEventListener("change", redrawAll)
 let OV = null;
 const fmtS = s => s == null ? "–" : s < 0.1 ? "<0.1 s" : s < 1 ? s.toFixed(1) + " s" : s < 90 ? Math.round(s) + " s" : s < 5400 ? Math.round(s / 60) + " min" : (s / 3600).toFixed(1) + " h";
 const agoT = t => t ? fmtS(Date.now() / 1000 - t) + " ago" : "never";
-const RXSTATE = {ok: ["", "scanning"], disabled: ["off", "turned off"], absent: ["off", "not plugged in"], gone: ["off", "not plugged in"],
+const RXSTATE = {ok: ["", "scanning"], listening: ["", "listening (sweeps paused)"], disabled: ["off", "turned off"], absent: ["off", "not plugged in"], gone: ["off", "not plugged in"],
                  stalled: ["bad", "stalled"], stopped: ["bad", "stopped"], error: ["bad", "error"]};
 async function refreshOverview(){
   try { OV = await j(`/api/overview?seconds=${TWIN ? Math.round(TWIN[1] - TWIN[0]) : Math.min(RANGE, 86400)}`); renderOverview(); } catch(e) {}
@@ -2543,6 +2599,7 @@ function renderOverview(){
       <h4>${esc(c.short)}<span class="bl" title="${esc(c.label)}">${esc(c.label)}</span></h4>
       <div class="brx"><span>${rng}</span>${c.custom ? `<span class="conf">custom</span>` : ""}</div>
       <div class="brx">${c.receiver ? `<i class="${st[0]}"></i>${esc(c.receiver_name || c.receiver)} · ${esc(st[1])}` : `<i class="off"></i>not scanned now`}</div>
+      ${c.antenna ? `<div class="brx af-line"><span class="tag af ${c.antenna.fit}">antenna ${c.antenna.fit}</span><span title="${esc(c.antenna.note)}">${esc(c.antenna.note)}</span></div>` : ""}
       ${spark(c.spark, c.color || "#64748b")}
       <div class="bst">
         <span>Last sweep<b>${c.last_sweep ? agoT(c.last_sweep) : "–"}</b></span>
@@ -2553,13 +2610,96 @@ function renderOverview(){
         <span title="Share of the band with peaks 8 dB or more over its floor">Busy<b>${c.busy_pct != null ? c.busy_pct + "%" : "–"}</b></span>
       </div>
       ${c.detections ? `<div class="bconf">${order.filter(k => conf[k]).map(k => `<span class="conf ${k}">${conf[k]} ${k === "decoded" ? "decoded ✓" : k}</span>`).join("")}${c.decoded ? `<span class="conf decoded">${c.decoded} device${c.decoded > 1 ? "s" : ""}</span>` : ""}</div>
-        <ul>${(c.top || []).map(t => `<li><span class="conf ${t.confidence}">${esc(t.confidence)}</span><span class="t" title="${esc(t.label)} · ${t.lo.toFixed(3)}–${t.hi.toFixed(3)} MHz">${esc(t.label)}</span></li>`).join("")}</ul>`
-        : `<div class="mutedc" style="font-size:12px">${c.sweeps ? "Nothing identified in this window" : idle ? "" : "Waiting for the first sweeps…"}${c.decoded ? ` · ${c.decoded} decoded` : ""}</div>`}
+        <ul>${(c.top || []).map(t => `<li>${canListen(c) && t.hi - t.lo < 0.3 ? `<button class="lis" data-listen="${((t.lo + t.hi) / 2).toFixed(4)}" title="Listen to ${((t.lo + t.hi) / 2).toFixed(4)} MHz">▶</button>` : ""}<span class="conf ${t.confidence}">${esc(t.confidence)}</span><span class="t" title="${esc(t.label)} · ${t.lo.toFixed(3)}–${t.hi.toFixed(3)} MHz">${esc(t.label)}</span></li>`).join("")}</ul>`
+        : `<div class="mutedc" style="font-size:12px">${c.sweeps ? "Nothing identified in this window" + (c.antenna && c.antenna.fit === "poor" ? " — probably the antenna (see above)" : "") : idle ? "" : "Waiting for the first sweeps…"}${c.decoded ? ` · ${c.decoded} decoded` : ""}</div>`}
       <footer><button data-charts="${c.id}" aria-pressed="${open}" title="${open ? "Close" : "Open"} the spectrum, waterfall and detections">${open ? "Close charts" : "Charts"}</button></footer>
     </article>`;
   }).join("");
 }
-$("#ovgrid").addEventListener("click", e => { const b = e.target.closest("[data-charts]"); if (b) toggleCharts(b.dataset.charts); });
+$("#ovgrid").addEventListener("click", e => {
+  const l = e.target.closest("[data-listen]"); if (l) { listenStart(+l.dataset.listen, "auto", false); return; }
+  const b = e.target.closest("[data-charts]"); if (b) toggleCharts(b.dataset.charts); });
+
+// ---------- listening: AM / FM / SSB audio in this browser (Web Audio) or on the Pi's speaker ----------
+const canListen = c => c.receiver && OV && (OV.receivers || []).some(r => r.id === c.receiver && r.streams);
+const P = {ctx: null, gain: null, ctrl: null, t: 0, sess: null, poll: null};
+const lmsg = (t, err) => { const m = $("#l-msg"); m.textContent = t; m.className = "mutedc l-msg" + (err ? " err" : ""); };
+$("#listenbtn").onclick = async () => {
+  const pop = $("#lpop"); pop.hidden = !pop.hidden;
+  if (!pop.hidden) { $("#l-mhz").focus(); refreshListenRx(); }
+};
+async function refreshListenRx(){
+  const mhz = parseFloat($("#l-mhz").value); const sel = $("#l-rx"), cur = sel.value;
+  if (!(mhz > 0)) return;
+  try {
+    const r = await j(`/api/audio/receivers?mhz=${mhz}`);
+    sel.innerHTML = `<option value="">Automatic</option>` + r.receivers.map(d => `<option value="${d}">${esc(((OV && OV.receivers || []).find(x => x.id === d) || {}).name || d)}</option>`).join("");
+    if ([...sel.options].some(o => o.value === cur)) sel.value = cur;
+    lmsg(r.receivers.length ? "The receiver pauses its sweeps while it plays." : `No receiver here can play ${mhz} MHz.`, !r.receivers.length);
+  } catch(e) {}
+}
+$("#l-mhz").addEventListener("change", refreshListenRx);
+$("#l-mhz").addEventListener("keydown", e => { if (e.key === "Enter") $("#l-play").click(); });
+$("#l-play").onclick = () => listenStart(parseFloat($("#l-mhz").value), $("#l-mode").value, false);
+$("#l-pi").onclick = () => listenStart(parseFloat($("#l-mhz").value), $("#l-mode").value, true);
+$("#p-stop").onclick = () => listenStop(true);
+$("#p-vol").oninput = e => { if (P.gain) P.gain.gain.value = +e.target.value; };
+async function listenStart(mhz, mode, pi){
+  if (!(mhz > 0)) { lmsg("Enter a frequency in MHz.", true); $("#lpop").hidden = false; return; }
+  $("#l-mhz").value = mhz;
+  await listenStop(false);
+  let s;
+  try { s = await postJSON("/api/audio/start", {mhz, mode, rx: $("#l-rx").value || null, pi, minutes: +$("#l-min").value || 30,
+                                              squelch: $("#l-sq").checked ? null : false}); }
+  catch(e) { lmsg("Couldn't start: " + e.message, true); $("#lpop").hidden = false; return; }
+  P.sess = s;
+  $("#pbar").hidden = false;
+  $("#p-what").textContent = `${(+s.mhz).toFixed(s.mhz < 30 ? 4 : 3)} MHz`;
+  $("#p-sub").textContent = `${s.label} · ${s.rx_name}${pi ? " · Pi speaker" : ""} · starting…`;
+  lmsg(pi ? `Playing on the Pi for ${$("#l-min").value} min.` : "Playing here.");
+  clearInterval(P.poll); P.poll = setInterval(listenPoll, 2000);
+  if (!pi) playStream(s).catch(e => { if (e.name !== "AbortError") lmsg("Playback stopped: " + e.message, true); });
+}
+async function playStream(s){
+  if (!P.ctx) { P.ctx = new (window.AudioContext || window.webkitAudioContext)(); P.gain = P.ctx.createGain(); P.gain.connect(P.ctx.destination); }
+  P.gain.gain.value = +$("#p-vol").value; await P.ctx.resume();
+  const ctrl = new AbortController(); P.ctrl = ctrl; P.t = 0;
+  const r = await fetch(`/api/audio/stream?id=${encodeURIComponent(s.id)}`, {signal: ctrl.signal});
+  if (!r.ok) throw new Error(await r.text());
+  const rate = +r.headers.get("X-Audio-Rate") || s.fs, reader = r.body.getReader();
+  let carry = null;
+  for (;;) {
+    const {value, done} = await reader.read(); if (done) break;
+    let bytes = value;
+    if (carry) { const b = new Uint8Array(carry.length + value.length); b.set(carry); b.set(value, carry.length); bytes = b; carry = null; }
+    const n = bytes.length >> 1; if (bytes.length & 1) carry = bytes.slice(bytes.length - 1);
+    if (!n) continue;
+    const dv = new DataView(bytes.buffer, bytes.byteOffset, n * 2), f = new Float32Array(n);
+    for (let i = 0; i < n; i++) f[i] = dv.getInt16(i * 2, true) / 32768;
+    const buf = P.ctx.createBuffer(1, n, rate); buf.getChannelData(0).set(f);
+    const src = P.ctx.createBufferSource(); src.buffer = buf; src.connect(P.gain);
+    const now = P.ctx.currentTime;
+    if (P.t < now + 0.05 || P.t > now + 2) P.t = now + 0.3;          // (re)build a 0.3 s cushion; never drift behind
+    src.start(P.t); P.t += n / rate;
+  }
+}
+async function listenStop(tell){
+  if (P.ctrl) { P.ctrl.abort(); P.ctrl = null; }
+  clearInterval(P.poll); P.poll = null;
+  if (P.sess && tell) { try { await postJSON("/api/audio/stop", {id: P.sess.id}); } catch(e) {} }
+  if (tell) { P.sess = null; $("#pbar").hidden = true; }
+}
+async function listenPoll(){
+  if (!P.sess) return;
+  let a; try { a = await j("/api/audio"); } catch(e) { return; }
+  if (!a.active || !a.request || a.request.id !== P.sess.id) { listenStop(false); P.sess = null; $("#pbar").hidden = true; return; }
+  const st = a.state || {};
+  if (st.state === "error") { $("#p-sub").textContent = "error: " + st.error; return; }
+  const lvl = st.level_db != null ? Math.max(0, Math.min(100, (st.level_db + 60) * 2)) : 0;
+  $("#p-lvl").style.width = lvl + "%";
+  $("#p-dot").classList.toggle("closed", st.squelch_open === false || st.state !== "playing");
+  $("#p-sub").textContent = `${a.request && P.sess.label} · ${P.sess.rx_name}${P.sess.pi ? " · Pi speaker" : ""} · ${st.state === "playing" ? (st.squelch_open === false ? "squelch closed" : "playing") : "starting…"}`;
+}
 
 // ---------- the Bands dialog: who scans what, what it costs, your own ranges ----------
 let BCAT = null, BQ = {q: "", region: "all", only: false};
@@ -2575,7 +2715,7 @@ function renderBandDlg(){
   if (!BCAT) return;
   const rxs = BCAT.receivers, rxName = id => (rxs.find(r => r.id === id) || {}).name || id;
   $("#bdlg-rx").innerHTML = rxs.map(r => { const st = RXSTATE[r.state] || (r.state ? ["", r.state] : ["off", "not connected"]);
-    return `<div class="rxc"><b>${esc(r.name)}</b> · ${esc(st[1])} · ${r.ranges.map(x => `${x[0]}–${x[1]}`).join(", ")} MHz<br>${r.bands.length} band${r.bands.length === 1 ? "" : "s"} · cycle ${r.cycle_s != null ? fmtS(r.cycle_s) : "≈" + fmtS(r.cycle_est_s)}</div>`; }).join("");
+    return `<div class="rxc"><b>${esc(r.name)}</b> · ${esc(st[1])} · ${r.ranges.map(x => `${x[0]}–${x[1]}`).join(", ")} MHz<br>Antenna: ${esc(r.antenna_label || "not set")} · ${r.bands.length} band${r.bands.length === 1 ? "" : "s"} · cycle ${r.cycle_s != null ? fmtS(r.cycle_s) : "≈" + fmtS(r.cycle_est_s)}</div>`; }).join("");
   document.querySelectorAll("#bdlg-region button").forEach(b => b.setAttribute("aria-pressed", b.dataset.r === BQ.region));
   const q = BQ.q.trim().toLowerCase();
   const match = b => (!BQ.only || b.assigned) && (BQ.region === "all" || !b.region || b.region === BQ.region || b.assigned) &&
@@ -2594,8 +2734,10 @@ function renderBandDlg(){
       const who = b.assigned || (can[0] || [])[0], cost = who && b.cost[who];
       const costTxt = b.every_s ? `${cost ? (cost.measured ? "" : "≈") + fmtS(cost.s) + ", " : ""}every ${fmtS(b.every_s)}` : cost ? `${cost.measured ? "" : "≈"}${fmtS(cost.s)} per sweep` : "";
       const notes = Object.values(b.notes || {}).join("; ");
+      const af = who && b.antenna && b.antenna[who];
+      const afTag = af ? `<span class="tag af ${af.fit}" title="${esc(((BCAT.receivers.find(r => r.id === who) || {}).antenna_label || "Antenna") + ": " + af.note)}">antenna ${af.fit === "good" && af.arm_cm ? "· arms " + Math.round(af.arm_cm) + " cm" : af.fit}</span>` : "";
       html += `<div class="brow" style="--cc:${b.color || "#64748b"}">
-        <div class="bn"><i></i>${esc(b.label)}${b.region ? `<span class="tag">${esc(b.region)}</span>` : ""}</div>
+        <div class="bn"><i></i>${esc(b.label)}${b.region ? `<span class="tag">${esc(b.region)}</span>` : ""}${afTag}</div>
         <div class="bc"><span class="cost" title="${b.every_s ? "Swept on its own schedule" : "Time this band adds to the receiver's cycle"}">${costTxt}</span>${sel}${b.custom ? `<button class="del" data-del="${b.id}" title="Delete this range">Delete</button>` : ""}</div>
         <div class="bd" title="${esc(b.about + (notes ? " · " + notes : ""))}">${b.lo}–${b.hi} MHz${b.about ? " · " + esc(b.about) : ""}${notes ? " · " + esc(notes) : ""}</div>
       </div>`;

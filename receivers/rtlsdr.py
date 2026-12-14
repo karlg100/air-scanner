@@ -158,6 +158,9 @@ class RtlSdrDriver(Driver):
                      help="TCXO dongles (Nooelec NESDR Smart, RTL-SDR Blog) need 0-1 ppm; cheap ones up to ±60."),
                 dict(key="bias_tee", label="Bias tee (5 V on the antenna)", type="toggle", default=False,
                      help="Powers an LNA or active antenna through the coax. Only on dongles that have one (RTL-SDR Blog V3/V4, NESDR Smart v5). Never with a DC-shorted antenna."),
+                dict(key="upconverter_mhz", label="Upconverter offset (MHz)", type="number", default=0, min=0, max=200,
+                     help="With an HF upconverter (e.g. Nooelec Ham It Up: 125) between antenna and dongle: the dongle then covers "
+                          "HF (0.1-65 MHz) instead of VHF/UHF. 0 = none. An RTL-SDR Blog V4 has HF built in and needs none."),
                 dict(key="raw_every", label="Raw I/Q captures per sweep", type="number", default=2, min=0, max=10,
                      help="Captures for burst analysis and decoders in each assigned band. 0 turns them off."),
                 dict(key="listen_s", label="rtl_433 listen time (s)", type="number", default=10, min=0, max=60,
@@ -187,14 +190,29 @@ class RtlSdrReceiver(Receiver):
         self.gains = sorted(g[i] / 10 for i in range(max(n, 0))) or [0.0]
         L.rtlsdr_set_tuner_gain_mode(self.dev, 1); L.rtlsdr_set_agc_mode(self.dev, 0)
         self.rate = None; self._set_rate(DEFAULT_RATE)
-        self._fc = None; self.gain = None; self.ppm = 0; self.bias = False
-        self.configure(dict(settings))
-        ranges = TUNER_RANGES.get(self.tuner, TUNER_RANGES[0])
+        self._fc = None; self.gain = None; self.ppm = 0; self.bias = False; self.upconv = 0.0
+        maker, product, _ = _usb_strings(L, int(idx))
+        self.model = " ".join(x for x in (maker, product) if x)
+        # RTL-SDR Blog V4 (R828D): its own upconverter covers HF from 500 kHz. Older librtlsdr builds don't switch it in,
+        # so check that HF really tunes before claiming it.
+        self.v4 = self.tuner == 6 and "v4" in (product or "").lower()
+        self.hf = False
+        if self.v4:
+            self.hf = L.rtlsdr_set_center_freq(self.dev, 10_000_000) == 0 and L.rtlsdr_get_center_freq(self.dev) in range(9_990_000, 10_010_001)
+            self._fc = None
         feats = {"bias_tee"} if hasattr(L, "rtlsdr_set_bias_tee") else set()
-        self.caps = Caps(ranges=ranges, rates=RATES, bw_max=round(RATES[DEFAULT_RATE] / 1e6 * 0.8, 2), gain=(self.gains[0], self.gains[-1], 30),
+        self.caps = Caps(ranges=self._ranges(), rates=RATES, bw_max=round(RATES[DEFAULT_RATE] / 1e6 * 0.8, 2), gain=(self.gains[0], self.gains[-1], 30),
                          spectrum="host", max_iq=262144, iq_seconds=0.15, xtal=28.8, spur_width=0.004, features=feats,
-                         chip=f"RTL2832U + {TUNERS.get(self.tuner, '?')}")
-        self.info = f"librtlsdr · tuner {TUNERS.get(self.tuner, '?')} · {len(self.gains)} gain steps"
+                         chip=f"RTL2832U + {TUNERS.get(self.tuner, '?')}" + (" (RTL-SDR Blog V4)" if self.v4 else ""))
+        self.configure(dict(settings))
+        self.info = f"librtlsdr · tuner {TUNERS.get(self.tuner, '?')} · {len(self.gains)} gain steps" + \
+                    (" · V4 HF " + ("on" if self.hf else "not supported by this librtlsdr (install the RTL-SDR Blog build)") if self.v4 else "")
+
+    def _ranges(self):
+        """What the dongle covers now: an upconverter moves it to HF; a V4 adds HF below its tuner's range."""
+        if self.upconv: return [(0.1, 65.0)]
+        r = TUNER_RANGES.get(self.tuner, TUNER_RANGES[0])
+        return [(0.5, r[-1][1])] if self.v4 and self.hf else r
 
     def _ok(self, r, what):
         if r < 0:
@@ -205,11 +223,12 @@ class RtlSdrReceiver(Receiver):
             self._ok(self.L.rtlsdr_set_sample_rate(self.dev, int(code)), "set_sample_rate"); self.rate = code
 
     def tune(self, mhz):
-        hz = int(round(mhz * 1e6))
+        """Tune to `mhz` (the frequency on the air: an upconverter's offset is added here) and return it."""
+        hz = int(round((mhz + self.upconv) * 1e6))
         if hz != self._fc:
             self._ok(self.L.rtlsdr_set_center_freq(self.dev, hz), "set_center_freq"); self._fc = hz
             self._read(16384)                               # the PLL settles in a few ms: drop what came in meanwhile
-        return hz / 1e6
+        return hz / 1e6 - self.upconv
 
     def set_gain(self, g):
         g = min(self.gains, key=lambda x: abs(x - float(g)))
@@ -227,6 +246,10 @@ class RtlSdrReceiver(Receiver):
         if "bias_tee" in settings and hasattr(self.L, "rtlsdr_set_bias_tee"):
             on = bool(settings["bias_tee"]) and settings["bias_tee"] not in ("0", "false", "False")
             if on != self.bias: self.L.rtlsdr_set_bias_tee(self.dev, int(on)); self.bias = on
+        if "upconverter_mhz" in settings and float(settings["upconverter_mhz"] or 0) != self.upconv:
+            self.upconv = float(settings["upconverter_mhz"] or 0); self._fc = None
+            if getattr(self, "caps", None): self.caps.ranges = self._ranges()
+            notes.append(f"RTL-SDR upconverter offset {self.upconv:g} MHz: now covers " + ", ".join(f"{a:g}–{b:g}" for a, b in self._ranges()) + " MHz")
         if self.gain is None: self.set_gain(30)
         return notes
 
@@ -293,6 +316,9 @@ class RtlSdrReceiver(Receiver):
         return [["Tuner", TUNERS.get(self.tuner, "?")], ["Gain", f"{self.gain:g} dB (manual; {self.gains[0]:g}–{self.gains[-1]:g})"],
                 ["Receives", ", ".join(f"{a}–{b}" for a, b in self.caps.ranges) + " MHz"],
                 ["Sample rate", f"{RATES[self.rate] / 1e6:g} MS/s"], ["Correction", f"{self.ppm} ppm"]] + \
+               ([["Model", self.model]] if getattr(self, "model", "") else []) + \
+               ([["HF", "built in (V4), 0.5–28.8 MHz" if self.hf else "V4 detected, but this librtlsdr can't switch HF in"]] if getattr(self, "v4", False) else []) + \
+               ([["Upconverter", f"+{self.upconv:g} MHz (covers 0.1–65 MHz)"]] if getattr(self, "upconv", 0) else []) + \
                ([["Bias tee", "on"]] if self.bias else [])
 
     def close(self):
