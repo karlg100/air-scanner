@@ -118,13 +118,15 @@ download the recordings and open them in SatDump on a desktop: Baseband, format 
 
 ### Antenna
 
-Each receiver's hardware card has an **Antenna** setting: the stock whip, a telescopic dipole, discone, VHF whip,
-dual-band, 433/915 MHz whips, ADS-B collinear, active GPS patch, HF loop or long wire, or the ESP boards' Wi-Fi
-antennas.
+Each receiver has an **Antenna** setting, in its hardware card and at the top of the Bands dialog. The choices:
+
+- Whips: the stock whip, a single-rod telescopic whip, a VHF whip, dual-band 2 m / 70 cm, and 433 / 915 MHz whips.
+- Dipoles and wideband: a telescopic dipole, a V-dipole for weather satellites, and a discone.
+- Special-purpose: an ADS-B collinear, an active GPS patch, an HF loop or long wire, and the ESP boards' Wi-Fi antennas.
 
 The Bands dialog and the band cards then show whether it suits each band: **good**, **usable**, or **poor** (only
-strong local signals will show). For a telescopic dipole they show how long to set each arm: a quarter wavelength,
-7495 / MHz cm. A card that finds nothing on a band the antenna is poor for says so.
+strong local signals will show). For telescopic antennas they show how long to set each arm or the rod: a quarter
+wavelength, 7495 / MHz cm, or three quarters where a quarter is shorter than the rod goes. A card that finds nothing on a band the antenna is poor for says so.
 
 ### HF
 
@@ -147,8 +149,16 @@ shortwave broadcast bands, the amateur bands (160–10 m) and 13.56 MHz.
 - **Per band:** its range and what's there. A menu chooses which receiver sweeps it (or **Off**); "(part)" means the
   receiver covers only part of the band. The time it adds to that receiver's cycle is measured once it has run (≈ while
   estimated). The survey runs on its own schedule.
-- **At the top:** each receiver with its range, band count and cycle time. Search box, a US / EU / All filter
-  (remembered per browser), and "only bands being scanned".
+- **At the top:** each receiver with its range, band count, cycle time and its **antenna** (change it right there;
+  the fits update). Tap a receiver to show only the bands it can tune.
+- **Filters:**
+  - The search box.
+  - A US / EU / All filter, remembered per browser.
+  - "Only bands being scanned".
+  - **Show bands** (any receiver here, or one receiver).
+  - **Antenna** (any fit, suits it or usable, suits it).
+  - Bands nothing here can tune are hidden unless you tick "Include bands nothing here can tune". The list says how
+    many are hidden.
 - **+ Your own range:** a name, From and To in MHz and a receiver. Any range a receiver here can tune works, from 20 kHz
   to 3000 MHz wide. The resolution is picked from the width (about 2000 points). It's swept from the receiver's next
   cycle; its charts appear after a page reload. **Delete** removes it.

@@ -12,8 +12,12 @@ PRESETS = {
     "unknown": ("Not set", None, None, ""),
     "stock_whip": ("Small whip that came with the dongle", [(380, 1100)], [(140, 380), (1100, 1766)],
                    "a short whip is roughly a quarter wave somewhere around 400-900 MHz"),
-    "dipole": ("Telescopic dipole (adjustable arms)", "adjustable", None,
+    "dipole": ("Telescopic dipole (adjustable arms)", ("adjustable", 5, 120, "each arm"), None,
                "set each arm to a quarter wavelength of the band you're watching"),
+    "vdipole": ("V-dipole for weather satellites (telescopic arms)", ("adjustable", 18, 96, "each arm"), None,
+                "for satellites lay it flat, the V open to the north or south; stand it on edge for ground stations"),
+    "telescopic": ("Telescopic whip (one rod, 12-113 cm)", ("adjustable", 11.5, 113, "the rod"), None,
+                   "a single rod uses the coax as its other half: less efficient than a dipole"),
     "discone": ("Discone (wideband)", [(25, 1300)], [(1300, 1766)], ""),
     "vhf": ("VHF whip (airband, marine, 2 m, NOAA)", [(108, 175)], [(70, 108), (175, 450)], ""),
     "dualband": ("Dual-band 2 m / 70 cm", [(140, 150), (420, 450)], [(100, 175), (380, 480)], ""),
@@ -47,11 +51,16 @@ def fit(preset, lo, hi):
     label, good, usable, note = P
     if good is None: return None
     mid = (lo + hi) / 2
-    if good == "adjustable":
+    if isinstance(good, tuple) and good[0] == "adjustable":
+        _, cmin, cmax, part = good
         cm = quarter_wave_cm(mid)
-        if cm > 120: return dict(fit="poor", note=f"too low for a telescopic dipole: a quarter wave is {cm / 100:.1f} m")
-        if cm < 5: return dict(fit="usable", note=f"arms as short as they go (a quarter wave is {cm:.1f} cm)")
-        return dict(fit="good", note=f"set each arm to about {cm:.0f} cm", arm_cm=round(cm, 1))
+        if cm > cmax * 1.5: return dict(fit="poor", note=f"too low for it: a quarter wave is {cm / 100:.1f} m, {part} reaches {cmax:g} cm")
+        if cm > cmax: return dict(fit="usable", note=f"{part} fully out ({cmax:g} cm; a quarter wave is {cm:.0f} cm)", arm_cm=float(cmax))
+        if cm < cmin:
+            if 3 * cm <= cmax and 3 * cm >= cmin:                # three quarters of a wave also resonates
+                return dict(fit="usable", note=f"too short to set to a quarter wave ({cm:.0f} cm): set {part} to {3 * cm:.0f} cm (three quarters)", arm_cm=round(3 * cm, 1))
+            return dict(fit="poor" if cm < cmin / 3 else "usable", note=f"{part} as short as it goes (a quarter wave is {cm:.1f} cm)")
+        return dict(fit="good", note=f"set {part} to about {cm:.0f} cm", arm_cm=round(cm, 1))
     w = max(hi - lo, 1e-6)
     g = _overlap(lo, hi, good) / w; u = _overlap(lo, hi, usable) / w
     if g >= 0.5: f = "good"

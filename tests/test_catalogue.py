@@ -160,3 +160,13 @@ def test_hf_comb_finds_house_noise_not_am_stations():
     r = C.classify(M, M + 3, B["f_lo"], B["step"], band="mw")
     assert not any(d["kind"] == "comb" for d in r["detections"])
     assert any(d["label"].startswith("AM station ") and d["label"].endswith(" kHz") for d in r["detections"])
+
+
+def test_adjustable_antennas_give_lengths_within_reach():
+    import antennas as A
+    assert A.fit("vdipole", 137.8, 138.0) == dict(fit="good", note="set each arm to about 54 cm", arm_cm=54.4)
+    assert A.fit("vdipole", 1089, 1091)["fit"] == "usable" and A.fit("vdipole", 1089, 1091)["arm_cm"] == 20.6   # three quarters
+    assert A.fit("vdipole", 0.5, 1.7)["fit"] == "poor"
+    assert A.fit("telescopic", 433, 434)["note"] == "set the rod to about 17 cm"
+    assert A.fit("dipole", 915, 916)["fit"] == "good"
+    assert {"vdipole", "telescopic"} <= {o["value"] for o in A.options()}
