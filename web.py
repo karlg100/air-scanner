@@ -1767,7 +1767,7 @@ def hw_status(force=False):
         for f in schema:
             v = cfgv.get(f["key"], f.get("default"))
             if f["key"] == "gain" and st.get("gain") is not None: v = st["gain"]
-            fx = {k: f[k] for k in ("key", "label", "type", "min", "max", "step", "help") if k in f}
+            fx = {k: f[k] for k in ("key", "label", "type", "min", "max", "step", "help", "options") if k in f}
             if f["key"] == "gain" and st.get("gain_max") is not None: fx["max"] = st["gain_max"]
             config.append(dict(fx, value=v))
         acts = [a for a in (d or {}).get("actions", [])]
@@ -1927,6 +1927,9 @@ def hw_config(body):
         if not sch: raise ValueError("unknown setting")
         if sch.get("type") == "toggle":
             v = val in (True, "true", 1, "1", "on")
+        elif sch.get("type") == "select":
+            v = str(val)
+            if v not in [o["value"] for o in sch.get("options") or []]: raise ValueError(f"{key}: one of " + ", ".join(o["value"] for o in sch.get("options") or []))
         else:
             v = float(val); lo, hi = sch.get("min", v), sch.get("max", v)
             if not lo <= v <= hi: raise ValueError(f"{key} must be {lo:g}–{hi:g}")

@@ -157,7 +157,14 @@ class RtlSdrDriver(Driver):
                 dict(key="ppm", label="Frequency correction (ppm)", type="number", default=0, min=-100, max=100,
                      help="TCXO dongles (Nooelec NESDR Smart, RTL-SDR Blog) need 0-1 ppm; cheap ones up to ±60."),
                 dict(key="bias_tee", label="Bias tee (5 V on the antenna)", type="toggle", default=False,
-                     help="Powers an LNA or active antenna through the coax. Only on dongles that have one (RTL-SDR Blog V3/V4, NESDR Smart v5). Never with a DC-shorted antenna."),
+                     help="Powers an LNA or active antenna through the coax. Only dongles with a switchable one (RTL-SDR Blog V3/V4); "
+                          "Nooelec's SMArTee has one that's always on, the plain SMArt has none. Never with a DC-shorted antenna."),
+                dict(key="hf_direct", label="HF by direct sampling", type="select", default="auto",
+                     options=[dict(value="auto", label="Automatic (on for dongles built for it)"), dict(value="on", label="On"), dict(value="off", label="Off")],
+                     help="Below 24 MHz the tuner is bypassed and the RTL chip samples the antenna directly (its Q input): "
+                          "0.1-28.8 MHz with no extra hardware. On by default for dongles built for it (Nooelec NESDR SMArt v5, "
+                          "RTL-SDR Blog V3). Weaker than an upconverter or a V4: no gain control and no filtering, so strong "
+                          "stations above 14.4 MHz also show mirrored below it. Use a long wire or HF antenna."),
                 dict(key="upconverter_mhz", label="Upconverter offset (MHz)", type="number", default=0, min=0, max=200,
                      help="With an HF upconverter (e.g. Nooelec Ham It Up: 125) between antenna and dongle: the dongle then covers "
                           "HF (0.1-65 MHz) instead of VHF/UHF. 0 = none. An RTL-SDR Blog V4 has HF built in and needs none."),
@@ -200,6 +207,12 @@ class RtlSdrReceiver(Receiver):
         if self.v4:
             self.hf = L.rtlsdr_set_center_freq(self.dev, 10_000_000) == 0 and L.rtlsdr_get_center_freq(self.dev) in range(9_990_000, 10_010_001)
             self._fc = None
+        # Direct sampling (Q branch): HF without a tuner, on dongles wired for it (NESDR SMArt v5, RTL-SDR Blog V3).
+        # A V4 does HF its own (better) way and ignores it.
+        p = (product or "").lower()
+        self.ds_capable = (not self.v4) and self.tuner in (5, 6) and hasattr(L, "rtlsdr_set_direct_sampling")
+        self.ds_default = self.ds_capable and ("smart v5" in p or "blog v3" in p or "rtlsdrblog" in (maker or "").lower())
+        self.ds = False; self.ds_mode = 0
         feats = {"bias_tee"} if hasattr(L, "rtlsdr_set_bias_tee") else set()
         self.caps = Caps(ranges=self._ranges(), rates=RATES, bw_max=round(RATES[DEFAULT_RATE] / 1e6 * 0.8, 2), gain=(self.gains[0], self.gains[-1], 30),
                          spectrum="host", max_iq=262144, iq_seconds=0.15, xtal=28.8, spur_width=0.004, features=feats,
@@ -209,10 +222,12 @@ class RtlSdrReceiver(Receiver):
                     (" · V4 HF " + ("on" if self.hf else "not supported by this librtlsdr (install the RTL-SDR Blog build)") if self.v4 else "")
 
     def _ranges(self):
-        """What the dongle covers now: an upconverter moves it to HF; a V4 adds HF below its tuner's range."""
+        """What the dongle covers now: an upconverter moves it to HF; a V4 or direct sampling adds HF below the tuner's range."""
         if self.upconv: return [(0.1, 65.0)]
         r = TUNER_RANGES.get(self.tuner, TUNER_RANGES[0])
-        return [(0.5, r[-1][1])] if self.v4 and self.hf else r
+        if self.v4 and self.hf: return [(0.5, r[-1][1])]
+        if getattr(self, "ds", False): return [(0.1, r[-1][1])]           # 0.1-28.8 direct, the tuner from 24 up
+        return r
 
     def _ok(self, r, what):
         if r < 0:
@@ -226,6 +241,10 @@ class RtlSdrReceiver(Receiver):
         """Tune to `mhz` (the frequency on the air: an upconverter's offset is added here) and return it."""
         hz = int(round((mhz + self.upconv) * 1e6))
         if hz != self._fc:
+            want = 2 if (self.ds and not self.upconv and mhz < 24.0) else 0       # Q branch below the tuner's range
+            if want != self.ds_mode:
+                self._ok(self.L.rtlsdr_set_direct_sampling(self.dev, want), "set_direct_sampling"); self.ds_mode = want
+                if not want and self.gain is not None: g, self.gain = self.gain, None; self.set_gain(g)
             self._ok(self.L.rtlsdr_set_center_freq(self.dev, hz), "set_center_freq"); self._fc = hz
             self._read(16384)                               # the PLL settles in a few ms: drop what came in meanwhile
         return hz / 1e6 - self.upconv
@@ -250,6 +269,18 @@ class RtlSdrReceiver(Receiver):
             self.upconv = float(settings["upconverter_mhz"] or 0); self._fc = None
             if getattr(self, "caps", None): self.caps.ranges = self._ranges()
             notes.append(f"RTL-SDR upconverter offset {self.upconv:g} MHz: now covers " + ", ".join(f"{a:g}–{b:g}" for a, b in self._ranges()) + " MHz")
+        if "hf_direct" in settings or not hasattr(self, "_ds_set"):
+            first = not hasattr(self, "_ds_set"); self._ds_set = True
+            v = str(settings.get("hf_direct", "auto")).lower()
+            on = self.ds_default if v in ("auto", "", "none") else v in ("on", "1", "true")
+            on = on and self.ds_capable
+            if on != self.ds:
+                self.ds = on; self._fc = None
+                if not on and self.ds_mode:
+                    self.L.rtlsdr_set_direct_sampling(self.dev, 0); self.ds_mode = 0
+                if getattr(self, "caps", None):
+                    self.caps.ranges = self._ranges()
+                    if not first: notes.append("RTL-SDR HF by direct sampling " + ("on: now covers 0.1–28.8 MHz too" if on else "off"))
         if self.gain is None: self.set_gain(30)
         return notes
 
@@ -341,6 +372,7 @@ class RtlSdrReceiver(Receiver):
                ([["Model", self.model]] if getattr(self, "model", "") else []) + \
                ([["HF", "built in (V4), 0.5–28.8 MHz" if self.hf else "V4 detected, but this librtlsdr can't switch HF in"]] if getattr(self, "v4", False) else []) + \
                ([["Upconverter", f"+{self.upconv:g} MHz (covers 0.1–65 MHz)"]] if getattr(self, "upconv", 0) else []) + \
+               ([["HF", "direct sampling (Q branch), 0.1–28.8 MHz" + (" · in use now" if self.ds_mode else "")]] if getattr(self, "ds", False) and not self.upconv else []) + \
                ([["Bias tee", "on"]] if self.bias else [])
 
     def close(self):

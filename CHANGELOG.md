@@ -3,6 +3,10 @@
 The full narrative, with measurements and dead ends, is in [docs/history.md](docs/history.md).
 
 ## Unreleased (dev)
+- **HF on the NESDR SMArt v5 (and RTL-SDR Blog V3):** direct sampling (Q branch) is switched in below 24 MHz, so the
+  dongle covers 0.1–28.8 MHz with no extra hardware. On automatically for dongles built for it; setting **HF by direct
+  sampling** (Automatic / On / Off). docs/hardware.md compares the Nooelec and RTL-SDR Blog dongles. Driver settings
+  can now be drop-down selects.
 - **Media:** signals where stations carry sound, pictures or video get a tag (`media.py`): demodulator,
   channel-snapped frequency, decoder. They show ♪ / ▣ / TV on the spectrum, and the detection list and details popup
   get **▶ Listen** / **▶ Fax** / **▶ SSTV**. Band cards play the snapped frequency in the right mode.
