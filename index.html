@@ -170,6 +170,21 @@ h1{font-size:20px;margin:0;font-weight:650;letter-spacing:-.01em}
 .rtab button{font:inherit;font-size:12px;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:6px;padding:2px 7px;cursor:pointer}
 .rtab button.del{color:#dc2626}
 .presetbtns{display:flex;gap:6px;flex-wrap:wrap}
+@media (max-width:640px){
+  .ovhead{flex-direction:column;align-items:stretch}
+  .ovbtns{gap:6px}.ovbtns .ovbtn{flex:1 1 auto;padding:6px 8px}
+  .bdlgback{padding:8px}.bdlg{max-height:calc(100vh - 16px);max-height:calc(100dvh - 16px)}
+  .recsec{padding:6px 12px 10px}
+  .rtab thead{display:none}
+  .rtab tr{display:flex;flex-wrap:wrap;gap:2px 12px;padding:7px 0;border-bottom:1px solid var(--grid)}
+  .rtab td{border:0;padding:0}
+  .rtab td:first-child{flex-basis:100%}
+  .rtab td:last-child{margin-left:auto}
+  .recrow label{flex:1 1 40%}
+  .recrow input,.recrow select{width:100%;box-sizing:border-box}
+  .presetbtns .ovbtn{white-space:normal;text-align:left;font-size:12.5px;padding:5px 9px}
+  .picgrid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+}
 .bdlg-add summary{cursor:pointer;font-size:13px}
 .bdlg-form{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-top:8px}
 .bdlg-form label{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--muted)}
@@ -247,6 +262,8 @@ canvas[data-full]{transition:height .15s ease}
 .chanbar > *{flex:none}
 .ctxrow{display:flex;flex-wrap:nowrap;align-items:center;gap:inherit;flex:none}
 .brk{display:none}
+.ctxabout{font-size:12px;margin-left:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:46ch;min-width:0}
+@media (max-width:900px){.ctxabout{display:none}}
 .fsbtn .fslab{white-space:nowrap}
 .bandblk > section:first-of-type > h2{padding-right:118px}
 canvas{touch-action:pan-y pinch-zoom}
@@ -1962,7 +1979,7 @@ function renderChips(){
   } else if (GENERIC.has(CTX)) {
     const B = bandOf(CTX) || {};
     h = `<span class="ctxlbl">${esc(B.short || CTX)}</span>` + Object.entries(B.regions || {}).map(([code, rg]) => chip("r" + code, esc(rg[0]), "extra", `${rg[0]} · ${rg[1]}–${rg[2]} MHz`)).join("") +
-      (B.about ? `<span class="mutedc" style="font-size:12px;margin-left:8px">${esc(B.about)}</span>` : "");
+      (B.about ? `<span class="mutedc ctxabout" title="${esc(B.about)}">${esc(B.about)}</span>` : "");
   } else if (CTX === "n41") {
     const cs = n41Carriers();
     h = `<span class="ctxlbl">n41</span>` + (cs.length ? cs.map(c => chip("c:" + c.id, esc(c.label), c.src === "detected" ? "extra" : "", `${c.src === "detected" ? "Detected by the classifier" : "Your carrier"} · ${c.lo.toFixed(1)}–${c.hi.toFixed(1)} MHz${c.src === "user" ? " · right-click to remove" : ""}`)).join("")
