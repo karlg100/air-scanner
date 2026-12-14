@@ -1665,6 +1665,10 @@ def sdr_recover():
     res = r.get("result") or {}
     return dict(ok=bool(res.get("ok")), msg=res.get("msg"), state=r["state"])
 
+def fmt_dur(s):
+    s = float(s or 0)
+    return f"{s:.0f} s" if s < 120 else f"{s / 60:.0f} min" if s < 7200 else f"{s / 3600:.1f} h"
+
 def _ago(t, now):
     return "never" if not t else f"{now - t:.0f} s ago" if now - t < 120 else f"{(now - t) / 60:.0f} min ago" if now - t < 7200 else f"{(now - t) / 3600:.1f} h ago"
 
@@ -1773,6 +1777,11 @@ def hw_status(force=False):
         details = [x for x in (st.get("details") or cand.get("details") or []) if x[0] != "Receives"]   # replaced by the two rows below
         if R.get("rx"): details[:0] = [["Can scan", fmt_ranges(R["rx"])], ["Bands it can sweep", band_coverage(rid)]]
         details += [["Scanning", bands_line(rid)], ["Last sweep", ago(st.get("last_ok"))]]
+        ls = {k.split(":", 1)[1]: v for k, v in (json.loads(m.get("listen_stats") or "{}")).items() if k.split(":", 1)[0] == rid}
+        if ls:
+            details.append(["Decoder listening", " · ".join(
+                f"{BD.BANDS.get(b, {}).get('short', b)} {fmt_dur(v['secs'])}, {v['decodes']} decoded" + (f" (last {ago(v['last_decode'])})" if v.get("last_decode") else "")
+                for b, v in sorted(ls.items())) + f" · counting since {ago(min(v['since'] for v in ls.values()))}"])
         if d: details.append(["Worker", (f"running (pid {d['pid']})" if d.get("running") else "not running") +
                               (f" · restarted {d['restarts']}×" if d.get("restarts") else "")])
         fw = (d or {}).get("firmware") or {}

@@ -459,12 +459,21 @@ class Worker:
                 if getattr(fn, "available", lambda: True)()]
         if not jobs: return
         b, name, fn = jobs[L["i"] % len(jobs)]; L["i"] += 1; L["last"] = time.monotonic()
+        g0 = getattr(self.rx, "gain", None); lg = self.settings.get("listen_gain", 49.6)
         try:
+            if g0 is not None and lg not in (None, ""): self.rx.set_gain(float(lg))
             decs = fn(self.rx, b, secs)
         finally:
+            if g0 is not None: self.rx.set_gain(g0)
             self.rx.set_bandwidth(self.rx.caps.bw_max)
         from receivers import rtl433
         rtl433.store(self.db, self.dev, b, decs, source=name)
+        # per band: how long it has been listened to and what came of it (the hardware card shows this)
+        st = meta_get(self.db, "listen_stats", {}) or {}
+        k = f"{self.dev}:{b}"; e = st.get(k) or dict(secs=0.0, turns=0, decodes=0, since=time.time())
+        e.update(secs=round(e["secs"] + secs, 1), turns=e["turns"] + 1, decodes=e["decodes"] + len(decs), last=time.time())
+        if decs: e["last_decode"] = time.time(); e["last_model"] = str(decs[-1].get("model"))
+        st[k] = e; meta_set(self.db, "listen_stats", st)
         if decs:
             log.info("%s on %s: %d decode(s): %s", name, b, len(decs), ", ".join(sorted({str(d.get("model")) for d in decs}))[:200])
 
