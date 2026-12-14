@@ -144,3 +144,19 @@ def test_custom_ranges_load_and_unload():
     finally:
         BD.load_custom({"custom_bands": "[]"})
     assert BD.custom_step(462, 463.5) == 0.001 and BD.custom_step(100, 200) == 0.05 and BD.custom_step(24, 1766) == 1.0
+
+
+def test_hf_comb_finds_house_noise_not_am_stations():
+    B = BD.BANDS["hfsurvey"]; f = B["freq"]; rng = np.random.default_rng(7)
+    M = -100 + rng.normal(0, 0.7, (12, len(f)))
+    for k in range(40):                                              # a charger's 67 kHz harmonics from 3 to 5.7 MHz
+        M[:, np.argmin(np.abs(f - (3.0 + 0.067 * k)))] += 14
+    r = C.classify(M, M + 3, B["f_lo"], B["step"], band="hfsurvey")
+    comb = [d for d in r["detections"] if d["kind"] == "comb"]
+    assert comb and "67.0 kHz" in comb[0]["label"] and comb[0]["confidence"] == "likely"
+    B = BD.BANDS["mw"]; f = B["freq"]
+    M = -100 + rng.normal(0, 0.7, (12, len(f)))
+    for st in np.arange(0.54, 1.70, 0.03): M[:, np.argmin(np.abs(f - st))] += 20     # AM stations on the 10 kHz grid
+    r = C.classify(M, M + 3, B["f_lo"], B["step"], band="mw")
+    assert not any(d["kind"] == "comb" for d in r["detections"])
+    assert any(d["label"].startswith("AM station ") and d["label"].endswith(" kHz") for d in r["detections"])

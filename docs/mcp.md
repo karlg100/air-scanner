@@ -84,6 +84,8 @@ can see when each was last used and revoke one without touching the others.
 | `list_bands` | Every band: range, bin width, who sweeps it, who could, group, region, custom | |
 | `get_band_overview` | One summary per band (the page's band cards): receiver, last sweep, sweep time, peak, busy share, detections by confidence, decodes; receivers' cycle times | |
 | `add_scan_range` | Define your own band (name, lo, hi MHz, optional step and receiver) | yes |
+| `play_on_pi_speaker` | Demodulate a station (AM, FM broadcast, FM voice, USB, LSB; auto by frequency) and play it on the Pi's headphone jack | yes |
+| `stop_audio` | Stop whatever is playing | yes |
 | `delete_scan_range` | Remove a custom range | yes |
 | `get_hardware` | Every hardware card: state, details, settings with limits, available actions, running jobs | |
 | `whats_on_the_air` | Signals identified in a band (label, range, confidence, evidence) | |

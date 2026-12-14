@@ -15,7 +15,9 @@ uint32_t rtlsdr_get_device_count(void) { return count(); }
 const char *rtlsdr_get_device_name(uint32_t i) { return i < (uint32_t)count() ? "Generic RTL2832U OEM" : ""; }
 int rtlsdr_get_device_usb_strings(uint32_t i, char *m, char *p, char *s) {
     if (i >= (uint32_t)count()) return -1;
-    strcpy(m, "Realtek"); strcpy(p, "RTL2838UHIDIR"); sprintf(s, "%08u", i + 1); return 0;
+    const char *v4 = getenv("FAKE_RTL_V4");               /* FAKE_RTL_V4=1: an RTL-SDR Blog V4 (R828D, HF from 500 kHz) */
+    if (v4 && *v4 == '1') { strcpy(m, "RTLSDRBlog"); strcpy(p, "Blog V4"); } else { strcpy(m, "Realtek"); strcpy(p, "RTL2838UHIDIR"); }
+    sprintf(s, "%08u", i + 1); return 0;
 }
 int rtlsdr_get_index_by_serial(const char *s) { int n = atoi(s); return (n >= 1 && n <= count()) ? n - 1 : -3; }
 int rtlsdr_open(rtlsdr_dev_t **d, uint32_t i) {
@@ -23,10 +25,11 @@ int rtlsdr_open(rtlsdr_dev_t **d, uint32_t i) {
     memset(&devs[i], 0, sizeof devs[i]); devs[i].index = i; devs[i].open = 1; devs[i].rate = 2048000; *d = &devs[i]; return 0;
 }
 int rtlsdr_close(rtlsdr_dev_t *d) { d->open = 0; return 0; }
-int rtlsdr_set_center_freq(rtlsdr_dev_t *d, uint32_t f) { if (f < 24000000 || f > 1766000000) return -2; d->freq = f; return 0; }
+static int is_v4(void) { const char *v = getenv("FAKE_RTL_V4"); return v && *v == '1'; }
+int rtlsdr_set_center_freq(rtlsdr_dev_t *d, uint32_t f) { if (f < (is_v4() ? 500000u : 24000000u) || f > 1766000000) return -2; d->freq = f; return 0; }
 uint32_t rtlsdr_get_center_freq(rtlsdr_dev_t *d) { return d->freq; }
 int rtlsdr_set_sample_rate(rtlsdr_dev_t *d, uint32_t r) { d->rate = r; return 0; }
-int rtlsdr_get_tuner_type(rtlsdr_dev_t *d) { (void)d; return 5; }
+int rtlsdr_get_tuner_type(rtlsdr_dev_t *d) { (void)d; return is_v4() ? 6 : 5; }
 int rtlsdr_get_tuner_gains(rtlsdr_dev_t *d, int *g) { (void)d; int n = sizeof gains / sizeof gains[0]; if (g) memcpy(g, gains, sizeof gains); return n; }
 int rtlsdr_set_tuner_gain_mode(rtlsdr_dev_t *d, int manual) { d->manual = manual; return 0; }
 int rtlsdr_set_tuner_gain(rtlsdr_dev_t *d, int g) { d->gain = g; return 0; }

@@ -40,6 +40,46 @@ The page opens on a card per band: every band a receiver sweeps, plus any with d
 **Charts** opens the band's full section below (spectrum, waterfall, what's on the air, noise floor). Bands whose
 receiver isn't connected shrink to one line.
 
+### Listening (AM, FM, SSB)
+
+**🎧 Listen** (next to Choose bands…) plays a station:
+
+- **Frequency, mode, receiver:** mode **Auto** picks the usual one: FM broadcast for 88–108 MHz; AM for AM broadcast,
+  airband and CB; SSB lower below 10 MHz and upper from 10–30 MHz; FM voice elsewhere (NOAA weather, marine, FRS, ham
+  repeaters). You can force any of them.
+- **Squelch:** silences narrow FM between transmissions.
+- **Play here** plays it in the browser. **Play on the Pi** plays it through the Pi's headphone jack, for the minutes
+  you set.
+- **▶ on a card:** the narrow signals in a card's top list have one, for a one-tap listen.
+
+A bar at the bottom shows what's playing, its signal level and whether the squelch is open, with volume and Stop.
+
+- Audio needs a receiver that streams continuously (an RTL-SDR), not the ESP boards.
+- That receiver pauses its sweeps while it plays; its cards say "listening".
+- A browser session stops about 45 s after the last listener leaves.
+
+### Antenna
+
+Each receiver's hardware card has an **Antenna** setting: the stock whip, a telescopic dipole, discone, VHF whip,
+dual-band, 433/915 MHz whips, ADS-B collinear, active GPS patch, HF loop or long wire, or the ESP boards' Wi-Fi
+antennas.
+
+The Bands dialog and the band cards then show whether it suits each band: **good**, **usable**, or **poor** (only
+strong local signals will show). For a telescopic dipole they show how long to set each arm: a quarter wavelength,
+7495 / MHz cm. A card that finds nothing on a band the antenna is poor for says so.
+
+### HF
+
+With an HF-capable receiver, the dialog gains an **HF** group: HF survey, AM broadcast, NAVTEX, WWV 5/10/15 MHz,
+shortwave broadcast bands, the amateur bands (160–10 m) and 13.56 MHz.
+
+- **An RTL-SDR Blog V4** covers HF itself. It's detected; its hardware card says whether this system's librtlsdr can
+  switch HF in (older builds can't).
+- **Other dongles** need an upconverter: set **Upconverter offset** (125 MHz for a Ham It Up) in their card, and they
+  then cover 0.1–65 MHz instead.
+- **House noise:** on HF the classifier finds switch-mode power supply noise (chargers, LED drivers, inverters) as an
+  evenly spaced comb and names its spacing.
+
 ### Choosing bands (the Bands dialog)
 
 **Choose bands…** (on the cards, or in a receiver's hardware card) lists every band a receiver here can hear.

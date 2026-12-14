@@ -430,6 +430,26 @@ def t_overview(a):
     return r
 
 
+@tool("play_on_pi_speaker", "Play a station on the Pi's speaker", "Demodulate a station and play it through the Pi's headphone "
+      "jack for a while: AM (AM broadcast, airband, CB), wfm (FM broadcast), nfm (FM voice: NOAA weather, marine, FRS, ham "
+      "repeaters), usb/lsb (SSB: ham HF). mode auto picks the usual one for the frequency. The receiver pauses its sweeps "
+      "while it plays. For the person near the Pi; you can't hear it yourself.",
+      dict(mhz=dict(type="number"), mode=dict(type="string", enum=["auto", "am", "wfm", "nfm", "usb", "lsb"]),
+           minutes=dict(type="number", description="1-240, default 10"), receiver=dict(type="string")),
+      ["mhz"], read_only=False, idempotent=False)
+def t_play_pi(a):
+    return api("POST", "/api/audio/start", body=dict(mhz=a["mhz"], mode=a.get("mode") or "auto", pi=True,
+                                                     minutes=a.get("minutes") or 10, rx=a.get("receiver")))
+
+
+@tool("stop_audio", "Stop playing audio", "Stop whatever station is playing (on the Pi's speaker or in a browser); the receiver "
+      "goes back to sweeping. Also reports what was playing.", {}, [], read_only=False, idempotent=True)
+def t_stop_audio(a):
+    st = api("GET", "/api/audio")
+    api("POST", "/api/audio/stop", body={})
+    return dict(stopped=st.get("request"), was=st.get("state"))
+
+
 @tool("hardware_action", "Hardware action", "Run an action from a hardware card (see get_hardware for each device's actions): identify, "
       "flash (installs firmware: needs confirm=true and the user's OK), reset, hard_reset, restart (that receiver's scanner), recover "
       "(power-cycles every USB socket), ignore/unignore, plugin actions; 'ble'/'tft' restart, 'tft' backlight. Flash and identify run in "

@@ -26,7 +26,8 @@ CH5_CODE = lambda ch: 1000 + ch       # metrics code per 5 GHz channel
 BANDS = {}
 BAND_ORDER = []
 GROUP_ORDER = ["Survey", "Wi-Fi and Bluetooth", "Sensors, remotes and meters", "Phones and cellular", "Aviation",
-               "Maritime and weather", "Amateur and personal radio", "Broadcast", "Satellites and navigation", "Other"]
+               "Maritime and weather", "Amateur and personal radio", "Broadcast", "Satellites and navigation",
+               "HF (shortwave and below)", "Other"]
 
 
 def add_band(key, label, f_lo, f_hi, short=None, step=STEP, regions=None, table=None, about="", known=None, color=None,
@@ -242,6 +243,50 @@ add_band("iridium", "Iridium (1616-1626.5 MHz)", 1616.0, 1626.5, short="Iridium"
          group=G, auto=False, regions={6616: ("Iridium", 1616.0, 1626.5)},
          about="Low-orbit Iridium satellites and phones: short TDMA bursts every 90 ms, ring alerts near 1626.3 MHz.",
          known=[(1626.0, 1626.5, "Iridium ring alert / simplex channel", ""), (1616.0, 1626.5, "Iridium burst {f:.3f} MHz", "")])
+
+
+# ---- HF (below 30 MHz): needs an HF-capable receiver (an RTL-SDR Blog V4, or a dongle with an upconverter) and an HF
+# antenna (long wire or active loop). Shown only for receivers that tune it.
+G = "HF (shortwave and below)"
+FT8 = {"160": 1.840, "80": 3.573, "60": 5.357, "40": 7.074, "30": 10.136, "20": 14.074, "17": 18.100, "15": 21.074, "12": 24.915, "10": 28.074}
+WSPR = {"160": 1.8366, "80": 3.5686, "40": 7.0386, "30": 10.1387, "20": 14.0956, "17": 18.1046, "15": 21.0946, "12": 24.9246, "10": 28.1246}
+add_band("hfsurvey", "HF survey (0.5-30 MHz)", 0.5, 30.0, chan=0.01, short="HF survey", step=0.01, color="#57534e", group=G, auto=False,
+         dwell_ms=40, every_s=300, regions={6900: ("HF", 0.5, 30.0)},
+         about="All of HF every 5 minutes: broadcast stations, time signals, amateur bands, and the noise your house makes "
+               "(chargers, LED lights, solar inverters, VDSL). Interference shows as raised floor or evenly spaced combs.",
+         known=[(0.52, 1.71, "AM station {khz:.0f} kHz", "")] + [(f - 0.002, f + 0.002, f"WWV/WWVH time signal {f:g} MHz", "")
+                for f in (2.5, 5.0, 10.0, 15.0, 20.0, 25.0)] + [(0.517, 0.519, "NAVTEX (518 kHz)", "")])
+add_band("mw", "AM broadcast (530-1700 kHz)", 0.52, 1.71, chan=0.009, short="AM", step=0.002, color="#78716c", group=G, auto=False,
+         regions={6901: ("AM broadcast", 0.52, 1.71)},
+         about="Medium-wave AM stations, 10 kHz apart in the Americas (9 kHz elsewhere). Stronger at night, when distant stations come in.",
+         known=[(0.52, 1.71, "AM station {khz:.0f} kHz", "")])
+add_band("navtex", "NAVTEX (518 kHz)", 0.51, 0.53, chan=0.002, short="NAVTEX", step=0.0005, color="#44403c", group=G, auto=False,
+         regions={6902: ("NAVTEX", 0.51, 0.53)}, about="Coast-station marine safety broadcasts (FSK, 100 baud) on 518 kHz.",
+         known=[(0.5175, 0.5185, "NAVTEX coast station (518 kHz)", "")])
+for _f in (5.0, 10.0, 15.0):
+    add_band(f"wwv{_f:g}", f"WWV/WWVH time signal {_f:g} MHz", _f - 0.01, _f + 0.01, chan=0.002, short=f"WWV {_f:g}", step=0.0005,
+             color="#0c4a6e", group=G, auto=False, regions={6910 + int(_f): (f"WWV {_f:g}", _f - 0.01, _f + 0.01)},
+             about="NIST's time and frequency stations (Colorado, Hawaii): an AM carrier with ticks and voice time, always on. "
+                   "A good check that the HF antenna works; which of 5/10/15 MHz is strongest depends on the time of day.",
+             known=[(_f - 0.002, _f + 0.002, f"WWV/WWVH {_f:g} MHz", "")])
+for _k, (_lo, _hi) in dict(sw49=(5.9, 6.2), sw41=(7.2, 7.45), sw31=(9.4, 9.9), sw25=(11.6, 12.1), sw22=(13.57, 13.87),
+                           sw19=(15.1, 15.8), sw16=(17.48, 17.9), sw13=(21.45, 21.85)).items():
+    add_band(_k, f"Shortwave broadcast {_k[2:]} m", _lo, _hi, chan=0.005, short=f"SW {_k[2:]} m", step=0.0025, color="#a8a29e", group=G,
+             auto=False, regions={6920 + int(_k[2:]): (f"SW {_k[2:]} m", _lo, _hi)},
+             about="International shortwave broadcasters (AM, 5 kHz channels). Which bands are open depends on time of day and season.",
+             known=[(_lo, _hi, "Shortwave broadcast {khz:.0f} kHz", "")])
+for _m, (_lo, _hi) in {"160": (1.8, 2.0), "80": (3.5, 4.0), "60": (5.33, 5.41), "40": (7.0, 7.3), "30": (10.1, 10.15),
+                       "20": (14.0, 14.35), "17": (18.068, 18.168), "15": (21.0, 21.45), "12": (24.89, 24.99), "10": (28.0, 29.7)}.items():
+    kn = ([(FT8[_m] - 0.0005, FT8[_m] + 0.0035, f"FT8 digital ({FT8[_m]:g} MHz)", "")] if _m in FT8 else []) + \
+         ([(WSPR[_m] - 0.0002, WSPR[_m] + 0.0004, "WSPR beacons", "")] if _m in WSPR else []) + [(_lo, _hi, f"Amateur {_m} m signal {{khz:.1f}} kHz", "")]
+    add_band(f"ham{_m}m", f"{_m} m amateur band", _lo, _hi, chan=0.003, short=f"{_m} m", step=0.001 if _hi - _lo <= 2 else 0.0025, color="#16a34a",
+             group=G, region="US", auto=False, regions={6950 + int(_m): (f"{_m} m", _lo, _hi)},
+             about="Amateur HF: SSB voice (LSB below 10 MHz, USB above), CW at the bottom, digital modes (FT8, WSPR) on fixed frequencies.",
+             known=kn)
+add_band("ism1356", "13.56 MHz ISM (RFID/NFC, wireless chargers)", 13.553, 13.567, chan=0.002, short="13.56", step=0.0005, color="#713f12",
+         group=G, auto=False, regions={6913: ("13.56 MHz", 13.553, 13.567)},
+         about="RFID and NFC readers, wireless chargers. Near-field: you'll only see ones close to the antenna.",
+         known=[(13.553, 13.567, "13.56 MHz device (RFID/NFC reader, charger)", "")])
 
 # ---- receivers ----
 # The built-in two keep the ids and meta keys they had before plugins. Everything else comes from meta["rx_caps"].
