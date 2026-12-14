@@ -456,7 +456,7 @@ def band_overview(seconds=900):
                     rank = {"decoded": 0, "radio": 1, "high": 2, "likely": 3, "possible": 4}
                     top = sorted(dets, key=lambda d: (rank.get(d.get("confidence"), 5), -(d.get("hi", 0) - d.get("lo", 0))))[:4]
                     card.update(detections=len(dets), by_confidence=conf,
-                                top=[dict(label=d.get("label"), confidence=d.get("confidence"), lo=d.get("lo"), hi=d.get("hi")) for d in top])
+                                top=[dict(label=d.get("label"), confidence=d.get("confidence"), lo=d.get("lo"), hi=d.get("hi"), media=d.get("media")) for d in top])
                 except Exception as e:
                     card["classify_error"] = str(e)
             try:
@@ -589,6 +589,66 @@ def audio_status():
                 browsers=n, fs=audio.FS_AUDIO, modes={k: v["label"] for k, v in audio.MODES.items()})
 
 
+
+
+# ---- sound, pictures and video: where they are and where they've been heard (see media.py) ----
+def _media_table(c):
+    c.execute("""CREATE TABLE IF NOT EXISTS media_seen (key TEXT PRIMARY KEY, type TEXT, mode TEXT, decoder TEXT, mhz REAL, band TEXT,
+                 label TEXT, first REAL, last REAL, n INTEGER, peak REAL)""")
+
+
+def media_record(band, boxes, now=None):
+    """Detections in the last few minutes that sit where audio/pictures/video are carried."""
+    now = now or time.time()
+    hits = [b for b in boxes if b.get("media") and b["t1"] >= now - 400]
+    if not hits: return 0
+    c = db_rw()
+    try:
+        _media_table(c)
+        for b in hits:
+            md = b["media"]; key = f"{md['type']}:{md.get('mode')}:{md['mhz']:.5f}"
+            row = c.execute("SELECT n, peak FROM media_seen WHERE key = ?", (key,)).fetchone()
+            pk = float(b.get("peak_db") or 0)
+            if row:
+                c.execute("UPDATE media_seen SET last = ?, n = n + 1, peak = MAX(peak, ?), label = ?, band = ? WHERE key = ?",
+                          (now, pk, md["label"], band, key))
+            else:
+                c.execute("INSERT INTO media_seen VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                          (key, md["type"], md.get("mode"), md.get("decoder"), md["mhz"], band, md["label"], now, now, 1, pk))
+        c.commit()
+    finally:
+        c.close()
+    return len(hits)
+
+
+def media_page():
+    """The Media page: everything heard, and every band and channel where sound, pictures or video may be."""
+    import media
+    c = db_rw()
+    try:
+        _media_table(c); c.commit()
+        m = dict(c.execute("SELECT key, value FROM meta"))
+        seen = c.execute("SELECT type, mode, decoder, mhz, band, label, first, last, n, peak FROM media_seen ORDER BY last DESC LIMIT 400").fetchall()
+    finally:
+        c.close()
+    _load_rx(m)
+    assign = BD.read_assign(m); now = time.time()
+    streams = {d: R for d, R in BD.RECEIVERS.items() if R.get("spectrum") == "host"}
+    def tuners(lo, hi):
+        return [d for d, R in streams.items() if any(a <= lo and hi <= b for a, b in R.get("rx", []))]
+    def bands_over(lo, hi):
+        return [k for k, B in BD.BANDS.items() if B["f_lo"] <= lo and hi <= B["f_hi"] and k not in ("survey", "hfsurvey")]
+    heard = [dict(type=t, mode=mo, decoder=de, mhz=f, band=b, label=l, first=a, last=z, times=n, peak_db=p,
+                  live=z > now - 400, receivers=tuners(f, f)) for t, mo, de, f, b, l, a, z, n, p in seen]
+    places = []
+    for e in media.catalogue():
+        bs = bands_over(e["lo"], e["hi"])
+        scanned = [dict(band=k, rx=assign.get(k)) for k in bs if assign.get(k)]
+        places.append(dict(e, receivers=tuners(e["lo"], e["hi"]), bands=bs, scanned=scanned,
+                           heard=sum(1 for h in heard if e["lo"] - 0.002 <= h["mhz"] <= e["hi"] + 0.002)))
+    pics = pictures(limit=6)["pictures"]
+    return dict(heard=heard, places=places, pictures=pics, ts=now,
+                receivers=[dict(id=d, name=R.get("name", d), ranges=R.get("rx", [])) for d, R in streams.items()])
 
 # ---- pictures (fax, SSTV, satellites) and scheduled recordings (see imaging.py, recorder.py, satpass.py) ----
 IMG_DIR = os.path.join(os.path.dirname(DB_PATH), "images")
@@ -2255,6 +2315,8 @@ class H(BaseHTTPRequestHandler):
                     res = bands_catalogue()
                 elif u.path == "/api/audio":
                     res = audio_status()
+                elif u.path == "/api/media":
+                    res = media_page()
                 elif u.path == "/api/pictures":
                     res = pictures()
                 elif u.path == "/api/recordings":
@@ -2380,14 +2442,24 @@ class H(BaseHTTPRequestHandler):
             self.send(400, json.dumps(dict(error=str(e))), "application/json")
 
 def _warm_timelines():
-    """Keep the detection timelines for the common ranges computed in the background."""
+    """Keep the detection timelines for the common ranges computed in the background (for the bands being swept), and
+    note where sound and pictures have been heard (media_seen) from the last 15 minutes' detections."""
     import threading
     def run():
         time.sleep(5)
         while True:
-            for secs in (3600, 900, 21600, 86400):
-                for band in VALID_BANDS:
-                    try: classify_timeline(band, time.time() - secs, time.time())
+            try:
+                c = db()
+                try: m = dict(c.execute("SELECT key, value FROM meta"))
+                finally: c.close()
+                live = [b for b in BD.BAND_ORDER if BD.read_assign(m).get(b)] + (["focus"] if m.get("focus_grid") else [])
+            except Exception:
+                live = list(VALID_BANDS)
+            for secs in (900, 3600, 21600, 86400):
+                for band in live:
+                    try:
+                        tl = classify_timeline(band, time.time() - secs, time.time())
+                        if secs == 900 and band != "focus": media_record(band, tl.get("boxes") or [])
                     except Exception: pass
             time.sleep(60)
     threading.Thread(target=run, daemon=True).start()

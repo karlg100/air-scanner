@@ -166,6 +166,12 @@ def test_end_to_end_against_a_running_scanner(tmp_path):
         assert json.load(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/pictures", timeout=30)) == dict(pictures=[])
         jpost(f"http://127.0.0.1:{port}/api/station", dict(sats=False))
 
+        # the Media page: every place sound/pictures/video can be, which receiver tunes it, and what's been heard
+        med = json.load(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/media", timeout=30))
+        fm = next(p for p in med["places"] if p["label"] == "FM station")
+        assert fm["receivers"] == ["sim0"] and "fm" in fm["bands"] and fm["playable"] and isinstance(med["heard"], list)
+        assert any(p["type"] == "video" and not p["playable"] for p in med["places"])
+
         # custom ranges: added through MCP, picked up by the scanner process, summarised, then deleted
         err, r = call("add_scan_range", label="Baby monitor", lo=462.0, hi=463.5, receiver="sim0"); assert not err and r["band"]["key"] == "u1", r
         err, msg = call("add_scan_range", label="Too high", lo=9000, hi=9100); assert err and "no receiver" in msg

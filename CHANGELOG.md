@@ -3,6 +3,14 @@
 The full narrative, with measurements and dead ends, is in [docs/history.md](docs/history.md).
 
 ## Unreleased (dev)
+- **Media:** signals where stations carry sound, pictures or video get a tag (`media.py`): demodulator,
+  channel-snapped frequency, decoder. They show ♪ / ▣ / TV on the spectrum, and the detection list and details popup
+  get **▶ Listen** / **▶ Fax** / **▶ SSTV**. Band cards play the snapped frequency in the right mode.
+  - A **📻 Media** page lists what's on the air now, everything heard before (meta table `media_seen`, updated every
+    minute from the swept bands) and every place sound, pictures or video can be, with Tune… and Scan. MCP:
+    `list_media`; `whats_on_the_air` detections include `media`.
+  - Empty charts say why (band not scanned, or waiting for its receiver).
+  - The background timeline warmer only works on bands that are being swept.
 - **Pictures from the air:** HF weather fax (120 lpm, IOC 576: start/stop tones, phasing), SSTV (Martin M1/M2, Scottie
   S1/S2, Robot 36, PD 90/120/180, VIS header, sync-tracked lines) and Meteor-M weather satellites.
   - `imaging.py`: numpy-only decoders on the listening audio; pictures grow line by line into PNGs (data/images).

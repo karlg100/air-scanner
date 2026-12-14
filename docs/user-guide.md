@@ -58,6 +58,29 @@ A bar at the bottom shows what's playing, its signal level and whether the squel
 - That receiver pauses its sweeps while it plays; its cards say "listening".
 - A browser session stops about 45 s after the last listener leaves.
 
+### Media page and one-tap listening
+
+The classifier matches each signal against where stations carry sound, pictures or video, and tags it:
+♪ sound (FM and AM broadcast, airband, marine, NOAA weather, walkie-talkies, CB, ham), ▣ pictures (weather fax, SSTV,
+Meteor-M) or 📺 video (TV channels, which are digital and can't be shown here).
+
+- Tagged signals show the tag on the spectrum, in the detection list and in the waterfall's details popup, with
+  **▶ Listen** (or **▶ Fax** / **▶ SSTV**, which play and decode the pictures). The frequency is snapped to the
+  service's channel spacing, since a sweep only knows a signal's centre to within a bin or two.
+- The match goes by where a signal is and how it looks in the sweeps, not by listening to it. ▶ means voice or music
+  would be there; it can turn out to be data or silence.
+- **📻 Media** (next to Listen) opens a page with three lists:
+  - **On the air now:** what's been heard in the last few minutes.
+  - **Heard before:** every station found, how often and when.
+  - **Where to look:** every band and channel that can carry sound, pictures or video. Each says whether a receiver
+    sweeps it, can tune it, or whether it needs an HF receiver. **Tune…** opens Listen at the start of the range, and
+    **Scan** gives the band to a receiver.
+- What's heard is updated every minute from the bands being swept (stored in the `media_seen` table). The page also
+  opens at `…:8080/#media`.
+
+An empty spectrum or waterfall now says why: nobody sweeps that band (give it a receiver in Choose bands…), or its
+receiver hasn't swept it yet in this window.
+
 ### Pictures: weather fax, SSTV and weather satellites
 
 Some stations send pictures. The scanner turns three kinds into images, shown in a **Pictures** section under the band

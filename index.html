@@ -170,6 +170,26 @@ h1{font-size:20px;margin:0;font-weight:650;letter-spacing:-.01em}
 .rtab button{font:inherit;font-size:12px;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:6px;padding:2px 7px;cursor:pointer}
 .rtab button.del{color:#dc2626}
 .presetbtns{display:flex;gap:6px;flex-wrap:wrap}
+.mpage{position:fixed;inset:0;z-index:30;background:var(--bg);overflow:auto;padding:12px 16px 90px}
+.mpage[hidden]{display:none}
+.mhead{display:flex;gap:12px;align-items:center;max-width:1100px;margin:0 auto}
+.mhead h2{margin:0;font-size:18px}
+.mfilt{display:flex;gap:10px;align-items:center;flex-wrap:wrap;max-width:1100px;margin:10px auto 0}
+.mfilt input[type=search]{flex:1 1 220px;min-width:0;font:inherit;font-size:13px;padding:6px 9px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink)}
+.mbody{max-width:1100px;margin:0 auto}
+.mbody h3{font-size:14px;margin:18px 0 8px}
+.mgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px}
+.mcard{border:1px solid var(--line);border-left:4px solid var(--mc,#0891b2);border-radius:10px;padding:8px 10px;background:var(--panel);display:flex;flex-direction:column;gap:3px;font-size:12.5px;color:var(--muted)}
+.mcard b{color:var(--ink);font-size:14px}
+.mcard.pictures{--mc:#9333ea}.mcard.video{--mc:#ca8a04}
+.mcard .row{display:flex;justify-content:space-between;align-items:center;gap:6px}
+.mtab td .mutedc{font-size:11.5px}
+.mst{font-size:11.5px;border-radius:6px;padding:0 6px;border:1px solid var(--line);white-space:nowrap}
+.mst.on{color:#16a34a;border-color:#16a34a66}.mst.can{color:var(--accent);border-color:var(--accent)}.mst.no{color:var(--muted)}
+.mfoot{font-size:12px;margin-top:16px}
+.mtag{font-size:11px;font-weight:600;border-radius:6px;padding:0 5px;border:1px solid var(--line);color:var(--muted);white-space:nowrap}
+.mtag.audio{color:#0891b2;border-color:#0891b255}.mtag.pictures{color:#9333ea;border-color:#9333ea55}.mtag.video{color:#ca8a04;border-color:#ca8a0455}
+.playb{font:inherit;font-size:11.5px;border:1px solid var(--accent);background:color-mix(in srgb,var(--accent) 12%,var(--panel));color:var(--ink);border-radius:6px;padding:1px 7px;cursor:pointer;white-space:nowrap}
 @media (max-width:640px){
   .ovhead{flex-direction:column;align-items:stretch}
   .ovbtns{gap:6px}.ovbtns .ovbtn{flex:1 1 auto;padding:6px 8px}
@@ -548,6 +568,7 @@ body.fsmode .chanbar{position:fixed;top:0;left:0;right:0;margin:0;z-index:20;bac
 <section id="overview" class="ovsec">
   <div class="ovhead"><h2>Bands <span class="hnote" id="ov-note"></span></h2>
     <div class="ovbtns"><button class="ovbtn" id="listenbtn" title="Listen to a station: AM, FM, SSB, in this browser or on the Pi's speaker">🎧 Listen</button>
+    <button class="ovbtn" id="mediabtn" title="Every place sound, pictures or video can be, and what has been heard">📻 Media</button>
     <button class="ovbtn" id="recbtn" title="Weather fax, SSTV and weather-satellite recordings on a schedule">⏱ Recordings</button>
     <button class="ovbtn go" id="bandsbtn" title="Pick which receiver scans which band, or add your own range">Choose bands…</button></div></div>
   <div class="lpop" id="lpop" hidden>
@@ -577,6 +598,28 @@ body.fsmode .chanbar{position:fixed;top:0;left:0;right:0;margin:0;z-index:20;bac
   <span class="pmeter" title="Signal level"><i id="p-lvl"></i></span>
   <label class="pvol">🔊<input type="range" id="p-vol" min="0" max="1.5" step="0.05" value="1"></label>
   <button class="ovbtn" id="p-stop">■ Stop</button>
+</div>
+<div class="mpage" id="mediapg" hidden role="dialog" aria-modal="true" aria-labelledby="mediapg-t">
+  <div class="mhead">
+    <button class="ovbtn" id="m-back" aria-label="Back to the scanner">← Scanner</button>
+    <h2 id="mediapg-t">Media <span class="hnote">sound, pictures and video on the air</span></h2>
+  </div>
+  <div class="mfilt">
+    <div class="seg xs" id="m-type" role="group" aria-label="Kind"><button data-t="all" aria-pressed="true">All</button><button data-t="audio">♪ Sound</button><button data-t="pictures">▣ Pictures</button><button data-t="video">TV Video</button></div>
+    <input id="m-q" type="search" placeholder="Search: weather, airband, 162.55, fax…" autocomplete="off">
+    <label class="bdlg-only"><input type="checkbox" id="m-mine"> Only what a receiver here can tune</label>
+  </div>
+  <div class="mbody">
+    <h3>On the air now <span class="hnote" id="m-now-n"></span></h3>
+    <div class="mgrid" id="m-now"></div>
+    <h3>Heard before <span class="hnote">signals the scanner found where stations carry sound or pictures</span></h3>
+    <table class="rtab mtab" id="m-heard"></table>
+    <h3>Recent pictures</h3>
+    <div class="picgrid" id="m-pics"></div>
+    <h3>Where to look <span class="hnote">every band and channel that can carry sound, pictures or video</span></h3>
+    <table class="rtab mtab" id="m-places"></table>
+    <p class="mutedc mfoot">Signals are matched to stations by where they sit and how they look in the sweeps, not by listening, so ▶ means "voice or music would be here": what you hear may be data or silence. Digital voice (P25, DMR, DAB) and digital TV can't be played here.</p>
+  </div>
 </div>
 <div class="bdlgback" id="recdlg" hidden role="dialog" aria-modal="true" aria-labelledby="recdlg-t">
   <div class="bdlg">
@@ -924,6 +967,13 @@ function ramp(x){
 
 const PAD = {l:62, r:10, t:8, b:22};
 const bandOf = name => META && META.bands ? META.bands[name] : null;
+// Why a band's chart is empty: nobody sweeps it, or its receiver hasn't swept it yet in this window
+function emptyWhy(name, fallback){
+  if (!META || name === "focus") return fallback;
+  const a = (META.assign || {})[name], r = a && (META.receivers || {})[a];
+  if (!a) return `${(bandOf(name) || {}).short || name} isn't being scanned: Choose bands… to give it a receiver`;
+  return r ? `${fallback} · swept by the ${r.name}` : fallback;
+}
 // approx dBm where the modem layer has calibrated the band (see /api/meta bands[].dbm_cal), else relative dB
 const dbmOff = b => { const B = bandOf(b); return B && B.dbm_offset != null ? B.dbm_offset : null; };
 const lv = (b, v) => dbmOff(b) == null ? v : v + dbmOff(b);
@@ -1012,7 +1062,7 @@ function drawSpec(name, cv){
   const x0 = PAD.l, x1 = w-PAD.r, y0 = PAD.t, y1 = h-PAD.b;
   const B = B0 ? viewOf(name, B0) : null;
   updateZoomChip(c, name, B);
-  if (!B || !L || !L.mean_avg) { g.fillStyle = css("--muted"); g.textAlign="center"; g.font="12px system-ui"; g.fillText("waiting for the first sweep…", (x0+x1)/2, (y0+y1)/2); return; }
+  if (!B || !L || !L.mean_avg) { g.fillStyle = css("--muted"); g.textAlign="center"; g.font="12px system-ui"; g.fillText(emptyWhy(name, "waiting for the first sweep…"), (x0+x1)/2, (y0+y1)/2); return; }
   const meanAll = dec(L.mean_avg), mxAll = dec(L.max_hold);
   const i0 = Math.max(0, Math.floor((B.win[0]-B0.f_lo)/B0.step)), i1 = Math.min(meanAll.length-1, Math.ceil((B.win[1]-B0.f_lo)/B0.step));
   const mean = meanAll.slice(i0, i1+1), mx = mxAll.slice(i0, i1+1);
@@ -1062,7 +1112,7 @@ function drawWF(name){
   updateZoomChip(c, name, B);
   g.fillStyle = css("--grid"); g.fillRect(x0, y0, x1-x0, y1-y0);
   if (B) freqAxis(g, B, h, x0, x1);
-  if (!B || !WF || !WF.rows.length) { g.fillStyle = css("--muted"); g.textAlign="center"; g.font="12px system-ui"; g.fillText("no data yet in this range", (x0+x1)/2, (y0+y1)/2); return; }
+  if (!B || !WF || !WF.rows.length) { g.fillStyle = css("--muted"); g.textAlign="center"; g.font="12px system-ui"; g.fillText(emptyWhy(name, "no sweeps in this window yet"), (x0+x1)/2, (y0+y1)/2); return; }
   const rows = WF.rows.map(r => [r[0], r[1], dec(r[2])]);
   const vals = rows.flatMap(r => Array.from(r[2])).sort((a,b)=>a-b);
   const lo = vals[Math.floor(vals.length*.02)], hi = vals[Math.floor(vals.length*.998)];
@@ -1372,7 +1422,7 @@ function drawBoxes(g, name, B, WF, T, x0, x1, y0, y1){
 }
 function detDetailsHTML(d){
   const span = d.t0 && d.t1 ? `<br><span class="mutedc">seen ${fmtD(d.t0)} – ${fmtD(d.t1)}${d.chunks ? ` (${d.chunks} × ${Math.round((d.t1 - d.t0) / d.chunks / 60)} min windows)` : ""}</span>` : "";
-  return `<b>${esc(d.label)}</b> <span class="conf ${d.confidence}">${d.confidence === "radio" ? "radio ✓" : d.confidence === "decoded" ? "decoded ✓" : d.confidence}</span><br>${fmtF(d.lo, d.hi)}${span}<div style="margin-top:4px">${esc(d.evidence)}</div>`;
+  return `<b>${esc(d.label)}</b> <span class="conf ${d.confidence}">${d.confidence === "radio" ? "radio ✓" : d.confidence === "decoded" ? "decoded ✓" : d.confidence}</span><br>${fmtF(d.lo, d.hi)}${span}<div style="margin-top:4px">${esc(d.evidence)}</div>${d.media ? `<div style="margin-top:6px">${MEDIA_ICON[d.media.type]} ${esc(d.media.label)} · ${esc(d.media.what)} ${playBtn(d.media)}</div>` : ""}`;
 }
 let popTimer = null, popKey = null;
 function showPop(c, html, color, px, py){
@@ -1422,6 +1472,19 @@ function updateTimeChip(c){ updateTwinBar(); }
 // ---------- what's on the air ----------
 let CLS = {}, RAW = null, BLE = null, HILITE = null, AIRF = null;
 const esc = t => String(t ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+// A detection's media tag (media.py): what it carries and how to play or decode it
+const MEDIA_ICON = {audio: "♪", pictures: "▣", video: "📺"};
+function playBtn(md, cls){
+  if (!md || !md.playable) return md && md.type === "video" ? `<span class="mtag video" title="${esc(md.what)}">TV</span>` : "";
+  const txt = md.mode === "iq" ? "Record pass" : md.decoder ? (md.decoder === "wefax" ? "▶ Fax" : "▶ SSTV") : "▶ Listen";
+  return `<button class="${cls || "playb"}" data-play="${md.mhz}" data-mode="${md.mode || "auto"}" data-dec="${md.decoder || ""}" title="${esc(md.label)} · ${esc(md.what)}${md.decoder && md.mode !== "iq" ? " · plays and decodes the pictures" : ""}">${txt}</button>`;
+}
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-play]"); if (!b) return;
+  e.stopPropagation();
+  if (b.dataset.mode === "iq") { openRecDlg(); return; }
+  listenStart(+b.dataset.play, b.dataset.mode, false, b.dataset.dec || null);
+}, true);
 const fmtF = (lo, hi) => (hi - lo) < 3 ? `${((lo+hi)/2).toFixed(1)} MHz` : `${lo.toFixed(0)}–${hi.toFixed(0)} MHz`;
 function drawHilite(g, name, B, x0, x1, y0, y1){
   if (!HILITE || HILITE.band !== name) return;
@@ -1438,7 +1501,7 @@ function drawDetTags(g, name, B, x0, x1, y0, y1){
     if (d.hi - d.lo > 3 || d.kind === "spur") continue;
     if (d.center < B.f_lo || d.center > B.f_lo + spanOf(B)) continue;
     const x = fX(B, d.center, x0, x1); if (x - lastX < 28) continue; lastX = x;
-    const t = {ble_adv: "BLE", zigbee: "ZB?", cw: "CW", dect: "DECT", unknown_burst: "?"}[d.kind] || "";
+    const t = d.media ? {audio: "♪", pictures: "IMG", video: "TV"}[d.media.type] : {ble_adv: "BLE", zigbee: "ZB?", cw: "CW", dect: "DECT", unknown_burst: "?"}[d.kind] || "";
     if (!t) continue;
     const tw = g.measureText(t).width + 8, y = y1 - 30;
     g.fillStyle = d.color; g.beginPath(); g.roundRect ? g.roundRect(x - tw/2, y, tw, 14, 7) : g.rect(x - tw/2, y, tw, 14); g.fill();
@@ -1470,7 +1533,7 @@ function renderDetList(band, dets){
   if (AIRF && AIRF.band === band) dets = dets.filter(d => d.lo <= AIRF.f + 0.5 && d.hi >= AIRF.f - 0.5);
   const el = $("#dets-" + band); if (!el) return;
   el.innerHTML = dets.length ? dets.map((d, i) => `<div class="det" data-i="${i}"><i style="background:${d.color}"></i>
-      <span><b>${esc(d.label)}</b> <span class="mutedc">· ${fmtF(d.lo, d.hi)}${d.band !== "wifi" ? " · " + esc(bandOf(d.band)?.label || d.band) : ""}</span></span>
+      <span><b>${esc(d.label)}</b>${d.media ? ` <span class="mtag ${d.media.type}" title="${esc(d.media.what)}">${MEDIA_ICON[d.media.type]} ${esc(d.media.label)}</span>` : ""} <span class="mutedc">· ${fmtF(d.lo, d.hi)}${d.band !== "wifi" ? " · " + esc(bandOf(d.band)?.label || d.band) : ""}</span> ${playBtn(d.media)}</span>
       <span class="conf ${d.confidence}" title="${d.confidence === "radio" ? "Confirmed by the ESP32-C5's own Wi-Fi receiver (decoded, checksum-verified beacons)" : d.confidence === "decoded" ? "Decoded from the radio signal (rtl_433 or another listener), checksum-verified" : ""}">${d.confidence === "radio" ? "radio ✓" : d.confidence === "decoded" ? "decoded ✓" : d.confidence}</span><small>seen ${fmtT(d.t0)}–${fmtT(d.t1)} · ${esc(d.evidence)}</small></div>`).join("")
     : `<span class="mutedc">${AIRF && AIRF.band === band ? "nothing identified at this frequency" : TL[band] ? "nothing identified in this window" : "analysing…"}</span>`;
   el.querySelectorAll(".det").forEach(row => {
@@ -2700,7 +2763,7 @@ function renderOverview(){
         <span title="Share of the band with peaks 8 dB or more over its floor">Busy<b>${c.busy_pct != null ? c.busy_pct + "%" : "–"}</b></span>
       </div>
       ${c.detections ? `<div class="bconf">${order.filter(k => conf[k]).map(k => `<span class="conf ${k}">${conf[k]} ${k === "decoded" ? "decoded ✓" : k}</span>`).join("")}${c.decoded ? `<span class="conf decoded">${c.decoded} device${c.decoded > 1 ? "s" : ""}</span>` : ""}</div>
-        <ul>${(c.top || []).map(t => `<li>${canListen(c) && t.hi - t.lo < 0.3 ? `<button class="lis" data-listen="${((t.lo + t.hi) / 2).toFixed(4)}" title="Listen to ${((t.lo + t.hi) / 2).toFixed(4)} MHz">▶</button>` : ""}<span class="conf ${t.confidence}">${esc(t.confidence)}</span><span class="t" title="${esc(t.label)} · ${t.lo.toFixed(3)}–${t.hi.toFixed(3)} MHz">${esc(t.label)}</span></li>`).join("")}</ul>`
+        <ul>${(c.top || []).map(t => `<li>${t.media && canListen(c) && t.media.playable ? `<button class="lis" data-play="${t.media.mhz}" data-mode="${t.media.mode || "auto"}" data-dec="${t.media.decoder || ""}" title="${esc(t.media.label)}: ${t.media.mode === "iq" ? "record a pass" : t.media.decoder ? "play and decode" : "listen"}">${t.media.type === "pictures" ? "▣" : "▶"}</button>` : canListen(c) && t.hi - t.lo < 0.3 ? `<button class="lis" data-listen="${((t.lo + t.hi) / 2).toFixed(4)}" title="Listen to ${((t.lo + t.hi) / 2).toFixed(4)} MHz">▶</button>` : ""}<span class="conf ${t.confidence}">${esc(t.confidence)}</span><span class="t" title="${esc(t.label)} · ${t.lo.toFixed(3)}–${t.hi.toFixed(3)} MHz">${esc(t.label)}</span></li>`).join("")}</ul>`
         : `<div class="mutedc" style="font-size:12px">${c.sweeps ? "Nothing identified in this window" + (c.antenna && c.antenna.fit === "poor" ? " — probably the antenna (see above)" : "") : idle ? "" : "Waiting for the first sweeps…"}${c.decoded ? ` · ${c.decoded} decoded` : ""}</div>`}
       <footer><button data-charts="${c.id}" aria-pressed="${open}" title="${open ? "Close" : "Open"} the spectrum, waterfall and detections">${open ? "Close charts" : "Charts"}</button></footer>
     </article>`;
@@ -2734,13 +2797,15 @@ $("#l-play").onclick = () => listenStart(parseFloat($("#l-mhz").value), $("#l-mo
 $("#l-pi").onclick = () => listenStart(parseFloat($("#l-mhz").value), $("#l-mode").value, true);
 $("#p-stop").onclick = () => listenStop(true);
 $("#p-vol").oninput = e => { if (P.gain) P.gain.gain.value = +e.target.value; };
-async function listenStart(mhz, mode, pi){
+async function listenStart(mhz, mode, pi, decoder){
   if (!(mhz > 0)) { lmsg("Enter a frequency in MHz.", true); $("#lpop").hidden = false; return; }
   $("#l-mhz").value = mhz;
+  if (mode && [...$("#l-mode").options].some(o => o.value === mode)) $("#l-mode").value = mode;
+  if (decoder !== undefined) $("#l-dec").value = decoder || "";
   await listenStop(false);
   let s;
   try { s = await postJSON("/api/audio/start", {mhz, mode, rx: $("#l-rx").value || null, pi, minutes: +$("#l-min").value || 30,
-                                              squelch: $("#l-sq").checked ? null : false, decoder: $("#l-dec").value || null}); }
+                                              squelch: $("#l-sq").checked ? null : false, decoder: decoder !== undefined ? decoder : ($("#l-dec").value || null)}); }
   catch(e) { lmsg("Couldn't start: " + e.message, true); $("#lpop").hidden = false; return; }
   P.sess = s;
   $("#pbar").hidden = false;
@@ -2974,6 +3039,81 @@ $("#s-save").onclick = async () => {
 };
 document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("#recdlg").hidden) { e.preventDefault(); $("#recdlg").hidden = true; } });
 setInterval(refreshPictures, 5000); refreshPictures();
+
+// ---------- the Media page ----------
+let MED = null, MQ = {t: "all", q: "", mine: false};
+const MRX = id => ((MED && MED.receivers || []).find(r => r.id === id) || {}).name || id;
+const fmtMHz = f => f < 30 ? +(f * 1000).toFixed(1) + " kHz" : (+f).toFixed(f >= 1000 ? 0 : 3).replace(/\.?0+$/, "") + " MHz";
+async function openMedia(){
+  $("#mediapg").hidden = false; document.body.style.overflow = "hidden";
+  if (location.hash !== "#media") history.pushState(null, "", "#media");
+  await loadMedia();
+}
+function closeMedia(back){
+  $("#mediapg").hidden = true; document.body.style.overflow = "";
+  if (back !== false && location.hash === "#media") history.back();
+}
+async function loadMedia(){ try { MED = await j("/api/media"); renderMedia(); } catch(e) { $("#m-now").innerHTML = `<span class="mutedc">Couldn't load: ${esc(e.message)}</span>`; } }
+function mfilter(x){
+  if (MQ.t !== "all" && x.type !== MQ.t) return false;
+  if (MQ.mine && !(x.receivers || []).length) return false;
+  const q = MQ.q.trim().toLowerCase();
+  return !q || [x.label, x.what, x.mode, x.band, String(x.mhz ?? x.lo), x.decoder].join(" ").toLowerCase().includes(q);
+}
+function renderMedia(){
+  if (!MED) return;
+  document.querySelectorAll("#m-type button").forEach(b => b.setAttribute("aria-pressed", b.dataset.t === MQ.t));
+  const heard = MED.heard.filter(mfilter), now = heard.filter(h => h.live);
+  $("#m-now-n").textContent = now.length ? `· ${now.length} in the last few minutes` : "";
+  const md = h => ({type: h.type, mode: h.mode, decoder: h.decoder, mhz: h.mhz, label: h.label, what: "", playable: h.type !== "video" && (h.receivers || []).length > 0});
+  $("#m-now").innerHTML = now.length ? now.map(h => `<div class="mcard ${h.type}"><b>${h.type === "video" ? "" : MEDIA_ICON[h.type] + " "}${esc(h.label)}</b>
+      <span>${[fmtMHz(h.mhz), h.mode, h.decoder, "+" + Math.round(h.peak_db) + " dB"].filter(Boolean).map(esc).join(" · ")}</span>
+      <div class="row"><span>${esc(bandOf(h.band)?.short || h.band)} · seen ${agoT(h.last)}</span>${playBtn(md(h))}</div></div>`).join("")
+    : `<span class="mutedc">Nothing right now${MQ.t !== "all" || MQ.q ? " that matches" : ""}. Bands are checked every minute; scan more of the places below to find more.</span>`;
+  $("#m-heard").innerHTML = heard.length ? `<thead><tr><th>What</th><th>Frequency</th><th>Seen</th><th>Last</th><th></th></tr></thead><tbody>` + heard.slice(0, 120).map(h =>
+      `<tr><td><span class="mtag ${h.type}">${MEDIA_ICON[h.type]}</span> <b>${esc(h.label)}</b><br><span class="mutedc">${esc(bandOf(h.band)?.label || h.band)}</span></td>
+       <td>${fmtMHz(h.mhz)}<br><span class="mutedc">${esc(h.mode || "")}</span></td><td>${h.times} × <span class="mutedc">since ${esc(tstr(h.first))}</span></td>
+       <td>${h.live ? `<span class="mst on">now</span>` : agoT(h.last)}</td><td>${playBtn(md(h))}</td></tr>`).join("") + "</tbody>"
+    : `<tbody><tr><td class="mutedc">Nothing yet. As bands are swept, stations the scanner finds where sound or pictures are carried are listed here.</td></tr></tbody>`;
+  $("#m-pics").innerHTML = (MED.pictures || []).map(m => `<div class="pic"><a class="im" href="/api/picture?file=${encodeURIComponent(m.file)}" target="_blank" rel="noopener">${m.ready ? `<img loading="lazy" alt="" src="/api/picture?file=${encodeURIComponent(m.file)}">` : ""}</a>
+      <div class="pm"><b>${esc(PICKIND[m.kind] || m.kind)}${m.mode ? " · " + esc(m.mode) : ""}</b><span>${esc(tstr(m.started))}</span></div></div>`).join("") || `<span class="mutedc" style="grid-column:1/-1">None yet: use ▣ on a fax or SSTV signal, or ⏱ Recordings.</span>`;
+  const places = MED.places.filter(mfilter);
+  const order = {audio: 0, pictures: 1, video: 2}, title = {audio: "♪ Sound", pictures: "▣ Pictures", video: "TV Video"};
+  let html = "", last = null;
+  const reach = p => p.scanned.length ? 0 : p.receivers.length ? 1 : 2;      // what can be heard here first
+  for (const p of [...places].sort((a, b) => order[a.type] - order[b.type] || reach(a) - reach(b) || a.lo - b.lo)) {
+    if (p.type !== last) { html += `<tr><th colspan="4">${title[p.type]}</th></tr>`; last = p.type; }
+    const single = p.hi - p.lo < 0.02, f = single ? p.lo : null;
+    const st = p.scanned.length ? `<span class="mst on" title="Swept as ${esc(p.scanned.map(s => bandOf(s.band)?.short || s.band).join(", "))}">scanned · ${esc(MRX(p.scanned[0].rx))}</span>`
+      : p.receivers.length ? `<span class="mst can">${esc(MRX(p.receivers[0]))} can tune it</span>` : `<span class="mst no">${p.lo < 24 ? "needs an HF receiver" : "no receiver here tunes it"}</span>`;
+    let act = "";
+    if (p.playable && p.receivers.length) {
+      act = single ? playBtn({type: p.type, mode: p.mode, decoder: p.decoder, mhz: f, label: p.label, what: p.what, playable: true})
+        : `<button class="playb" data-tune="${p.lo}" data-mode="${p.mode || "auto"}" data-dec="${p.decoder || ""}" title="Open Listen at the start of this range">Tune…</button>`;
+      if (!p.scanned.length && p.bands.length) act += ` <button class="playb" data-scanband="${p.bands[0]}" data-rx="${p.receivers[0]}" title="Sweep ${esc(bandOf(p.bands[0])?.label || p.bands[0])} so stations here are found">Scan</button>`;
+    }
+    html += `<tr><td><b>${esc(p.label)}</b>${p.heard ? ` <span class="mst on">${p.heard} heard</span>` : ""}<br><span class="mutedc">${esc(p.what)}</span></td>
+      <td>${single ? fmtMHz(p.lo) : `${fmtMHz(p.lo)}–${fmtMHz(p.hi)}`}<br><span class="mutedc">${esc(p.mode || "")}${p.decoder ? " · " + esc(p.decoder) : ""}</span></td><td>${st}</td><td>${act}</td></tr>`;
+  }
+  $("#m-places").innerHTML = html || `<tr><td class="mutedc">No match.</td></tr>`;
+}
+$("#mediabtn").onclick = openMedia;
+$("#m-back").onclick = () => closeMedia();
+window.addEventListener("popstate", () => { if (location.hash === "#media") { if ($("#mediapg").hidden) openMedia(); } else if (!$("#mediapg").hidden) closeMedia(false); });
+$("#m-type").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; MQ.t = b.dataset.t; renderMedia(); });
+$("#m-q").addEventListener("input", e => { MQ.q = e.target.value; renderMedia(); });
+$("#m-mine").addEventListener("change", e => { MQ.mine = e.target.checked; renderMedia(); });
+$("#m-places").addEventListener("click", async e => {
+  const t = e.target.closest("[data-tune]");
+  if (t) { closeMedia(); $("#lpop").hidden = false; $("#l-mhz").value = t.dataset.tune; $("#l-mode").value = t.dataset.mode;
+           $("#l-dec").value = t.dataset.dec || ""; refreshListenRx(); $("#lpop").scrollIntoView({block: "center"}); $("#l-mhz").focus(); $("#l-mhz").select(); return; }
+  const s = e.target.closest("[data-scanband]");
+  if (s) { s.disabled = true;
+    try { await postJSON("/api/hw/config", {device: s.dataset.rx, key: "bands", value: {band: s.dataset.scanband, on: true}}); s.textContent = "Scanning"; setTimeout(loadMedia, 1500); }
+    catch(err) { s.disabled = false; alert("Couldn't add it: " + err.message); } }
+});
+setInterval(() => { if (!$("#mediapg").hidden) loadMedia(); }, 20000);
+if (location.hash === "#media") setTimeout(openMedia, 300);
 (async () => { refreshHw(); setInterval(refreshHw, 10000); refreshOverview(); setInterval(refreshOverview, 20000); await refreshLive(); await refreshHistory(); refreshAir(); setTimeout(fsFromHash, 300); setInterval(refreshLive, 3000); setInterval(refreshHistory, 15000); setInterval(refreshAir, 15000); })();
 </script>
 </body>
