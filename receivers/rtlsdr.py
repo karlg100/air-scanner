@@ -172,6 +172,10 @@ class RtlSdrDriver(Driver):
                      help="Captures for burst analysis and decoders in each assigned band. 0 turns them off."),
                 dict(key="listen_s", label="rtl_433 listen time (s)", type="number", default=10, min=0, max=60,
                      help="Sweeping pauses while the dongle listens continuously on 433.92 / 868.3 / 915 MHz and rtl_433 decodes sensors, remotes and meters (needs rtl_433: sudo apt install rtl-433). 0 turns it off."),
+                dict(key="listen_gain", label="rtl_433 listen gain (dB)", type="number", default=49.6, min=0, max=50, step=0.1,
+                     help="Gain while rtl_433 listens. Its pulse detector needs signals well above the 8-bit converter's "
+                          "steps: at the sweep gain (30 dB) a weak sensor sits within a few counts of zero and is never seen. "
+                          "Lower it if strong nearby transmitters overload it."),
                 dict(key="listen_every_s", label="rtl_433 listen every (s)", type="number", default=60, min=10, max=3600,
                      help="One assigned ISM band per turn. Most sensors transmit every 30-60 s, so longer listens catch more.")]
 

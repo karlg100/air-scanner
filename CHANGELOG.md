@@ -3,6 +3,10 @@
 The full narrative, with measurements and dead ends, is in [docs/history.md](docs/history.md).
 
 ## Unreleased (dev)
+- **rtl_433 listening:** listens at its own gain (**rtl_433 listen gain**, default 49.6 dB, the R820T's maximum), not
+  the sweep gain. At 30 dB a weak sensor sits within a few steps of the 8-bit converter's zero, and rtl_433's pulse
+  detector never sees it. The hardware card shows, for each band, how long it has been listened to and how many
+  messages were decoded ("Decoder listening").
 - **Fix: sensors and remotes missed.** The classifier only counted bins over the floor in 10% of sweeps; a 433 MHz
   sensor that a sweep catches about one time in ten (a few ms every minute or so) slipped under it. Bins well over the
   floor in at least 3% of sweeps (two or more) now count as a bursty signal. On the Pi this finds the 433.93 MHz
