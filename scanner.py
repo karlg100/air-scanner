@@ -422,7 +422,9 @@ class Worker:
                     t_check = time.monotonic()
                     st.update(level_db=dem.level_db, squelch_open=dem.open if dem.squelch else None, seconds=round(n_out / audio.FS_AUDIO, 1), ts=time.time())
                     meta_set(self.db, "audio_state", st)
-                    if self.stop or self.audio_request(self._meta()) != a: break
+                    now_a = self.audio_request(self._meta())             # the browser's keep-alive moves "until"; only a
+                    same = now_a and all(now_a.get(k) == a.get(k) for k in ("id", "mhz", "mode", "pi", "squelch"))   # new station restarts
+                    if self.stop or not same: break
         finally:
             sock.close()
             if play:
