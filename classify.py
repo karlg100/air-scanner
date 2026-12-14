@@ -457,6 +457,8 @@ def classify(mean, mx, f_lo, step, ts=None, band="wifi", aps=None):
 
     order = {"high": 0, "likely": 1, "possible": 2}
     dets.sort(key=lambda d: (order.get(d["confidence"], 3), d["lo"]))
+    import media
+    media.tag(dets, band)
     return dict(floor=round(floor, 1), sweeps=int(M.shape[0]), detections=dets)
 
 

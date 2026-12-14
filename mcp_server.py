@@ -184,7 +184,8 @@ def t_air(a):
     dets = [dict(label=d.get("label"), from_mhz=round(d["lo"], 4), to_mhz=round(d["hi"], 4), confidence=d.get("confidence"), kind=d.get("kind"),
                  evidence=d.get("evidence"), first_seen=iso(d.get("t0")), last_seen=iso(d.get("t1")),
                  **({"decoded": [dict(model=e.get("model"), id=e.get("id"), readings=e.get("brief"), packets=e.get("n")) for e in d["decoded"]]}
-                    if isinstance(d.get("decoded"), list) else {"packet_confirmed": d["decoded"]} if isinstance(d.get("decoded"), bool) else {}))
+                    if isinstance(d.get("decoded"), list) else {"packet_confirmed": d["decoded"]} if isinstance(d.get("decoded"), bool) else {}),
+                 **({"media": d["media"]} if d.get("media") else {}))
             for d in r.get("detections", [])]
     return dict(band=a["band"], floor_db=r.get("floor"), sweeps=r.get("sweeps"), window=[iso(r.get("t0")), iso(r.get("t1"))], detections=dets)
 
@@ -449,6 +450,22 @@ def t_stop_audio(a):
     st = api("GET", "/api/audio")
     api("POST", "/api/audio/stop", body={})
     return dict(stopped=st.get("request"), was=st.get("state"))
+
+
+@tool("list_media", "Sound, pictures and video on the air", "Where audio (FM/AM broadcast, airband, marine, NOAA weather, "
+      "walkie-talkies, ham), pictures (weather fax, SSTV, weather satellites) and video (TV, not playable) have been heard, with "
+      "the frequency and mode to play each (use play_on_pi_speaker, or schedule_recording for pictures), plus every place they "
+      "can be and whether a receiver here tunes or sweeps it.",
+      dict(type=dict(type="string", enum=["audio", "pictures", "video"]), heard_only=dict(type="boolean")), [])
+def t_list_media(a):
+    r = api("GET", "/api/media"); t = a.get("type")
+    heard = [h for h in r["heard"] if not t or h["type"] == t]
+    out = dict(heard=[{k: h[k] for k in ("type", "label", "mhz", "mode", "decoder", "band", "times", "live", "receivers")} | dict(last_seen=iso(h["last"]))
+                      for h in heard[:60]])
+    if not a.get("heard_only"):
+        out["places"] = [{k: p[k] for k in ("type", "label", "lo", "hi", "mode", "decoder", "what", "playable", "receivers", "heard")}
+                         | dict(scanned_by=[s["rx"] for s in p["scanned"]]) for p in r["places"] if not t or p["type"] == t]
+    return out
 
 
 @tool("list_pictures", "List decoded pictures", "Pictures the scanner has decoded from the air: HF weather fax charts (wefax), "

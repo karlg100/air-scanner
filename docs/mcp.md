@@ -86,6 +86,7 @@ can see when each was last used and revoke one without touching the others.
 | `add_scan_range` | Define your own band (name, lo, hi MHz, optional step and receiver) | yes |
 | `play_on_pi_speaker` | Demodulate a station (AM, FM broadcast, FM voice, USB, LSB; auto by frequency) and play it on the Pi's headphone jack, optionally decoding pictures | yes |
 | `stop_audio` | Stop whatever is playing | yes |
+| `list_media` | Where sound, pictures and video have been heard (frequency and mode to play each) and every place they can be | no |
 | `list_pictures` | Decoded pictures: weather fax, SSTV, satellite | no |
 | `get_picture` | One picture as an image, for the assistant to look at | no |
 | `list_recordings` | The recording schedule, presets, upcoming satellite passes, raw recordings | no |
