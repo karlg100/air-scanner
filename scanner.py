@@ -507,15 +507,19 @@ class Worker:
                   decoder=a.get("decoder"), label=a.get("label"), rec=a.get("rec"))
         t_check = 0.0; n_out = 0; watch = SessionWatch(self, a, st)
         try:
+            t_run = time.monotonic(); busy = 0.0; n_in = 0
             for x, _raw in self.rx.stream(fc, rate, max(1.0, float(a["until"]) - time.time()), chunk=32768):
+                t_p = time.monotonic(); n_in += len(x)
                 pcm16 = dem.process(x); pcm = pcm16.tobytes(); n_out += len(pcm) // 2
                 if dec: dec.feed(pcm16)
                 for i in range(0, len(pcm), 8192): sock.sendto(head + pcm[i:i + 8192], dst)
                 if play:
                     try: play.stdin.write(pcm)
                     except (BrokenPipeError, OSError): play = None
+                busy += time.monotonic() - t_p
                 if time.monotonic() - t_check >= 1.0 or self.stop:
-                    t_check = time.monotonic()
+                    t_check = time.monotonic(); el = t_check - t_run
+                    st.update(load=round(busy / el, 2) if el else None, realtime=round(n_in / self.rx.caps.rates[rate] / el, 2) if el else None)
                     st.update(level_db=dem.level_db, squelch_open=dem.open if dem.squelch else None, seconds=round(n_out / audio.FS_AUDIO, 1), ts=time.time())
                     if dec: st["pictures"] = dec.status()
                     if self.stop or watch.ended: break
