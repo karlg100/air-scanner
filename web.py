@@ -663,7 +663,8 @@ def _json_files(folder):
     except OSError: return out
     for f in names:
         if not f.endswith(".json"): continue
-        try: out.append(json.load(open(os.path.join(folder, f))))
+        try:
+            with open(os.path.join(folder, f)) as fh: out.append(json.load(fh))
         except (OSError, ValueError): continue
     return out
 
