@@ -591,8 +591,8 @@ def handle(msg, scope="full"):
                 if img: res["content"].append(dict(type="image", data=img["data"], mimeType=img["mimeType"]))
                 if isinstance(out, dict): res["structuredContent"] = json.loads(text)
                 return _result(rid, res)
-            except (ToolError, ValueError, KeyError) as e:
-                return _result(rid, dict(content=[dict(type="text", text=f"Error: {e}")], isError=True))
+            except Exception as e:                 # any failure inside a tool goes back to the model as a tool error it can read
+                return _result(rid, dict(content=[dict(type="text", text=f"Error: {e if isinstance(e, (ToolError, ValueError, KeyError)) else type(e).__name__ + ': ' + str(e)}")], isError=True))
         if method in ("resources/list", "prompts/list"): return _result(rid, {method.split("/")[0]: []})
         return _error(rid, -32601, f"method not found: {method}")
     except Exception as e:
