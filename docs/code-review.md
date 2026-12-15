@@ -49,3 +49,13 @@ output; a closure in `rawiq` that's only used inside its own loop iteration). Re
 |---|---|---|---|
 | 2.1 | Media page | "On the air now" and "Heard before" listed stations most-recent-first, so FM 99.5, 101.1, 104.5, 100.0… came in no useful order | Live ones first, then by band and frequency, the order they sit on the dial |
 | 2.2 | `web._json_files` | Picture and recording notes opened without closing (one per file per poll) | Opened with `with` |
+
+## Pass 3 (15 Dec 2026)
+
+Reviewed by hand: `scanner` listening and recording sessions, `SessionWatch`, the Recordings and Bands dialogs.
+
+| # | Where | Problem | Fix |
+|---|---|---|---|
+| 3.1 | `scanner.run_audio`, `run_record_iq` | **Bug.** A browser session starts with a 45 s end time that its keep-alive keeps pushing on, but the dongle stream was opened for those first 45 s only. Every ~45 s the stream ended and the session restarted: a gap in the audio, and the fax/SSTV decoder closed and started again, so a picture decode from the Listen popup (a fax takes ~20 min) could never finish | The stream runs until `SessionWatch` sees the session end (stopped, changed or past its end time) |
+| 3.2 | Recordings dialog | Broadcasters publish fax and SSTV schedules in UTC, but the time box took local time with no way to check the conversion | Labelled "(your time)" with the UTC equivalent shown live beside it |
+| 3.3 | Bands dialog | Bands given to a receiver that's turned off or unplugged looked assigned and scanning (2.4 GHz, 5 GHz, DECT, n41 here) | The picker says "ESP32 SDR (turned off)" / "(not plugged in)" |

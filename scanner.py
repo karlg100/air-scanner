@@ -208,6 +208,12 @@ def satdump_decode(path, meta, put):
     log.info("satdump: %d pictures from %s (rc %s)", len(got), os.path.basename(path), r.returncode)
 
 
+# A session's end time moves (a browser's keep-alive pushes it on every 10 s), so the stream isn't given one: it runs
+# until SessionWatch sees the session end. Streaming only to the first end time cut the audio every 45 s and restarted
+# any picture decode with it.
+SESSION_MAX_S = 24 * 3600
+
+
 class SessionWatch:
     """While a listening session or recording streams, report its state and notice when it's stopped or changed, on
     its own thread and database connection: a database write that waits on another process must never hold up the
@@ -517,7 +523,7 @@ class Worker:
         t_check = 0.0; n_out = 0; watch = SessionWatch(self, a, st)
         try:
             t_run = time.monotonic(); busy = 0.0; n_in = 0
-            for x, _raw in self.rx.stream(fc, rate, max(1.0, float(a["until"]) - time.time()), chunk=32768):
+            for x, _raw in self.rx.stream(fc, rate, SESSION_MAX_S, chunk=32768):
                 t_p = time.monotonic(); n_in += len(x)
                 pcm16 = dem.process(x); pcm = pcm16.tobytes(); n_out += len(pcm) // 2
                 if dec: dec.feed(pcm16)
@@ -568,7 +574,7 @@ class Worker:
         n = 0; t_check = 0.0; peak = 0.0; watch = SessionWatch(self, a, st)
         try:
             with open(path, "wb") as f:
-                for x, raw in self.rx.stream(float(a["mhz"]), rate, max(1.0, float(a["until"]) - time.time()), chunk=65536):
+                for x, raw in self.rx.stream(float(a["mhz"]), rate, SESSION_MAX_S, chunk=65536):
                     if raw is not None and raw.dtype == np.uint8: b = raw              # cu8 straight from the dongle
                     elif raw is not None: b = (np.asarray(raw, np.int16) + 128).clip(0, 255).astype(np.uint8)
                     else: b = (np.stack([x.real, x.imag], 1) * 127.5 + 127.5).clip(0, 255).astype(np.uint8)
