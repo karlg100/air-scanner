@@ -67,3 +67,26 @@ Reviewed by hand: `mcp_server` (dispatch, HTTP bridge, errors), `audio` (demodul
 | # | Where | Problem | Fix |
 |---|---|---|---|
 | 4.1 | `mcp_server.handle` | Only `ToolError`/`ValueError`/`KeyError` from a tool came back as a tool error; anything else (a timeout reading the web server, a `TypeError` from a bad argument) became a bare JSON-RPC protocol error that AI clients show as "the tool failed" with no reason | Every exception inside a tool comes back as a readable tool error (`isError`) |
+
+## Pass 5 (15 Dec 2026): clean
+
+Reviewed: `imaging` (buffers trimmed as lines are taken, so no growth over a long fax), `media`, `satpass`, `bands`,
+`antennas`, `receivers/base`, `receivers/rtl433`, and the page's chart and event-handler code (every listener is
+attached once at start-up or replaced with `on…=`, so redraws don't pile up handlers). Nothing to change.
+
+## Pass 6 (15 Dec 2026): clean
+
+Reviewed: the remaining `web` handlers (listening start/stop and its recording guard, scan mode, focus ranges, hardware
+settings, custom ranges) for input checks and error paths. Nothing to change.
+
+## Pass 7 (15 Dec 2026): clean
+
+Whole repository: static checks (only four unused locals left in protocol-field parsing, kept for readability), the
+JavaScript parse check, the full test suite (90 passed), and the deployed page checked live on the Pi. Web server with
+no page open: 16% CPU in its first minutes (the timeline warmer's start-up pass), against ~40% around the clock before
+pass 0. Nothing to change. Three clean passes in a row: review loop complete.
+
+## Known and accepted
+
+- A few files under `/sys` and one-off JSON reads use `open(...).read()` without `with`; CPython closes them at once.
+- The touchscreen UI (`tft.py`) and the ESP32 firmware tooling were only covered by the static checks and tests.
