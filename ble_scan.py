@@ -5,7 +5,7 @@ Passive scanning only listens: the Pi's Bluetooth never sends scan requests, so 
 own to the measurements. Decodes names, manufacturer IDs and common advertisement types and stores a
 rolling device table in the shared SQLite DB. Pauses automatically while the radio is quieted (rfkill).
 """
-import os, sys, time, json, socket, struct, sqlite3, logging, subprocess
+import os, time, socket, struct, sqlite3, logging, subprocess
 
 DB_PATH = os.environ.get("AIRSCAN_DB", os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "airscan.db"))   # runs as root: not ~
 DEV = int(os.environ.get("AIRSCAN_HCI", "0"))

@@ -4,7 +4,7 @@ times each satellite rises above a minimum elevation at the station.
 Meteor-M N2-3 and N2-4 send LRPT pictures on 137.9 MHz (72 kbit/s QPSK). An RTL records the raw I/Q of a pass; SatDump
 (if installed) turns it into images. The station's latitude/longitude live only in this Pi's database (meta 'station').
 """
-import json, math, time, urllib.request
+import math, time, urllib.request
 import numpy as np
 
 SATS = {
@@ -54,7 +54,7 @@ def _station_ecef(lat, lon, alt_km=0.0):
 
 def look(tle, lat, lon, ts):
     """Elevation and azimuth (degrees) of the satellite from the station at unix times ts (array)."""
-    from sgp4.api import Satrec, jday
+    from sgp4.api import Satrec
     sat = Satrec.twoline2rv(tle["l1"], tle["l2"])
     ts = np.atleast_1d(np.asarray(ts, float))
     jd = 2440587.5 + ts / 86400.0

@@ -114,8 +114,8 @@ def classify(mean, mx, f_lo, step, ts=None, band="wifi", aps=None):
         return dict(floor=None, detections=[], sweeps=int(M.shape[0]) if M.ndim == 2 else 0)
     g = Grid(f_lo, step, M.shape[1])
     floor = float(np.percentile(M, 10))
-    m_med = np.median(M, 0); m_p5 = np.percentile(M, 5, 0); m_p90 = np.percentile(M, 90, 0)
-    x_med = np.median(X, 0); x_p90 = np.percentile(X, 90, 0)
+    m_p5, m_med = np.percentile(M, [5, 50], 0)          # one sort for both (the median is the 50th percentile)
+    x_med = np.median(X, 0)
     burst = np.median(X - M, 0)                       # peak-to-average: high = packets, low = continuous
     dets, claimed = [], []
     # the built-in logic knows 2.4 GHz, 5 GHz, DECT and n41; anything else goes to generic_band()
@@ -269,7 +269,6 @@ def classify(mean, mx, f_lo, step, ts=None, band="wifi", aps=None):
         occ = {}
         chx = {c: float(np.median(x_med[g.sl(FC5(c) - 8, FC5(c) + 8)])) for c in CH5 if g.has(FC5(c) - 9, FC5(c) + 9)}
         ref = float(np.percentile(list(chx.values()), 15)) if chx else floor
-        quiet_ref = min(chx.values()) if chx else floor
         for c in CH5:
             fc = FC5(c)
             if c not in chx: continue

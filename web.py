@@ -130,7 +130,7 @@ def scan_set(q):
     elif mode == "focus":
         lo, hi = float(q["lo"]), float(q["hi"])
         if lo > hi: lo, hi = hi, lo
-        m = dict(db().execute("SELECT key, value FROM meta")); _load_rx(m)
+        m = dict(dbq("SELECT key, value FROM meta")); _load_rx(m)
         dev = BD.focus_owner(lo, hi, m)
         if not dev:
             raise ValueError("no switched-on receiver covers that range (" + "; ".join(
@@ -214,8 +214,8 @@ def _dec_brief(data):
 def decoded_devices(band, t0, t1):
     """Devices a listener decoded in a band: [{model, id, source, n, first, last, freq, rssi, snr, brief}], most recent first."""
     try:
-        rows = db().execute("SELECT ts, source, freq, model, dev_id, rssi, snr, data FROM decodes WHERE band = ? AND ts BETWEEN ? AND ? ORDER BY ts",
-                            (band, t0, t1)).fetchall()
+        rows = dbq("SELECT ts, source, freq, model, dev_id, rssi, snr, data FROM decodes WHERE band = ? AND ts BETWEEN ? AND ? ORDER BY ts",
+                   (band, t0, t1))
     except sqlite3.OperationalError:
         return []
     g = {}
@@ -278,7 +278,7 @@ def sync_custom(force=False):
     if not force and time.time() - _CUST["t"] < 2: return
     _CUST["t"] = time.time()
     try:
-        r = db().execute("SELECT value FROM meta WHERE key = 'custom_bands'").fetchone()
+        r = (dbq("SELECT value FROM meta WHERE key = 'custom_bands'") or [None])[0]
         BD.load_custom({"custom_bands": r[0] if r else "[]"})
     except Exception:
         pass
@@ -428,20 +428,21 @@ def band_overview(seconds=900):
         out = []
         for b in cat["bands"]:
             k = b["id"]
-            rows = band_rows(c, k, "mean, max", t0)
+            ts_all = [r[0] for r in band_rows(c, k, "1", t0)]          # timestamps only (index); blobs just for the newest 120
+            rows = list(reversed(band_rows(c, k, "mean, max", t0, limit=120))) if ts_all else []
             if not rows and not b["assigned"]: continue
             card = dict(id=k, label=b["label"], short=b["short"], group=b["group"], color=b["color"], lo=b["lo"], hi=b["hi"],
                         custom=b["custom"], receiver=b["assigned"],
                         receiver_name=(BD.RECEIVERS.get(b["assigned"]) or {}).get("name") if b["assigned"] else None,
-                        sweeps=len(rows), last_sweep=b["last_sweep"], every_s=b["every_s"],
+                        sweeps=len(ts_all), last_sweep=b["last_sweep"], every_s=b["every_s"],
                         sweep_s=(b["cost"].get(b["assigned"]) or {}).get("s") if b["assigned"] else None,
                         sweep_measured=(b["cost"].get(b["assigned"]) or {}).get("measured") if b["assigned"] else None,
                         antenna=(b.get("antenna") or {}).get(b["assigned"]) if b["assigned"] else None)
             if rows:
-                ts = np.array([r[0] for r in rows])
+                ts = np.array(ts_all)
                 if len(ts) > 2: card["interval_s"] = round(float(np.median(np.diff(ts))), 1)
-                M = np.stack([np.frombuffer(r[1], np.float16).astype(np.float32) for r in rows[-120:]])
-                X = np.stack([np.frombuffer(r[2], np.float16).astype(np.float32) for r in rows[-120:]])
+                M = np.stack([np.frombuffer(r[1], np.float16).astype(np.float32) for r in rows])
+                X = np.stack([np.frombuffer(r[2], np.float16).astype(np.float32) for r in rows])
                 avg = np.median(M, 0); pk = np.percentile(X, 90, 0)
                 floor = float(np.percentile(avg, 20))
                 card.update(floor=round(floor, 1), peak_over_floor=round(float(pk.max() - floor), 1),
@@ -1564,6 +1565,12 @@ def db():
     c = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True, timeout=10)
     return c
 
+def dbq(sql, args=()):
+    """One read-only query on a connection that is closed straight after."""
+    c = db()
+    try: return c.execute(sql, args).fetchall()
+    finally: c.close()
+
 _THR = {"t": 0, "v": None}
 def throttled():
     """Pi power flags from the firmware (cached 30 s): bit 0 undervoltage now, bit 16 since boot."""
@@ -1653,7 +1660,7 @@ def rx_cmd_wait(cid, timeout=2.0):
     """Short wait for quick commands (restart, ignore) so the reply can say whether it worked."""
     end = time.time() + timeout
     while time.time() < end:
-        r = db().execute("SELECT state, result FROM rx_cmd WHERE id = ?", (cid,)).fetchone()
+        r = (dbq("SELECT state, result FROM rx_cmd WHERE id = ?", (cid,)) or [None])[0]
         if r and r[0] != "queued": return dict(state=r[0], result=json.loads(r[1]) if r[1] else None)
         time.sleep(0.2)
     return dict(state="queued")
@@ -1913,7 +1920,7 @@ def _schema(m, dev):
 
 def hw_config(body):
     dev, key, val = body.get("device"), body.get("key"), body.get("value")
-    m = dict(db().execute("SELECT key, value FROM meta")); _load_rx(m)
+    m = dict(dbq("SELECT key, value FROM meta")); _load_rx(m)
     if dev in BD.RECEIVERS and key == "enabled":
         on = val in (True, "true", 1, "1", "on")
         c = db_rw()
@@ -1935,7 +1942,7 @@ def hw_config(body):
         want = set(val if isinstance(val, list) else str(val).split(","))
         res = None
         for b in BD.BAND_ORDER:
-            cur = BD.read_assign(dict(db().execute("SELECT key, value FROM meta WHERE key='band_assign'"))).get(b) == dev
+            cur = BD.read_assign(dict(dbq("SELECT key, value FROM meta WHERE key='band_assign'"))).get(b) == dev
             if (b in want) != cur: res = set_band(dev, b, b in want)
         return res or dict(ok=True)
     if dev in BD.RECEIVERS and key == "antenna":
@@ -1986,7 +1993,7 @@ def hw_action(body):
     dev, act = body.get("device") or "", body.get("action")
     _HW["t"] = 0
     if dev.startswith("esp:"): dev = "esp_sdr:" + dev[4:]          # older touchscreen builds
-    m = dict(db().execute("SELECT key, value FROM meta")); inv = _load_rx(m)
+    m = dict(dbq("SELECT key, value FROM meta")); inv = _load_rx(m)
     known = {d["uid"] for d in inv.get("devices", [])} | set(BD.RECEIVERS)
     if dev in known:
         if act == "recover": return sdr_recover()
@@ -2023,7 +2030,7 @@ def generic_bands(m):
         B = BD.BANDS[k]
         if not a.get(k):
             try:
-                if not db().execute("SELECT 1 FROM band_sweeps WHERE band = ? LIMIT 1", (k,)).fetchone(): continue
+                if not dbq("SELECT 1 FROM band_sweeps WHERE band = ? LIMIT 1", (k,)): continue
             except Exception:
                 continue
         out.append(dict(id=k, label=B["label"], short=B["short"], f_lo=B["f_lo"], f_hi=B["f_hi"], color=B.get("color"), about=B.get("about", ""),
@@ -2065,7 +2072,7 @@ def page_html():
     """index.html with panels for the plugin bands that are in use."""
     with open(os.path.join(HERE, "index.html"), encoding="utf-8") as f: html = f.read()
     try:
-        m = dict(db().execute("SELECT key, value FROM meta"))
+        m = dict(dbq("SELECT key, value FROM meta"))
         gb = generic_bands(m)
     except Exception:
         gb = []
@@ -2392,11 +2399,14 @@ class H(BaseHTTPRequestHandler):
                 elif u.path == "/api/iq/file":
                     i, ext = q.get("id", ""), q.get("ext", "")
                     if not i.replace("-", "").isdigit() or ext not in ("sigmf-data", "sigmf-meta"): return self.send(400, "bad file", "text/plain")
-                    data = open(os.path.join(IQ_DIR, f"{i}.{ext}"), "rb").read()
+                    path = os.path.join(IQ_DIR, f"{i}.{ext}")
+                    if not os.path.isfile(path): return self.send(404, "not found", "text/plain")
                     self.send_response(200)
                     self.send_header("Content-Type", "application/octet-stream" if ext == "sigmf-data" else "application/json")
                     self.send_header("Content-Disposition", f'attachment; filename="airscan-{i}.{ext}"')
-                    self.send_header("Content-Length", str(len(data))); self.end_headers(); self.wfile.write(data)
+                    self.send_header("Content-Length", str(os.path.getsize(path))); self.end_headers()
+                    with open(path, "rb") as f:
+                        while b := f.read(1 << 20): self.wfile.write(b)
                     return
                 elif u.path == "/api/modem":
                     res = modem_summary(*win_of(q, 1800, 60, 14 * 86400))
