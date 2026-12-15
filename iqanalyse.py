@@ -11,7 +11,7 @@ Given N short captures (the ESP-SDR burst engine delivers ~16 k samples per capt
   * builds spectrogram / per-capture spectrum images for the page,
   * writes the samples as SigMF (ci8) so they open in inspectrum, URH, GNU Radio, SDR++, etc.
 """
-import json, os, time, base64
+import json, time, base64
 import numpy as np
 
 def _movavg(a, n):

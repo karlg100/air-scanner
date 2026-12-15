@@ -1,0 +1,39 @@
+# Code review log
+
+Full reviews of the code for bugs, wasted work and UI/UX problems, each followed by fixes. A pass counts as clean
+when it finds nothing to change; the loop ends after three clean passes in a row.
+
+## Pass 0 (15 Dec 2026): performance, from profiling the Pi
+
+Found with `py-spy` on the Pi 3 while the web server was using ~40% CPU and 418 MB with nobody looking.
+
+| # | Where | Problem | Fix |
+|---|---|---|---|
+| 0.1 | `web.metrics` | `SELECT DISTINCT ch FROM metrics` read the whole table on every chart poll (1.2 s on a 2.2 GB database) | One range query on the `(ts, ch)` key: 0.05 s |
+| 0.2 | `web.meta` | `count(*)` and a global `max(ts)` over `band_sweeps` on every 3 s status poll | Newest sweep from the per-band index lookups; counts cached for 2 min |
+| 0.3 | `web.classify_timeline` | Loaded every sweep of each chunk (thousands, with their spectra) and then kept 120 | `band_rows_thin`: timestamps from the index first, spectra only for the rows used |
+| 0.4 | `web._warm_timelines` | Recomputed the 1 h, 6 h and 24 h views every minute at normal priority | 15 min view every minute, 1 h every 5 min, 6/24 h every 15 min; thread at nice 15; `malloc_trim` after each pass |
+| 0.5 | `rtlsdr._read` | int16 temporaries and a complex build per sample | One 64 K-entry lookup table straight to complex64; raw values only when asked for |
+| 0.6 | rtl_433 / recordings | Raw bytes → int16 → back to bytes for every block | The dongle's own cu8 bytes passed straight through |
+
+## Pass 1 (15 Dec 2026)
+
+### Bugs and wasted work
+
+| # | Where | Problem | Fix |
+|---|---|---|---|
+| 1.1 | `web.band_overview` | Loaded every sweep in the window for every band, spectra included (up to a day of them), to count them and use the newest 120. The likely cause of the web server's 400 MB | Timestamps from the index for the count and interval; spectra for the newest 120 only |
+| 1.2 | `rxd.prune` | `DELETE … WHERE ts < ?` on `band_sweeps` and `decodes`, whose keys start with `band`: once nothing was old enough, each hourly prune read the whole multi-GB table from the SD card | Band by band (a skip scan finds the bands), each delete an index range |
+| 1.3 | `classify.classify` | Two per-bin 90th percentiles computed and never used, plus separate sorts for the median and 5th percentile (percentiles were the top classifier cost in the profile) | Dropped; median and 5th percentile from one call |
+| 1.4 | `web` (8 places) | `db().execute(...)` one-liners left the connection for the garbage collector to close | `dbq()` helper that closes it |
+| 1.5 | `/api/iq/file` | Read the whole SigMF file into memory, file left open, 500 if missing | Streamed in 1 MB blocks, closed, 404 if missing |
+| 1.6 | several modules | Unused imports and variables | Removed (ruff) |
+
+### UI / UX
+
+| # | Where | Problem | Fix |
+|---|---|---|---|
+| 1.7 | every poll | A tab left open in the background kept polling every 3–20 s: the Pi rebuilt charts nobody saw (this was most of the web server's load) | Polls pause while the page is hidden and all run once when it comes back |
+| 1.8 | header | "gain 60" shown from the ESP32 settings even with both ESP32 boards off | Gain only listed for ESP32 receivers that are running |
+| 1.9 | band cards | The "antenna poor" tag wrapped onto two lines and the explanation next to it was cut off mid-sentence | Tag never wraps; the note may use two lines |
+| 1.10 | band cards | Detection names cut off ("Frequency-hopping network (lik…") | Two lines before cutting off; the confidence tag keeps its width |

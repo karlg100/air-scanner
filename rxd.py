@@ -16,7 +16,7 @@ Host-level duties live here too: the Pi's own Wi-Fi link (it is a transmitter ri
 data older than AIRSCAN_KEEP_DAYS, and power-cycling USB for a receiver that dropped off (never while another receiver is
 working: a Pi 3's USB sockets share one power switch).
 """
-import os, sys, time, json, signal, logging, subprocess, threading
+import os, sqlite3, sys, time, json, signal, logging, subprocess, threading
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path: sys.path.insert(0, HERE)
@@ -335,13 +335,28 @@ class Supervisor:
             self._link["key"] = key
         self.db.commit()
 
+    def _bands_in(self, table):
+        """The distinct bands in a (band, ts)-keyed table, one index seek each (a skip scan)."""
+        q = f"""WITH RECURSIVE b(x) AS (SELECT min(band) FROM {table}
+                UNION ALL SELECT (SELECT min(band) FROM {table} WHERE band > x) FROM b WHERE x IS NOT NULL)
+                SELECT x FROM b WHERE x IS NOT NULL"""
+        return [r[0] for r in self.db.execute(q)]
+
     def prune(self, batch=2000, budget_s=5):
         """Delete data older than KEEP_DAYS in small batches, so the scanners never wait long for the database. Whatever
         doesn't fit in this pass's time budget goes next hour."""
         cut = time.time() - KEEP_DAYS * 86400; t_end = time.monotonic() + budget_s
-        for t in ("sweeps", "metrics", "band_sweeps", "rawcap", "modem_survey", "modem_label", "modem_zsurvey", "decodes"):
+        # band_sweeps and decodes are keyed (band, ts): "WHERE ts < ?" alone can't use that index and would read the whole
+        # multi-GB table every hour once nothing is left to delete, so those go band by band (each an index range).
+        jobs = [(t, "") for t in ("sweeps", "metrics", "rawcap", "modem_survey", "modem_label", "modem_zsurvey")]
+        for t in ("band_sweeps", "decodes"):
+            try: jobs += [(t, b) for b in self._bands_in(t)]
+            except sqlite3.OperationalError: pass
+        for t, band in jobs:
+            where, args = ("band = ? AND ts < ?", (band, cut)) if band else ("ts < ?", (cut,))
             while time.monotonic() < t_end:
-                n = self.db.execute(f"DELETE FROM {t} WHERE rowid IN (SELECT rowid FROM {t} WHERE ts < ? LIMIT ?)", (cut, batch)).rowcount
+                try: n = self.db.execute(f"DELETE FROM {t} WHERE rowid IN (SELECT rowid FROM {t} WHERE {where} LIMIT ?)", (*args, batch)).rowcount
+                except sqlite3.OperationalError: break                    # table not made yet
                 self.db.commit()
                 if n < batch: break
                 time.sleep(0.05)

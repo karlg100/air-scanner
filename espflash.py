@@ -9,7 +9,7 @@ and the port the scanner is using is never touched.
   start_flash(key)      esptool write-flash of firmware/<chip>/ (from the ESP-IDF build's flash_args), then verify
   JOB                   progress of the identify/flash job (one at a time)
 """
-import os, re, sys, time, glob, json, threading, subprocess, secrets
+import os, re, sys, time, glob, threading, subprocess, secrets
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FW_DIR = os.environ.get("AIRSCAN_FW_DIR", os.path.join(HERE, "firmware"))

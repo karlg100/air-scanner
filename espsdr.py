@@ -1,5 +1,5 @@
 """Minimal ESP-SDR serial client (burst firmware, UART)."""
-import serial, time, zlib, struct, json, os, secrets
+import serial, time, zlib, struct, os, secrets
 
 def is_native_usb(port):
     """Is this tty an Espressif native USB-Serial/JTAG port (USB vendor 303a)?"""

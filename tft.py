@@ -8,7 +8,7 @@ Views: Split (spectrum + waterfall), Spectrum, Waterfall, Floor (noise-floor tre
 Touch: bottom buttons; ZOOM mode lets you drag across the plot to select a range, then
 Zoom (view only) or Scan only (focus mode: the scanner sweeps just that range at finer resolution).
 """
-import os, sys, json, time, math, base64, threading, urllib.request, urllib.error, urllib.parse, select
+import os, json, time, math, base64, threading, urllib.request, urllib.error, urllib.parse, select
 os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
 os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
