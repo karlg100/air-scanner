@@ -59,3 +59,11 @@ Reviewed by hand: `scanner` listening and recording sessions, `SessionWatch`, th
 | 3.1 | `scanner.run_audio`, `run_record_iq` | **Bug.** A browser session starts with a 45 s end time that its keep-alive keeps pushing on, but the dongle stream was opened for those first 45 s only. Every ~45 s the stream ended and the session restarted: a gap in the audio, and the fax/SSTV decoder closed and started again, so a picture decode from the Listen popup (a fax takes ~20 min) could never finish | The stream runs until `SessionWatch` sees the session end (stopped, changed or past its end time) |
 | 3.2 | Recordings dialog | Broadcasters publish fax and SSTV schedules in UTC, but the time box took local time with no way to check the conversion | Labelled "(your time)" with the UTC equivalent shown live beside it |
 | 3.3 | Bands dialog | Bands given to a receiver that's turned off or unplugged looked assigned and scanning (2.4 GHz, 5 GHz, DECT, n41 here) | The picker says "ESP32 SDR (turned off)" / "(not plugged in)" |
+
+## Pass 4 (15 Dec 2026)
+
+Reviewed by hand: `mcp_server` (dispatch, HTTP bridge, errors), `audio` (demodulator chain), the Listen player bar.
+
+| # | Where | Problem | Fix |
+|---|---|---|---|
+| 4.1 | `mcp_server.handle` | Only `ToolError`/`ValueError`/`KeyError` from a tool came back as a tool error; anything else (a timeout reading the web server, a `TypeError` from a bad argument) became a bare JSON-RPC protocol error that AI clients show as "the tool failed" with no reason | Every exception inside a tool comes back as a readable tool error (`isError`) |
