@@ -181,7 +181,8 @@ class Receiver:
         raise NotImplementedError
 
     def stream(self, fc, rate, seconds, chunk=65536):
-        """Continuous I/Q for `seconds` (for listeners such as rtl_433): yields (complex64 samples, raw_int16 or None).
+        """Continuous I/Q for `seconds` (for listeners such as rtl_433): yields (complex64 samples, raw or None): raw is the
+        centred int16 values (n x 2), or the receiver's own unsigned bytes (uint8, cu8) where that's what it sends.
         The default strings captures together, with small gaps between them; receivers that can stream override it."""
         import time
         if fc is not None: self.tune(fc)

@@ -34,6 +34,8 @@ def available():
 
 def to_cu8(x, raw=None):
     """8-bit unsigned interleaved I/Q, as rtl_433 reads it."""
+    if raw is not None and raw.dtype == np.uint8:     # already the dongle's own cu8 bytes
+        return raw.tobytes()
     if raw is not None and raw.dtype != np.uint8 and np.abs(raw).max() <= 128:
         return np.clip(raw.astype(np.int16) + 128, 0, 255).astype(np.uint8).tobytes()
     a = np.empty(2 * len(x), np.float32); a[0::2] = x.real; a[1::2] = x.imag

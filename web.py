@@ -1464,7 +1464,7 @@ def classify_timeline(band, t0, t1):
         else:
             return dict(band=band, boxes=[])
         need = [cs for cs in range(start, int(stop), chunk) if (band, chunk, cs, f_lo, step) not in _TL_CACHE or cs + chunk > now - 5]
-        rows = band_rows(c, band, "mean, max", min(need)) if need else []
+        rows = band_rows_thin(c, band, "mean, max", need, chunk, 120) if need else []
     finally:
         c.close()
     if rows:
@@ -1474,8 +1474,7 @@ def classify_timeline(band, t0, t1):
     for cs in need:
         sel = (ts >= cs) & (ts < cs + chunk) if rows else np.zeros(0, bool)
         if sel.sum() >= 3:
-            idx = np.where(sel)[0]
-            if len(idx) > 120: idx = idx[np.linspace(0, len(idx) - 1, 120).astype(int)]   # long chunks: thin out
+            idx = np.where(sel)[0]                         # already thinned to <= 120 per chunk by band_rows_thin
             aps = None
             if band == "wifi5":
                 try: aps = ap_channels_from_survey() or None
@@ -2083,6 +2082,14 @@ def my_ap_blocks5():
     except Exception:
         return []
 
+_COUNTS = {}
+def _row_count(c, table, ttl=120):
+    """count(*) of a big table, recounted at most every `ttl` seconds (the page polls meta every few seconds)."""
+    t, n = _COUNTS.get(table, (0, 0))
+    if time.time() - t > ttl:
+        n = c.execute(f"SELECT count(*) FROM {table}").fetchone()[0]; _COUNTS[table] = (time.time(), n)
+    return n
+
 def meta(c):
     m = dict(c.execute("SELECT key, value FROM meta"))
     bands = dict(json.loads(m.get("bands", "{}")), **BD.bands_meta())   # live table: includes custom ranges
@@ -2101,13 +2108,13 @@ def meta(c):
             if k in bands and isinstance(v, dict): bands[k]["dbm_offset"] = v["offset"]; bands[k]["dbm_cal"] = v
     except Exception:
         pass
-    last = list(c.execute("SELECT max(ts), count(*) FROM sweeps").fetchone())
-    try:   # in focus mode only band_sweeps advances
-        bl = c.execute("SELECT max(ts), count(*) FROM band_sweeps").fetchone()
-        last[0] = max(x for x in (last[0], bl[0]) if x is not None) if (last[0] or bl[0]) else None
-        last[1] += bl[1]
-    except sqlite3.OperationalError:
-        pass
+    # No per-poll count(*) or global max(ts) over band_sweeps (whole-table scans on a multi-GB database): the newest
+    # sweep comes from the per-band maxima above (index lookups) and the counts are cached.
+    last = [c.execute("SELECT max(ts) FROM sweeps").fetchone()[0], _row_count(c, "sweeps")]
+    lts = [bands[k].get("last_ts") for k in bands if k != "wifi"] + [last[0]]
+    last[0] = max([x for x in lts if x is not None], default=None)
+    try: last[1] += _row_count(c, "band_sweeps")
+    except sqlite3.OperationalError: pass
     first = c.execute("SELECT min(ts) FROM sweeps").fetchone()[0]
     _load_rx(m)
     W = BD.BANDS["wifi"]
@@ -2136,6 +2143,24 @@ def band_rows(c, band, col, t0=None, limit=None, t1=None):
     if t1 is not None: q += " AND ts <= ?"; args.append(t1)
     q += " ORDER BY ts" + (" DESC LIMIT %d" % limit if limit else "")
     return c.execute(q, args).fetchall()
+
+def band_rows_thin(c, band, col, starts, chunk, per_chunk):
+    """band_rows for the chunks starting at `starts`, at most `per_chunk` evenly spaced rows each. Timestamps come
+    from the primary-key index first, so the big spectrum blobs are read only for the rows kept (a day's chunk of a
+    fast band is thousands of sweeps, of which the classifier looks at 120)."""
+    tbl, where, args0 = ("sweeps", "1", []) if band == "wifi" else ("band_sweeps", "band = ?", [band])
+    keep = []
+    for cs in starts:
+        ts = [r[0] for r in c.execute(f"SELECT ts FROM {tbl} WHERE {where} AND ts >= ? AND ts < ? ORDER BY ts",
+                                      args0 + [cs, cs + chunk])]
+        if len(ts) > per_chunk: ts = [ts[i] for i in np.linspace(0, len(ts) - 1, per_chunk).astype(int)]
+        keep += ts
+    out = []
+    for i in range(0, len(keep), 400):
+        part = keep[i:i + 400]
+        out += c.execute(f"SELECT ts, {col} FROM {tbl} WHERE {where} AND ts IN ({','.join('?' * len(part))}) ORDER BY ts",
+                         args0 + part).fetchall()
+    return out
 
 def waterfall(c, t0, t1, rows, kind, band="wifi"):
     col = "max" if kind == "max" else "mean"
@@ -2219,11 +2244,11 @@ def metrics(c, t0, t1, buckets):
     seconds = t1 - t0
     width = max(seconds / buckets, 1)
     out = {}
-    for ch, in c.execute("SELECT DISTINCT ch FROM metrics"):
-        rows = c.execute("""SELECT CAST((ts - ?) / ? AS INT) AS b, avg(floor), avg(level), max(peak)
-                            FROM metrics WHERE ch = ? AND ts >= ? AND ts <= ? GROUP BY b ORDER BY b""",
-                         (t0, width, ch, t0, t1)).fetchall()
-        out[str(ch)] = [[t0 + (b + 0.5) * width, round(f, 2), round(l, 2), round(p, 2)] for b, f, l, p in rows]
+    # one range scan on the (ts, ch) primary key; "SELECT DISTINCT ch" first would read the whole table every poll
+    for ch, b, f, l, p in c.execute("""SELECT ch, CAST((ts - ?) / ? AS INT) AS b, avg(floor), avg(level), max(peak)
+                                       FROM metrics WHERE ts >= ? AND ts <= ? GROUP BY ch, b ORDER BY ch, b""",
+                                    (t0, width, t0, t1)):
+        out.setdefault(str(ch), []).append([t0 + (b + 0.5) * width, round(f, 2), round(l, 2), round(p, 2)])
     return dict(t0=t0, t1=t1, series=out)
 
 class BodyTooLarge(ValueError):
@@ -2515,8 +2540,14 @@ def _warm_timelines():
     """Keep the detection timelines for the common ranges computed in the background (for the bands being swept), and
     note where sound and pictures have been heard (media_seen) from the last 15 minutes' detections."""
     import threading
+    def trim():                                            # numpy temporaries leave glibc's heap fragmented: hand it back
+        try:
+            import ctypes; ctypes.CDLL("libc.so.6").malloc_trim(0)
+        except Exception: pass
     def run():
-        time.sleep(5)
+        try: os.setpriority(os.PRIO_PROCESS, threading.get_native_id(), 15)   # never compete with the receivers
+        except Exception: pass
+        time.sleep(5); n = 0
         while True:
             try:
                 c = db()
@@ -2525,14 +2556,17 @@ def _warm_timelines():
                 live = [b for b in BD.BAND_ORDER if BD.read_assign(m).get(b)] + (["focus"] if m.get("focus_grid") else [])
             except Exception:
                 live = list(VALID_BANDS)
-            for secs in (900, 3600, 21600, 86400):
+            # the 15-minute view every minute (it also feeds media_seen); longer views change slowly
+            wins = [900] + ([3600] if n % 5 == 0 else []) + ([21600, 86400] if n % 15 == 0 else []); n += 1
+            for secs in wins:
                 for band in live:
                     try:
                         tl = classify_timeline(band, time.time() - secs, time.time())
                         if secs == 900 and band != "focus": media_record(band, tl.get("boxes") or [])
                     except Exception: pass
+            trim()
             time.sleep(60)
-    threading.Thread(target=run, daemon=True).start()
+    threading.Thread(target=run, daemon=True, name="warm").start()
 
 if __name__ == "__main__":
     _warm_timelines()
