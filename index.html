@@ -658,7 +658,7 @@ body.fsmode .chanbar{position:fixed;top:0;left:0;right:0;margin:0;z-index:20;bac
           <label>Frequency<span class="unit" style="display:flex;gap:4px;align-items:center"><input id="r-mhz" inputmode="decimal" style="width:100px" placeholder="6.3386"> MHz</span></label>
           <label>Mode<select id="r-mode"><option value="usb">SSB upper (USB)</option><option value="nfm">FM voice</option><option value="am">AM</option><option value="lsb">SSB lower</option><option value="wfm">FM broadcast</option><option value="iq">Raw I/Q</option></select></label>
           <label>Decode<select id="r-dec"><option value="wefax">Weather fax</option><option value="sstv">SSTV</option><option value="auto">Fax or SSTV</option><option value="">Nothing</option></select></label>
-          <label>Every day at<input id="r-time" type="time" value="12:00"></label>
+          <label>Every day at (your time)<input id="r-time" type="time" value="12:00"><span class="mutedc" id="r-utc" title="Broadcast schedules are published in UTC"></span></label>
           <label>For<span class="unit" style="display:flex;gap:4px;align-items:center"><input id="r-min" type="number" min="1" max="240" value="20" style="width:64px"> min</span></label>
           <button class="ovbtn go" id="r-add">Add</button>
         </div>
@@ -2964,7 +2964,9 @@ async function openBandDlg(){
 function closeBandDlg(){ $("#banddlg").hidden = true; refreshOverview(); refreshHw(true); }
 function renderBandDlg(){
   if (!BCAT) return;
-  const rxs = BCAT.receivers, rxName = id => (rxs.find(r => r.id === id) || {}).name || id;
+  // a band given to a receiver that's turned off isn't being scanned: say so in its picker
+  const rxOff = id => { const r = rxs.find(r => r.id === id); return r && ["disabled", "absent", "gone"].includes(r.state) ? ` (${RXSTATE[r.state][1]})` : ""; };
+  const rxs = BCAT.receivers, rxName = id => ((rxs.find(r => r.id === id) || {}).name || id) + rxOff(id);
   if (BQ.rx && !rxs.some(r => r.id === BQ.rx)) BQ.rx = "";
   $("#bdlg-rx").innerHTML = rxs.map(r => { const st = RXSTATE[r.state] || (r.state ? ["", r.state] : ["off", "not connected"]);
     const opts = (BCAT.antenna_options || []).map(o => `<option value="${o.value}" ${o.value === r.antenna ? "selected" : ""}>${esc(o.value === "unknown" ? "Not set" : o.label)}</option>`).join("");
@@ -3145,6 +3147,9 @@ $("#recdlg").addEventListener("click", async e => {
   if (en) { try { await postJSON("/api/recordings/enable", {id: en.dataset.ren, enabled: en.dataset.on === "1"}); await loadRec(); } catch(err) { rmsg(err.message, true); } }
 });
 $("#r-mode").addEventListener("change", e => { if (e.target.value === "iq") $("#r-dec").value = ""; });
+// fax and SSTV schedules are published in UTC: show what the local time entered is in UTC, so it can be checked
+const showUtc = () => { const v = $("#r-time").value; $("#r-utc").textContent = v ? " = " + utcHM(v) + " UTC" : ""; };
+$("#r-time").addEventListener("input", showUtc); showUtc();
 $("#r-add").onclick = async () => {
   const body = {label: $("#r-label").value, mhz: parseFloat($("#r-mhz").value), mode: $("#r-mode").value, decoder: $("#r-dec").value || null,
                 minutes: +$("#r-min").value || 20, daily: utcHM($("#r-time").value || "12:00")};
