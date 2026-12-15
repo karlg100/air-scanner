@@ -37,3 +37,15 @@ Found with `py-spy` on the Pi 3 while the web server was using ~40% CPU and 418 
 | 1.8 | header | "gain 60" shown from the ESP32 settings even with both ESP32 boards off | Gain only listed for ESP32 receivers that are running |
 | 1.9 | band cards | The "antenna poor" tag wrapped onto two lines and the explanation next to it was cut off mid-sentence | Tag never wraps; the note may use two lines |
 | 1.10 | band cards | Detection names cut off ("Frequency-hopping network (lik…") | Two lines before cutting off; the confidence tag keeps its width |
+
+## Pass 2 (15 Dec 2026)
+
+Static checks over every module (ruff: bugbear, pylint errors/warnings, performance rules) found no further real bugs:
+the remaining hits are style (list concatenation) or deliberate (`subprocess.run` whose exit status is read from the
+output; a closure in `rawiq` that's only used inside its own loop iteration). Reviewed by hand: `apitokens`,
+`recorder`, `rxd` supervisor loop and pruning, `web` request handlers, the Media page.
+
+| # | Where | Problem | Fix |
+|---|---|---|---|
+| 2.1 | Media page | "On the air now" and "Heard before" listed stations most-recent-first, so FM 99.5, 101.1, 104.5, 100.0… came in no useful order | Live ones first, then by band and frequency, the order they sit on the dial |
+| 2.2 | `web._json_files` | Picture and recording notes opened without closing (one per file per poll) | Opened with `with` |

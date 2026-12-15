@@ -3185,7 +3185,9 @@ function mfilter(x){
 function renderMedia(){
   if (!MED) return;
   document.querySelectorAll("#m-type button").forEach(b => b.setAttribute("aria-pressed", b.dataset.t === MQ.t));
-  const heard = MED.heard.filter(mfilter), now = heard.filter(h => h.live);
+  // by band, then frequency: a list in the order the stations sit on the dial is far easier to scan than "most recent first"
+  const byDial = (a, b) => (a.band || "").localeCompare(b.band || "") || a.mhz - b.mhz;
+  const heard = MED.heard.filter(mfilter).sort((a, b) => (b.live - a.live) || byDial(a, b)), now = heard.filter(h => h.live);
   $("#m-now-n").textContent = now.length ? `· ${now.length} in the last few minutes` : "";
   const md = h => ({type: h.type, mode: h.mode, decoder: h.decoder, mhz: h.mhz, label: h.label, what: "", playable: h.type !== "video" && (h.receivers || []).length > 0});
   $("#m-now").innerHTML = now.length ? now.map(h => `<div class="mcard ${h.type}"><b>${h.type === "video" ? "" : MEDIA_ICON[h.type] + " "}${esc(h.label)}</b>
