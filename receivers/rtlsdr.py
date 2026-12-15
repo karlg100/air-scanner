@@ -32,6 +32,10 @@ TUNER_RANGES = {1: [(52, 1100), (1250, 2200)], 2: [(22, 948)], 3: [(22, 1100)], 
 # Sample rates (Hz). Above 2.4 MS/s most dongles drop samples over USB; 225-300 kHz and 0.9-3.2 MHz are the legal ranges.
 RATES = {2400000: 2.4e6, 2048000: 2.048e6, 1024000: 1.024e6, 250000: 250e3}
 DEFAULT_RATE = 2400000
+# uint16 (I in the low byte, Q in the high byte, as the dongle sends them) -> complex64, centred on 128
+_v = np.arange(65536)
+_LUT = ((_v & 0xFF) - 128).astype(np.float32) + 1j * ((_v >> 8) - 128).astype(np.float32)
+_LUT = _LUT.astype(np.complex64); del _v
 
 
 class _Lib:
@@ -250,7 +254,7 @@ class RtlSdrReceiver(Receiver):
                 self._ok(self.L.rtlsdr_set_direct_sampling(self.dev, want), "set_direct_sampling"); self.ds_mode = want
                 if not want and self.gain is not None: g, self.gain = self.gain, None; self.set_gain(g)
             self._ok(self.L.rtlsdr_set_center_freq(self.dev, hz), "set_center_freq"); self._fc = hz
-            self._read(16384)                               # the PLL settles in a few ms: drop what came in meanwhile
+            self._read(16384, raw=False)                    # the PLL settles in a few ms: drop what came in meanwhile
         return hz / 1e6 - self.upconv
 
     def set_gain(self, g):
@@ -288,17 +292,20 @@ class RtlSdrReceiver(Receiver):
         if self.gain is None: self.set_gain(30)
         return notes
 
-    def _read(self, n, reset=True):
-        """n complex samples (n rounded up to a multiple of 256). reset=False continues the stream with no gap."""
+    def _read(self, n, reset=True, raw=True):
+        """n complex samples (n rounded up to a multiple of 256). reset=False continues the stream with no gap.
+        raw: True -> also the centred int16 values, "u8" -> the raw unsigned bytes (cu8), False -> None."""
         nbytes = ((2 * n + 511) // 512) * 512
         buf = (ctypes.c_ubyte * nbytes)(); got = ctypes.c_int(0)
         if reset: self.L.rtlsdr_reset_buffer(self.dev)
         r = self.L.rtlsdr_read_sync(self.dev, buf, nbytes, ctypes.byref(got))
         if r < 0: raise DeviceGone(f"read_sync failed ({r})")
         if got.value < 2: raise DeviceGone("read_sync returned no samples")      # what an unplugged dongle does
-        a = np.frombuffer(buf, dtype=np.uint8, count=got.value)
-        raw = a.reshape(-1, 2).astype(np.int16) - 128
-        return (raw[:, 0] + 1j * raw[:, 1]).astype(np.complex64)[:n], raw[:n]
+        a = np.frombuffer(buf, dtype=np.uint8, count=got.value & ~1)
+        x = _LUT[a.view("<u2")][:n]                      # one table lookup per sample, straight to complex64
+        if raw == "u8": return x, a.reshape(-1, 2)[:n]   # the dongle's own bytes (cu8), for rtl_433 and recordings
+        if not raw: return x, None
+        return x, (a.reshape(-1, 2).astype(np.int16) - 128)[:n]
 
     def spectrum(self, fc, ms, bw=None, rate=None, bins=None, dc_khz=None, res=None):
         self._set_rate(rate or DEFAULT_RATE)
@@ -307,7 +314,7 @@ class RtlSdrReceiver(Receiver):
         n = max(bins * 4, int(fs * ms / 1000))
         chunks = []
         while n > 0:                                     # ~0.25 s per read keeps memory small on a Pi 3
-            k = min(n, 600000); chunks.append(self._read(k)[0]); n -= k
+            k = min(n, 600000); chunks.append(self._read(k, raw=False)[0]); n -= k
         ax, m, x, nff = hostdsp.spectrum_from_iq(chunks, fs, lo, bins, dc_khz or 15)
         if bw and bw < fs / 1e6:                         # outside the usable span the anti-alias filter rolls off
             keep = np.abs(ax - lo) <= bw / 2
@@ -333,7 +340,7 @@ class RtlSdrReceiver(Receiver):
             first = True; end = time.monotonic() + seconds
             try:
                 while not stop.is_set() and time.monotonic() < end:
-                    blk = self._read(chunk, reset=first); first = False
+                    blk = self._read(chunk, reset=first, raw="u8"); first = False
                     try: q.put(blk, timeout=2)
                     except queue.Full: pass                        # the consumer stalled: drop rather than block USB
             except Exception as e: err.append(e)

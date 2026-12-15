@@ -569,7 +569,8 @@ class Worker:
         try:
             with open(path, "wb") as f:
                 for x, raw in self.rx.stream(float(a["mhz"]), rate, max(1.0, float(a["until"]) - time.time()), chunk=65536):
-                    if raw is not None: b = (np.asarray(raw, np.int16) + 128).clip(0, 255).astype(np.uint8)
+                    if raw is not None and raw.dtype == np.uint8: b = raw              # cu8 straight from the dongle
+                    elif raw is not None: b = (np.asarray(raw, np.int16) + 128).clip(0, 255).astype(np.uint8)
                     else: b = (np.stack([x.real, x.imag], 1) * 127.5 + 127.5).clip(0, 255).astype(np.uint8)
                     f.write(b.tobytes()); n += len(b)
                     if time.monotonic() - t_check >= 1.0 or self.stop:
