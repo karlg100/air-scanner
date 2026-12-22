@@ -129,6 +129,7 @@ class EspSdrDriver(Driver):
         self._probed = {}            # key -> probe result, until the board is unplugged
         self._busy = set()           # keys with an identify / flash / reset running
         self.known = set()           # keys seen running ESP-SDR before (the supervisor fills this in)
+        self._woken = {}             # key -> when a silent known board was last reset
         self._lock = threading.Lock()
 
     # ---- discovery ----
@@ -193,6 +194,12 @@ class EspSdrDriver(Driver):
             except Exception as e:
                 pr = dict(running=False, error=str(e))
         pr["ts"] = time.time()
+        if not pr.get("running") and native and key in self.known and time.time() - self._woken.get(key, 0) > 300:
+            # A C5 can sit silent after the Pi reboots (USB power stays on, so it never restarts). It's a board we know runs
+            # ESP-SDR, so reset it instead of asking someone to press Identify. It re-enumerates: look again in 5 s.
+            self._woken[key] = time.time(); log.warning("%s is a known receiver but doesn't answer: resetting it", dev)
+            ok = self._watchdog_reset(dev)[0]
+            if ok: pr["ts"] -= 55
         self._probed[key] = pr
         return pr
 
@@ -292,6 +299,15 @@ class EspSdrDriver(Driver):
         job.update(pct=100, msg="ESP-SDR is running: " + (res.get("info") or ""))
         return res
 
+    @staticmethod
+    def _watchdog_reset(dev):
+        """(ok, message). The safe reset for native USB: an RTS reset can leave a C5 in download mode."""
+        try:
+            r = subprocess.run([sys.executable, "-m", "esptool", "--no-stub", "--port", dev, "--before", "default-reset",
+                                "--after", "watchdog-reset", "chip-id"], capture_output=True, text=True, timeout=40)
+        except (OSError, subprocess.TimeoutExpired) as e: return False, f"reset failed: {e}"
+        return r.returncode == 0, "watchdog reset" if r.returncode == 0 else "reset failed: " + ((r.stdout + r.stderr).strip().splitlines() or ["?"])[-1]
+
     def reset(self, cand, job, hard=False):
         """Native USB: esptool watchdog reset (an RTS reset can leave a C5 in download mode). Bridges: pulse EN through RTS.
         hard: re-enumerate the USB device."""
@@ -302,9 +318,7 @@ class EspSdrDriver(Driver):
         self._busy.add(cand.key)
         try:
             if cand.info.get("native"):
-                r = subprocess.run([sys.executable, "-m", "esptool", "--no-stub", "--port", cand.address, "--before", "default-reset",
-                                    "--after", "watchdog-reset", "chip-id"], capture_output=True, text=True, timeout=40)
-                msg = "watchdog reset" if r.returncode == 0 else ("reset failed: " + ((r.stdout + r.stderr).strip().splitlines() or ["?"])[-1])
+                msg = self._watchdog_reset(cand.address)[1]
             else:
                 import serial
                 s = serial.Serial(cand.address, 115200); s.dtr = False; s.rts = True; time.sleep(0.2); s.rts = False; s.close()
