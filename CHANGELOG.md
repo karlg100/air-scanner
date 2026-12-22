@@ -5,6 +5,8 @@ The full narrative, with measurements and dead ends, is in [docs/history.md](doc
 ## Unreleased (dev)
 - **Raspberry Pi 5:** tested, booting from NVMe. The USB power-cycle button now works there (power drops only when the
   ports of all four root hubs are off; the Pi 3's hub address did nothing).
+- **Fix: fresh installs could fail to start.** If the Bluetooth scanner (root) created the database first, its WAL files
+  belonged to root and the receivers stopped with "attempt to write a readonly database".
 - **No touchscreen:** `scripts/install.sh --no-tft` leaves out the PiTFT overlay, touch driver and touchscreen app, and
   keeps the desktop. It's remembered for later updates; run it once with `--tft` after fitting a screen.
 - **rtl_433 listening:** listens at its own gain (**rtl_433 listen gain**, default 49.6 dB, the R820T's maximum), not
