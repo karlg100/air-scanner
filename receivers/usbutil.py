@@ -1,5 +1,5 @@
 """USB helpers shared by drivers: sysfs lookups, "is this port open elsewhere", USB device reset, hub power-cycling."""
-import os, glob, fcntl, subprocess
+import os, glob, fcntl, subprocess, time
 
 SYS = os.environ.get("AIRSCAN_SYSFS", "/sys")      # tests point these two at a fake tree
 DEVDIR = os.environ.get("AIRSCAN_DEVDIR", "/dev")
@@ -94,12 +94,31 @@ def usb_reset(busnum, devnum):
     return f"reset {p}"
 
 
-def hub_power_cycle(hub=None, ports=None):
-    """Cut and restore power to USB sockets with uhubctl (on a Pi 3 all four sockets are ganged). Returns (ok, message)."""
-    hub = hub or os.environ.get("AIRSCAN_USB_HUB", "1-1"); ports = ports or os.environ.get("AIRSCAN_USB_PORTS", "2-5")
+def pi_model():
     try:
-        r = subprocess.run(["sudo", "-n", "/usr/sbin/uhubctl", "-l", hub, "-p", ports, "-a", "cycle", "-d", "3"],
-                           capture_output=True, text=True, timeout=30)
+        with open("/proc/device-tree/model") as f: return f.read().strip("\0 \n")
+    except OSError: return ""
+
+
+def _uhubctl(*args):
+    return subprocess.run(["sudo", "-n", "/usr/sbin/uhubctl", *args], capture_output=True, text=True, timeout=30)
+
+
+def hub_power_cycle(hub=None, ports=None):
+    """Cut and restore power to USB sockets with uhubctl. Returns (ok, message). All four sockets are ganged: on a Pi 3
+    they hang off one hub; on a Pi 5 the power only drops once the ports of all four root hubs are off."""
+    hub = hub or os.environ.get("AIRSCAN_USB_HUB"); ports = ports or os.environ.get("AIRSCAN_USB_PORTS")
+    try:
+        if not hub and "Raspberry Pi 5" in pi_model():
+            hubs = ("1", "2", "3", "4")
+            try:
+                off = [_uhubctl("-l", h, "-a", "off", "-e") for h in hubs]
+                time.sleep(3)
+            finally:                                       # whatever happened, never leave the sockets off
+                on = [_uhubctl("-l", h, "-a", "on", "-e") for h in hubs]
+            bad = [r for r in off + on if r.returncode]
+            return not bad, ((bad[0].stdout + bad[0].stderr).strip().splitlines() or [""])[-1] if bad else "all USB sockets power-cycled"
+        r = _uhubctl("-l", hub or "1-1", "-p", ports or "2-5", "-a", "cycle", "-d", "3")
         return r.returncode == 0, ((r.stdout + r.stderr).strip().splitlines() or [""])[-1]
     except Exception as e:
         return False, str(e)

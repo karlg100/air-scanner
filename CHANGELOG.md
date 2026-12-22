@@ -3,6 +3,10 @@
 The full narrative, with measurements and dead ends, is in [docs/history.md](docs/history.md).
 
 ## Unreleased (dev)
+- **Raspberry Pi 5:** tested, booting from NVMe. The USB power-cycle button now works there (power drops only when the
+  ports of all four root hubs are off; the Pi 3's hub address did nothing).
+- **No touchscreen:** `scripts/install.sh --no-tft` leaves out the PiTFT overlay, touch driver and touchscreen app, and
+  keeps the desktop. It's remembered for later updates; run it once with `--tft` after fitting a screen.
 - **rtl_433 listening:** listens at its own gain (**rtl_433 listen gain**, default 49.6 dB, the R820T's maximum), not
   the sweep gain. At 30 dB a weak sensor sits within a few steps of the 8-bit converter's zero, and rtl_433's pulse
   detector never sees it. The hardware card shows, for each band, how long it has been listened to and how many

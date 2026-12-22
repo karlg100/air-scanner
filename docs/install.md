@@ -6,7 +6,7 @@ The reference install is a Raspberry Pi 3 Model B with:
 - an Adafruit PiTFT Plus 3.5" (resistive);
 - an ESP32-C5 (and optionally an original ESP32) on USB.
 
-A Pi 5 should work the same way; it has more headroom for decoding and a much better USB power budget.
+A Pi 5 works the same way (tested with NVMe boot); it has more headroom for decoding and a much better USB power budget.
 
 ## 1. Base system
 
@@ -33,7 +33,7 @@ Which interpreter runs what:
 
 ```sh
 git clone https://github.com/karlg100/air-scanner.git ~/air-scanner-src
-~/air-scanner-src/scripts/install.sh            # copies the app to ~/air-scanner, installs units and system config
+~/air-scanner-src/scripts/install.sh            # add --no-tft if there's no touchscreen; copies the app to ~/air-scanner, installs units and system config
 ```
 
 `scripts/install.sh` is idempotent. It:

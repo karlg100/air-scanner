@@ -1860,7 +1860,7 @@ def hw_status(force=False):
     fb = screenctl.find_fb(); touch = "stmpe" in (_read("/proc/bus/input/devices", "") or "")
     lit = screenctl.screen_on(); bl_off = lit is False
     tst = "absent" if not fb else "ok" if svc["airscan-tft"] == "active" else "warn"
-    out.append(dict(id="tft", name="Touchscreen", title="PiTFT 3.5\" touchscreen", state=tst,
+    if not os.path.exists(os.path.join(os.path.dirname(DB_PATH), "no-tft")) or fb: out.append(dict(id="tft", name="Touchscreen", title="PiTFT 3.5\" touchscreen", state=tst,
         summary={"ok": "screen off" if bl_off else "running", "warn": "app " + svc["airscan-tft"], "absent": "display not found"}[tst],
         details=[["Display", f"{fb['dev']} ({fb['name']}) {fb['size']}" if fb else "missing"], ["Touch", "stmpe-ts" if touch else "not found"],
                  ["Backlight", "off" if bl_off else "on" if lit else "–"], ["App service", svc["airscan-tft"]]],
@@ -1872,7 +1872,7 @@ def hw_status(force=False):
         summary="undervoltage now" if P.get("undervolt_now") else "undervoltage earlier" if P.get("undervolt_since_boot") else "ok",
         details=[["Undervoltage now", "yes" if P.get("undervolt_now") else "no"], ["Throttled now", "yes" if P.get("throttled_now") else "no"],
                  ["Since boot", "undervoltage seen" if P.get("undervolt_since_boot") else "clean"], ["Raw flags", P.get("raw", "?")],
-                 ["Advice", "Use a 5.1 V, 2.5 A or larger supply and a short, thick cable. Undervoltage can make USB devices drop off."]],
+                 ["Advice", "Use the official supply (5.1 V, 2.5 A for a Pi 3; 5 V, 5 A for a Pi 5) and a short, thick cable. Undervoltage can make USB devices drop off."]],
         config=[], actions=[]))
     # AirPcap + anything else on USB
     if "cace:0102" in ids:
