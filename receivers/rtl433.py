@@ -11,6 +11,7 @@ AIRSCAN_RTL433 points at another binary.
 """
 import os, json, time, shutil, threading, subprocess, logging
 import numpy as np
+from receivers import usbutil
 
 log = logging.getLogger("airscan.rtl433")
 
@@ -19,6 +20,10 @@ log = logging.getLogger("airscan.rtl433")
 LISTEN = {"ism433": [(433.92, 250e3)], "ism868": [(868.3, 1.024e6)],
           "ism915": [(915.0, 1.024e6), (912.6, 1.024e6), (917.4, 1.024e6), (910.6, 1.024e6)],
           "ism315": [(315.0, 1.024e6)], "sec345": [(345.0, 1.024e6)]}
+# With a computer that keeps up with it (a Pi 5; a Pi 3 doesn't), the meter band is taken 2.4 MHz at a time instead:
+# the meters hop, so a window twice as wide catches twice as many of their messages.
+LISTEN_FAST = {"ism915": [(912.38, 2.4e6), (915.0, 2.4e6), (917.6, 2.4e6)]}
+NOISE_RMS = 12.0        # what the background is scaled up to, in 8-bit steps
 _turn = {}
 STD = {"time", "model", "id", "channel", "mod", "freq", "freq1", "freq2", "rssi", "snr", "noise", "protocol"}
 
@@ -42,6 +47,19 @@ def to_cu8(x, raw=None):
     return np.clip(np.round(a + 127.5), 0, 255).astype(np.uint8).tobytes()
 
 
+def fast():
+    m = usbutil.pi_model()
+    return bool(m) and not any(k in m for k in ("Pi Zero", "Pi 2", "Pi 3", "Pi 4"))
+
+
+def scale_for(x):
+    """How much to amplify this stream for rtl_433. A 900 MHz meter 30 dB over the noise can still be only a few steps of
+    an 8-bit dongle's scale (background 1-2 steps rms), and rtl_433's pulse detector drops anything that small: the same
+    recording decodes nothing at x1 and x4, and its meters at x8. Never below 1; a loud stream is passed as it is."""
+    rms = float(np.sqrt(np.mean(np.abs(x - x.mean()) ** 2) / 2)) if len(x) else 0.0
+    return 1.0 if rms <= 0 or rms >= NOISE_RMS / 1.5 else min(32.0, NOISE_RMS / max(rms, 0.4))
+
+
 def _pick(rates, want):
     r = sorted(rates.items(), key=lambda kv: kv[1])
     return next(((k, v) for k, v in r if v >= want * 0.98), r[-1])
@@ -59,9 +77,11 @@ def decode_stream(chunks, fs, fc, timeout=15):
             except ValueError: continue
             d["ts"] = time.time(); out.append(d)
     t = threading.Thread(target=reader, daemon=True); t.start()
+    g = None
     try:
         for x, raw in chunks:
-            p.stdin.write(to_cu8(x, raw))
+            if g is None: g = scale_for(x)            # one factor for the whole stream: a changing one would look like keying
+            p.stdin.write(to_cu8(x, raw) if g == 1.0 else to_cu8(x * g))
     except BrokenPipeError:
         pass
     finally:
@@ -78,7 +98,7 @@ def decode_stream(chunks, fs, fc, timeout=15):
 
 def listen(rx, band, seconds):
     """Tune `rx` to the band's rtl_433 frequency and decode for `seconds`."""
-    opts = LISTEN[band]; i = _turn.get(band, 0); _turn[band] = i + 1
+    opts = (LISTEN_FAST if fast() else {}).get(band) or LISTEN[band]; i = _turn.get(band, 0); _turn[band] = i + 1
     fc_want, fs_want = opts[i % len(opts)]
     code, fs = _pick(rx.caps.rates, fs_want)
     fc = rx.tune(fc_want)

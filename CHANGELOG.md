@@ -5,6 +5,10 @@ The full narrative, with measurements and dead ends, is in [docs/history.md](doc
 ## Unreleased (dev)
 - **Raspberry Pi 5:** tested, booting from NVMe. The USB power-cycle button now works there (power drops only when the
   ports of all four root hubs are off; the Pi 3's hub address did nothing).
+- **Fix: rtl_433 decoded nothing weak, utility meters above all.** On an 8-bit dongle a meter well above the noise is
+  still only a few steps high, and rtl_433 ignores pulses that small. The scanner now amplifies weak streams before
+  handing them over; on the same recording that turns zero decodes into SCM+ meters. On a Pi 5 the 915 MHz band is
+  also listened to 2.4 MHz at a time.
 - **Fix: fresh installs could fail to start.** If the Bluetooth scanner (root) created the database first, its WAL files
   belonged to root and the receivers stopped with "attempt to write a readonly database".
 - **No touchscreen:** `scripts/install.sh --no-tft` leaves out the PiTFT overlay, touch driver and touchscreen app, and
