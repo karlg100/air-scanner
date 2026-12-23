@@ -534,8 +534,54 @@ def audio_receivers(mhz):
     return [d for _, d in sorted(out)]
 
 
+def follow_start(body):
+    """Follow the picked police/fire/EMS channels: sound in this browser, on the Pi (pi) or nowhere (quiet: only the call log)."""
+    c = db_rw()
+    try: rows = channels.selected(c); c.commit()
+    finally: c.close()
+    fs = [r["mhz"] for r in channels.follow_list(rows)]
+    if not fs: raise ValueError("pick some analog channels first: digital ones can't be followed")
+    can = {}
+    for f in set(fs):
+        for d in audio_receivers(f): can[d] = can.get(d, 0) + 1
+    if not can: raise ValueError("no receiver here can play these channels")
+    rx = max(can, key=can.get); pi, quiet = bool(body.get("pi")), bool(body.get("quiet"))
+    minutes = min(max(float(body.get("minutes") or 60), 1), 1440)
+    req = dict(id=f"{int(time.time() * 1000) % 10**10:x}", rx=rx, mode="follow", pi=pi and not quiet, quiet=quiet, label="Police & fire",
+               until=time.time() + (minutes * 60 if pi or quiet else 45), started=time.time())
+    _audio_request(req, body.get("force"))
+    return dict(req, fs=31250, rx_name=(BD.RECEIVERS.get(rx) or {}).get("name", rx), channels=can[rx],
+                note="this receiver does nothing else while it follows")
+
+
+def audio_skip():
+    """Leave the channel being played and don't come back to it for a minute."""
+    c = db_rw()
+    try:
+        req, _ = _audio_meta(c)
+        if not req or req.get("mode") != "follow": raise ValueError("nothing is being followed")
+        req["skip"] = time.time()
+        c.execute("INSERT OR REPLACE INTO meta VALUES (?,?)", ("audio", json.dumps(req))); c.commit()
+    finally:
+        c.close()
+    return dict(ok=True)
+
+
+def _audio_request(req, force=False):
+    c = db_rw()
+    try:
+        cur, _ = _audio_meta(c)
+        if cur and cur.get("kind") == "rec" and cur.get("until", 0) > time.time() and not force:
+            raise ValueError(f"a scheduled recording is running ({cur.get('label') or cur.get('mhz')}) until "
+                             f"{time.strftime('%H:%M', time.localtime(cur['until']))}; stop it first")
+        c.execute("INSERT OR REPLACE INTO meta VALUES (?,?)", ("audio", json.dumps(req))); c.commit()
+    finally:
+        c.close()
+
+
 def audio_start(body):
     import audio
+    if body.get("mode") == "follow": return follow_start(body)
     try: mhz = float(body.get("mhz"))
     except (TypeError, ValueError): raise ValueError("mhz: the station's frequency in MHz")
     mode = (body.get("mode") or "auto").lower()
@@ -552,15 +598,7 @@ def audio_start(body):
     sid = f"{int(time.time() * 1000) % 10**10:x}"
     req = dict(id=sid, rx=rx, mhz=round(mhz, 6), mode=mode, pi=pi, squelch=body.get("squelch"), decoder=dec,
                until=time.time() + (minutes * 60 if pi else 45), started=time.time())
-    c = db_rw()
-    try:
-        cur, _ = _audio_meta(c)
-        if cur and cur.get("kind") == "rec" and cur.get("until", 0) > time.time() and not body.get("force"):
-            raise ValueError(f"a scheduled recording is running ({cur.get('label') or cur.get('mhz')}) until "
-                             f"{time.strftime('%H:%M', time.localtime(cur['until']))}; stop it first")
-        c.execute("INSERT OR REPLACE INTO meta VALUES (?,?)", ("audio", json.dumps(req))); c.commit()
-    finally:
-        c.close()
+    _audio_request(req, body.get("force"))
     return dict(req, fs=audio.FS_AUDIO, label=audio.MODES[mode]["label"], rx_name=(BD.RECEIVERS.get(rx) or {}).get("name", rx),
                 note="sweeps on this receiver pause while it plays")
 
@@ -581,7 +619,7 @@ def audio_extend(sid, seconds=45):
     c = db_rw()
     try:
         req, _ = _audio_meta(c)
-        if req and req.get("id") == sid and not req.get("pi") and not req.get("kind") and req["until"] < time.time() + seconds:
+        if req and req.get("id") == sid and not req.get("pi") and not req.get("quiet") and not req.get("kind") and req["until"] < time.time() + seconds:
             req["until"] = time.time() + seconds
             c.execute("INSERT OR REPLACE INTO meta VALUES (?,?)", ("audio", json.dumps(req))); c.commit()
     finally:
@@ -718,7 +756,9 @@ def channels_sync():
 
 def channels_page():
     c = db_rw()
-    try: sel = channels.selected(c); m = dict(c.execute("SELECT key, value FROM meta")); c.commit()
+    try:
+        sel = channels.selected(c); m = dict(c.execute("SELECT key, value FROM meta")); c.commit()
+        calls, tones = channels.calls(c, sel), channels.tones_heard(c)
     finally: c.close()
     _load_rx(m); now = time.time()
     try: loc = json.loads(m.get("chan_loc") or "null")
@@ -728,10 +768,11 @@ def channels_page():
     for r in sel:
         r["receiver"] = _chan_can(m, r["mhz"]); r["band"] = _chan_cover(m, r["mhz"])
         r["live"] = bool(r["last"] and r["last"] > now - 90)
-        r["playable"] = bool(r["receiver"]) and "a" in r["modes"]
+        r["playable"] = bool(r["receiver"]) and "a" in r["modes"]; r["tones"] = tones.get(r["mhz"], [])
     rs = [dict(key=k, lo=B["f_lo"], hi=B["f_hi"], rx=BD.read_assign(m).get(k)) for k, B in BD.BANDS.items()
           if any(r["band"] == k for r in sel)]
-    return dict(location=loc, station=st.get("lat") is not None, selected=sel, ranges=rs, data=channels.ref_info(CHAN_REF), categories=channels.CATS,
+    au = audio_status(); fo = au["request"] if au["active"] and au["request"].get("mode") == "follow" else None
+    return dict(following=dict(request=fo, state=au["state"]) if fo else None, calls=calls, location=loc, station=st.get("lat") is not None, selected=sel, ranges=rs, data=channels.ref_info(CHAN_REF), categories=channels.CATS,
                 modes=channels.MODES, tunable=[r for d in _chan_rx(m) for r in BD.RECEIVERS[d].get("rx", [])], ts=now)
 
 
@@ -787,6 +828,14 @@ def channels_post(what, body):
             rows, bad = channels.parse_csv(body.get("csv")); n = channels.add(c, rows[:500], "import")
             note = f"{n} added" + (f", {len(rows[:500]) - n} already there" if len(rows[:500]) > n else "") + (f", {bad} lines skipped" if bad else "") + \
                    (f", the first 500 of {len(rows)} taken" if len(rows) > 500 else "")
+        elif what == "set":                                  # {id, mute?, gate?, tone?}: skip it when following; play only its tone
+            i = int(body.get("id") or 0)
+            if "mute" in body: n = c.execute("UPDATE ps_chan SET mute = ? WHERE id = ?", (int(bool(body["mute"])), i)).rowcount
+            if "tone" in body:
+                t = channels.tone_value(body["tone"])
+                if body["tone"] and not t: raise ValueError("that isn't a CTCSS tone, e.g. 94.8")
+                n = c.execute("UPDATE ps_chan SET tone = ?, gate = ? WHERE id = ?", (f"{t:g}" if t else "", int(bool(t and body.get("gate", True))), i)).rowcount
+            if not n: raise ValueError("no such channel")
         elif what == "remove":
             if body.get("all"): n = c.execute("DELETE FROM ps_chan").rowcount
             else:
@@ -2471,7 +2520,9 @@ class H(BaseHTTPRequestHandler):
                 except _queue.Empty:
                     idle += 1; chunk = None
                     req, _ = _audio_meta()
-                    if not req or req.get("id") != sid or idle > 30: break       # stopped, replaced, or the worker never came
+                    if not req or req.get("id") != sid: break                    # stopped or replaced
+                    if req.get("mode") == "follow": chunk = bytes(int(audio.FS_AUDIO) // 2 * 2)      # nobody talking: silence, which also finds out if the browser left
+                    elif idle > 30: break                                        # the worker never came
                 if chunk: self.wfile.write(chunk)
                 if time.monotonic() - t_ext > 10:
                     t_ext = time.monotonic(); audio_extend(sid)
@@ -2683,6 +2734,7 @@ class H(BaseHTTPRequestHandler):
                 return self.send(200, json.dumps(quiet_end()), "application/json")
             if u.path == "/api/scan":
                 return self.send(200, json.dumps(scan_set(q)), "application/json")
+            if u.path == "/api/audio/skip": return self.send(200, json.dumps(audio_skip()), "application/json")
             if u.path in ("/api/audio/start", "/api/audio/stop"):
                 body = self._json_body()
                 res = audio_start(body) if u.path == "/api/audio/start" else audio_stop(body)
@@ -2692,7 +2744,7 @@ class H(BaseHTTPRequestHandler):
                 fn = {"/api/recordings": recording_save, "/api/recordings/delete": recording_delete, "/api/recordings/enable": recording_enable,
                       "/api/station": station_set, "/api/pictures/delete": picture_delete}[u.path]
                 return self.send(200, json.dumps(fn(body)), "application/json")
-            if u.path in ("/api/channels/location", "/api/channels/data", "/api/channels/pick", "/api/channels/add", "/api/channels/import", "/api/channels/remove"):
+            if u.path in ("/api/channels/location", "/api/channels/data", "/api/channels/pick", "/api/channels/add", "/api/channels/import", "/api/channels/remove", "/api/channels/set"):
                 return self.send(200, json.dumps(channels_post(u.path.rsplit("/", 1)[1], self._json_body())), "application/json")
             if u.path in ("/api/custom-range", "/api/custom-range/delete"):
                 body = self._json_body()

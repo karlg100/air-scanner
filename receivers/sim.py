@@ -5,7 +5,7 @@ It synthesises I/Q from a small scene: a 20 MHz Wi-Fi-like channel at 2437 MHz, 
 sensor, a LoRa-ish chirp at 915 MHz, a steady carrier at 1090 MHz, and noise. The spectrum is computed from that I/Q on the
 host, exactly as for an I/Q-only receiver such as an RTL-SDR.
 """
-import os, sys
+import os, sys, time
 import numpy as np
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -15,9 +15,18 @@ from receivers.base import Driver, Receiver, Caps, Candidate, fft_bins
 from receivers import hostdsp
 
 AUDIO_SCENE = [(98.5, "wfm"), (121.5, "am"), (162.55, "nfm")]
+CALL_MHZ, CALL_TONE = 155.1, 94.8            # a dispatcher: talks 4 s in every 10, with a CTCSS tone (for follow mode)
 # (centre MHz, width MHz, level dB over the floor, duty cycle 0-1)
 SCENE = [(2437.0, 18.0, 25, 0.35), (2412.0, 18.0, 12, 0.1), (5180.0, 18.0, 22, 0.5), (433.92, 0.05, 30, 0.2),
          (915.0, 0.125, 20, 0.15), (1090.0, 0.02, 15, 1.0), (2480.0, 1.0, 18, 0.05)]
+
+
+def call_signal(fc, fs, n, t0):
+    """The dispatcher's FM signal in n samples from time t0, or None when he's quiet or out of range."""
+    if t0 % 10 >= 4 or abs(CALL_MHZ - fc) * 1e6 > fs / 2: return None
+    t = np.arange(n) / fs + t0 % 1000
+    ph = 2 * np.pi * (CALL_MHZ - fc) * 1e6 * t + 2.5 * (1 - np.cos(2 * np.pi * 1000 * t)) + 600 / CALL_TONE * (1 - np.cos(2 * np.pi * CALL_TONE * t))
+    return np.exp(1j * ph)
 
 
 class SimDriver(Driver):
@@ -95,6 +104,8 @@ class SimReceiver(Receiver):
             if duty < 1:                             # bursts: switch on and off within the capture
                 k0 = r.integers(0, n // 2); g[:k0] = 0; g[k0 + r.integers(n // 8, n // 2):] = 0
             x += (s * g).astype(np.complex64)
+        s = call_signal(self.fc, fs, n, time.time())
+        if s is not None: x += 0.5 * s.astype(np.complex64)
         return x * 127 * 10 ** ((self.gain - 30) / 20)          # in 8-bit sample units, like an RTL-SDR or ESP32
 
     def spectrum(self, fc, ms, bw=None, rate=None, bins=None, dc_khz=None, res=None):
@@ -115,9 +126,8 @@ class SimReceiver(Receiver):
     def stream(self, fc, rate, seconds, chunk=65536):
         """Gap-free I/Q with three test stations carrying a 1 kHz tone: FM broadcast at 98.5 MHz, AM voice at 121.5 MHz
         and FM voice at 162.55 MHz (for the audio demodulators)."""
-        import time
         if fc is not None: self.tune(fc)
-        fs = self.caps.rates[rate]; n0 = 0; end = time.monotonic() + seconds
+        fs = self.caps.rates[rate]; n0 = 0; t0 = time.time(); end = time.monotonic() + seconds
         while time.monotonic() < end:
             t = (n0 + np.arange(chunk)) / fs; n0 += chunk; tone = np.sin(2 * np.pi * 1000 * t)
             x = (np.random.normal(size=chunk) + 1j * np.random.normal(size=chunk)).astype(np.complex64) * 0.02
@@ -128,6 +138,8 @@ class SimReceiver(Receiver):
                 else:
                     dev = 37.5e3 if kind == "wfm" else 3e3
                     x += 0.5 * np.exp(2j * np.pi * off * t + 1j * dev / 1000 * (1 - np.cos(2 * np.pi * 1000 * t)))
+            s = call_signal(self.fc, fs, chunk, t0 + (n0 - chunk) / fs)
+            if s is not None: x += 0.5 * s
             time.sleep(chunk / fs * 0.9)                    # about real time
             yield x.astype(np.complex64), None
 

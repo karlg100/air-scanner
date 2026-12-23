@@ -20,7 +20,8 @@ NARROW_OFFSET = 60e3           # narrow modes: LO this far below the station
 
 MODES = {
     "wfm": dict(label="FM broadcast", chan=(-100e3, 100e3), audio=15e3, deemph=75e-6, offset=0.0),
-    "nfm": dict(label="FM voice", chan=(-6.5e3, 6.5e3), audio=3.4e3, deemph=None, offset=NARROW_OFFSET, squelch=True),
+    "nfm": dict(label="FM voice", chan=(-6.5e3, 6.5e3), audio=3.4e3, deemph=None, offset=NARROW_OFFSET, squelch=True,
+                hp=270.0, max_gain=6.0),      # hp: the CTCSS tone under the speech; max_gain: don't blow up a silent carrier
     "am": dict(label="AM", chan=(-5e3, 5e3), audio=4.5e3, deemph=None, offset=NARROW_OFFSET),
     "usb": dict(label="SSB upper", chan=(-3.2e3, 3.2e3), audio=None, side=(300.0, 2800.0), offset=NARROW_OFFSET),
     "lsb": dict(label="SSB lower", chan=(-3.2e3, 3.2e3), audio=None, side=(-2800.0, -300.0), offset=NARROW_OFFSET),
@@ -42,6 +43,12 @@ def lowpass(cut, fs, n=129):
     t = np.arange(n) - (n - 1) / 2
     h = np.sinc(2 * cut / fs * t) * np.blackman(n)
     return (h / h.sum()).astype(np.float32)
+
+
+def highpass(cut, fs, n=511):
+    """Linear-phase high-pass taps: an impulse minus the low-pass."""
+    h = -lowpass(cut, fs, n); h[n // 2] += 1
+    return h
 
 
 def bandpass_complex(lo, hi, fs, n=129):
@@ -113,6 +120,8 @@ class Demodulator:
         if M.get("audio"):
             taps = audio_taps(M["audio"], aud_fs, deemph if deemph is not None else M.get("deemph"), 255 if mode == "wfm" else 129)
             self.aud = DecimFIR(taps, DEC) if mode == "wfm" else FIR(taps)     # WFM: audio filter + decimate by 8
+        self.hp = FIR(highpass(M["hp"], FS_AUDIO)) if M.get("hp") else None
+        self.disc = None                                     # FM voice: the last chunk's discriminator output (tone and sync detectors)
         self.prev = np.complex64(1)                          # last sample, for the FM discriminator across chunks
         self.gain = None; self.dc = 0.0; self.volume = volume
         self.squelch = bool(M.get("squelch")) if squelch is None else bool(squelch)
@@ -152,7 +161,9 @@ class Demodulator:
                 # jumps ~0.8 here, whatever the level); a carrier quiets it (~0.1 even at 0 dB SNR). Hysteresis 0.35/0.45.
                 hiss = float(np.mean(np.abs(np.diff(d)))) if len(d) > 1 else 1.0
                 if self.squelch: self.open = hiss < (0.45 if self.open else 0.35)
+                self.disc = d
                 a = self.aud(d.astype(np.float32))
+                if self.hp: a = self.hp(a)
             elif self.mode == "am":
                 e = np.abs(z).astype(np.float32)
                 self.dc = 0.95 * self.dc + 0.05 * float(e.mean()) if self.gain is not None else float(e.mean())
@@ -162,7 +173,7 @@ class Demodulator:
         # AGC to about -6 dBFS peaks, smoothed so speech doesn't pump
         pk = float(np.percentile(np.abs(a), 99.5)) if len(a) else 0.0
         if pk > 1e-9:
-            want = 0.5 / pk
+            want = min(0.5 / pk, self.M.get("max_gain", 1e9))
             self.gain = want if self.gain is None else (min(self.gain, want) if want < self.gain else 0.9 * self.gain + 0.1 * want)
         g = (self.gain or 1.0) * self.volume
         return np.clip(np.round(a * g * 32767), -32767, 32767).astype(np.int16)

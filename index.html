@@ -106,7 +106,8 @@ h1{font-size:20px;margin:0;font-weight:650;letter-spacing:-.01em}
 .l-msg{font-size:12px;padding-bottom:6px}
 .l-msg.err{color:#dc2626}
 .pbar{position:fixed;left:50%;transform:translateX(-50%);bottom:12px;z-index:40;display:flex;gap:10px;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:8px 12px;box-shadow:0 8px 30px #0004;max-width:calc(100vw - 24px);flex-wrap:nowrap;white-space:nowrap;font-size:13px}
-@media (max-width:640px){.pbar{flex-wrap:wrap;white-space:normal}}
+@media (max-width:640px){.pbar:not([hidden]){display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:2px 10px;width:calc(100vw - 16px);max-width:none;white-space:normal}
+  .pbar #p-what{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pbar #p-stop{grid-row:1/3;grid-column:3}.pbar #p-sub{grid-column:2;grid-row:2;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pbar .pmeter,.pbar .pvol{display:none}}
 .pbar[hidden]{display:none}
 .pdot{width:9px;height:9px;border-radius:50%;background:#16a34a;animation:pp 1.4s infinite}
 .pdot.closed{background:var(--muted);animation:none}
@@ -187,6 +188,17 @@ h1{font-size:20px;margin:0;font-weight:650;letter-spacing:-.01em}
 .sfbox #s-q{flex:1 1 170px}
 .sfbox .full{flex-basis:100%}
 .sfmsg{font-size:12.5px;color:var(--muted)}.sfmsg.bad{color:#dc2626}
+.sffol{border:1px solid var(--accent);border-radius:12px;background:color-mix(in srgb,var(--accent) 7%,var(--panel));padding:12px;margin-top:12px;display:flex;gap:8px 10px;flex-wrap:wrap;align-items:center;font-size:13px}
+.sffol[hidden]{display:none}
+.sffol .big{flex:1 1 100%;font-size:18px;font-weight:700;overflow-wrap:anywhere}
+.sffol .big small{display:block;font-size:12.5px;font-weight:400;color:var(--muted)}
+.sffol.talk{border-color:#16a34a;background:color-mix(in srgb,#16a34a 12%,var(--panel))}
+.sffol select{font:inherit;font-size:13px;padding:6px 9px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink)}
+.scall{display:flex;gap:8px;justify-content:space-between;border-bottom:1px solid var(--line);padding:5px 2px;font-size:12.5px}
+.scall span:last-child{color:var(--muted);text-align:right;white-space:nowrap}
+.stone{font:inherit;font-size:11.5px;border:1px solid var(--line);border-radius:6px;background:none;color:inherit;padding:0 6px;cursor:pointer}
+.stone[aria-pressed="true"]{border-color:var(--accent);color:var(--accent);font-weight:600}
+.srow.muted{opacity:.55}
 .scat{font-size:11px;font-weight:600;border-radius:6px;padding:0 6px;border:1px solid color-mix(in srgb,var(--cc) 45%,transparent);color:var(--cc);white-space:nowrap}
 .scat.police{--cc:#2563eb}.scat.fire{--cc:#dc2626}.scat.ems{--cc:#16a34a}.scat.dispatch{--cc:#9333ea}.scat.local,.scat.other{--cc:#64748b}
 .srow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;align-items:center;border-bottom:1px solid var(--line);padding:8px 2px;font-size:13px}
@@ -672,8 +684,10 @@ body.fsmode .chanbar{position:fixed;top:0;left:0;right:0;margin:0;z-index:20;bac
     <span class="sfmsg full" id="s-msg">Your location stays on this scanner.</span>
   </form>
   <div class="mbody">
+    <div class="sffol" id="s-fol" hidden></div>
     <h3>Your channels <span class="hnote" id="s-sel-n"></span></h3>
     <div id="s-sel"></div>
+    <div id="s-callbox" hidden><h3>Recent calls <span class="hnote">heard while following</span></h3><div id="s-calls"></div></div>
     <div id="s-nearbox" hidden>
       <h3>Agencies nearby <span class="hnote" id="s-near-n"></span></h3>
       <div class="mfilt" style="margin:0 0 6px">
@@ -692,7 +706,7 @@ body.fsmode .chanbar{position:fixed;top:0;left:0;right:0;margin:0;z-index:20;bac
       <label class="ovbtn" style="cursor:pointer">Import CSV<input type="file" id="s-csv" accept=".csv,text/csv,text/plain" style="position:absolute;width:1px;height:1px;opacity:0"></label>
       <span class="sfmsg" id="s-addmsg"></span>
     </form>
-    <p class="mutedc mfoot">"Heard" means a signal was seen on that frequency during a sweep. A neighbouring agency on the same frequency counts too, and short calls between sweeps are missed. Only analog channels can be played: digital (P25, DMR, NXDN), trunked and encrypted systems can't. US channels come from FCC licences, which list what an agency may use, not always what it does use. Rules on listening differ by place.</p>
+    <p class="mutedc mfoot">"Heard" means a signal was seen on that frequency during a sweep. A neighbouring agency on the same frequency counts too, and short calls between sweeps are missed. Following catches calls sweeps miss, except the first moment of each and calls on two channels at once. Only analog channels can be played: digital (P25, DMR, NXDN), trunked and encrypted systems can't. US channels come from FCC licences, which list what an agency may use, not always what it does use. Rules on listening differ by place.</p>
   </div>
 </div>
 <div class="bdlgback" id="recdlg" hidden role="dialog" aria-modal="true" aria-labelledby="recdlg-t">
@@ -3001,6 +3015,10 @@ async function listenPoll(){
   if (st.state === "error") { $("#p-sub").textContent = "error: " + st.error; return; }
   const lvl = st.level_db != null ? Math.max(0, Math.min(100, (st.level_db + 60) * 2)) : 0;
   $("#p-lvl").style.width = lvl + "%";
+  if (P.sess.mode === "follow") {
+    const on = st.state === "playing"; $("#p-dot").classList.toggle("closed", !(on && st.talking)); if (!on) $("#p-lvl").style.width = 0;
+    $("#p-what").textContent = on ? st.name : "Police & Fire"; $("#p-sub").textContent = on ? `${(+st.mhz).toFixed(4).replace(/0$/, "")} MHz${st.tone ? " · tone " + st.tone.toFixed(1) : ""}` : "listening for a call…"; return;
+  }
   $("#p-dot").classList.toggle("closed", st.squelch_open === false || st.state !== "playing");
   $("#p-sub").textContent = `${a.request && P.sess.label} · ${P.sess.rx_name}${P.sess.pi ? " · Pi speaker" : ""} · ${st.state === "playing" ? (st.squelch_open === false ? "squelch closed" : "playing") : "starting…"}`;
 }
@@ -3318,8 +3336,41 @@ async function loadSafety(near){
     if (SAF.data.busy) setTimeout(() => { if (!$("#safetypg").hidden) loadSafety(); }, 1500);
   } catch(e) { smsg("Couldn't load: " + e.message, true); }
 }
+// tones heard on a channel: tap one to play only calls that carry it (tells agencies on one frequency apart)
+function toneRow(r){
+  const cur = parseFloat(r.tone), T = (r.tones || []).slice(0, 4);
+  if (cur && !T.some(t => t[0] === cur) && r.gate) T.unshift([cur, 0]);
+  return T.length ? `<div class="sub" style="margin-top:3px">Only play tone: ${T.map(t => { const on = r.gate && t[0] === cur;
+    return `<button class="stone" data-stone="${r.id}" data-t="${on ? "" : t[0]}" aria-pressed="${!!on}">${t[0].toFixed(1)}${t[1] ? ` · ${t[1]}×` : ""}</button>`; }).join(" ")}</div>` : "";
+}
+function renderFollow(){
+  const F = SAF.following, el = $("#s-fol"), n = SAF.selected.filter(r => r.playable && !r.mute && !r.steady).length;
+  el.hidden = !SAF.selected.length;
+  if (!F) {
+    if (el.dataset.m === "off" + n) return; el.dataset.m = "off" + n; el.classList.remove("talk");
+    el.innerHTML = `<div class="big">Follow your channels<small>Stops on whichever is talking, like a scanner radio. ${n ? `${n} channel${n === 1 ? "" : "s"}.` : "None of these can be followed: it needs analog channels a receiver here can tune."} The dongle's other bands, meters and sensors included, pause meanwhile.</small></div>
+      <button class="ovbtn go" id="s-go"${n ? "" : " disabled"}>▶ Follow</button>
+      <select id="s-out" aria-label="Where to play"><option value="here">Play here</option><option value="pi">Play on the Pi, 1 hour</option><option value="log1">Only log calls, 1 hour</option><option value="log8">Only log calls, 8 hours</option></select>
+      <span class="sfmsg" id="s-folmsg"></span>`;
+    return;
+  }
+  const S = F.state || {}, on = S.state === "playing", talk = on && S.talking; el.dataset.m = "on"; el.classList.toggle("talk", !!talk);
+  const where = F.request.quiet ? "only logging" : F.request.pi ? "on the Pi" : P.sess && P.sess.id === F.request.id ? "playing here" : "playing in another browser";
+  const last = S.last_call;
+  const err = S.state === "error" ? S.error : "";
+  el.innerHTML = `<div class="big">${err ? "Couldn't follow" : on ? esc(S.name) : "Listening for a call…"}<small>${err ? esc(err) : on ? `${sfreq(S.mhz)}${S.tone ? " · tone " + S.tone.toFixed(1) : ""}${talk ? "" : " · waiting for a reply"}` :
+      `${S.channels != null ? `${S.channels} channels, each checked every ${Math.max(0.1, S.round_s || 0).toFixed(1)} s` : "starting"}${S.resting ? ` · ${S.resting} resting` : ""}`}${last && !on ? `<br>Last: ${esc(last.name)}, ${agoT(last.start + last.secs)}` : ""}<br>${where}${F.request.pi || F.request.quiet ? " until " + new Date(F.request.until * 1000).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"}) : ""}</small></div>
+    ${on ? `<button class="ovbtn" id="s-skip">Skip ⏭</button>` : ""}<button class="ovbtn" id="s-end">■ Stop</button>`;
+}
+function renderCalls(){
+  const C = SAF.calls || []; $("#s-callbox").hidden = !C.length;
+  $("#s-calls").innerHTML = C.map(c => `<div class="scall"><span><b>${esc(c.name)}</b> ${sfreq(c.mhz)}${c.tone ? " · " + c.tone.toFixed(1) : ""}${c.kind !== "analog" ? ` · ${esc(c.kind)}, not playable` : ""}</span><span>${Math.max(1, Math.round(c.secs))} s · ${agoT(c.start)}</span></div>`).join("");
+}
 function renderSafety(){
-  const d = SAF.data, L = SAF.location;
+  const d = SAF.data, L = SAF.location; renderFollow(); renderCalls();
+  // once channels are picked they come first, and finding more moves down to the agencies
+  const body = document.querySelector("#safetypg .mbody"), low = SAF.selected.length > 0;
+  if (low !== body.contains($("#s-loc"))) { if (low) $("#s-nearbox").before($("#s-data"), $("#s-loc")); else body.before($("#s-data"), $("#s-loc")); }
   $("#s-data").innerHTML = d.busy ? `<span>Downloading the US channel list… ${d.got_mb} MB</span>`
     : d.ready ? `<span class="sfmsg">US channel list from FCC licences, ${esc(d.date)}: ${d.channels.toLocaleString()} channels, ${d.agencies.toLocaleString()} agencies.</span><button class="playb" data-sdl>Check for a newer one</button>`
     : `<span style="flex:1 1 220px">In the US, download the channel list to find the agencies near you (about 11 MB). Elsewhere, add channels below.</span><button class="ovbtn go" data-sdl>Download the list</button>`;
@@ -3334,8 +3385,8 @@ function renderSafety(){
   $("#s-sel").innerHTML = S.map(r => {
     const mode = [...r.modes].map(m => SAF.modes[m]).join(" or "), sh = same[r.mhz].filter(a => a !== r.agency);
     const st = r.live ? `<span class="mst on">on now</span>` : r.last ? `heard ${agoT(r.last)} · ${r.n}×` : r.steady ? "always on: data or interference" : r.band ? "not heard yet" : r.receiver ? "not swept" : "no receiver here tunes it";
-    return `<div class="srow${r.live ? " live" : ""}"><div><b>${esc(r.agency)}</b> ${SCAT(r.cat)}<div class="sub">${sfreq(r.mhz)} · ${esc(mode)}${r.tone ? " · tone " + esc(r.tone) : ""}${sh.length ? " · shared with " + esc(sh.join(", ")) : ""}</div><div class="sub">${st}</div></div>
-      <div class="act">${r.playable ? playBtn({type: "audio", mode: "nfm", mhz: r.mhz, label: r.agency, what: "Listen to this channel", playable: true}) : r.receiver ? `<span class="sfmsg">can't play ${esc(mode)}</span>` : ""}<button class="rm" data-srm="${r.id}" aria-label="Remove ${esc(r.agency)} ${sfreq(r.mhz)}">✕</button></div></div>`;
+    return `<div class="srow${r.live ? " live" : ""}${r.mute ? " muted" : ""}"><div><b>${esc(r.agency)}</b> ${SCAT(r.cat)}<div class="sub">${sfreq(r.mhz)} · ${esc(mode)}${r.tone ? " · tone " + esc(r.tone) : ""}${sh.length ? " · shared with " + esc(sh.join(", ")) : ""}</div><div class="sub">${st}${r.mute ? " · skipped when following" : ""}</div>${toneRow(r)}</div>
+      <div class="act">${r.playable ? playBtn({type: "audio", mode: "nfm", mhz: r.mhz, label: r.agency, what: "Listen to this channel", playable: true}) : r.receiver ? `<span class="sfmsg">can't play ${esc(mode)}</span>` : ""}${r.playable ? `<button class="rm" data-smute="${r.id}" aria-pressed="${!!r.mute}" title="${r.mute ? "Following skips this channel: tap to include it" : "Skip this channel when following"}" aria-label="${r.mute ? "Include" : "Skip"} ${esc(r.agency)} ${sfreq(r.mhz)} when following">${r.mute ? "🔇" : "🔊"}</button>` : ""}<button class="rm" data-srm="${r.id}" aria-label="Remove ${esc(r.agency)} ${sfreq(r.mhz)}">✕</button></div></div>`;
   }).join("") || `<span class="mutedc">None yet. ${d.ready ? (L ? "Add agencies from the list below." : "Set your location to see the agencies near you.") : ""} The scanner then watches their channels, and the ones it hears move to the top.</span>`;
 }
 function renderNear(){
@@ -3366,6 +3417,31 @@ $("#s-data").addEventListener("click", e => { if (e.target.closest("[data-sdl]")
 $("#s-loc").addEventListener("submit", async e => { e.preventDefault(); smsg("Looking…"); if (await safDo("location", {q: $("#s-q").value.trim(), miles: +$("#s-mi").value})) { $("#s-q").value = ""; renderSafety(); smsg("Your location stays on this scanner."); } });
 $("#s-sat").onclick = () => safDo("location", {station: true, miles: +$("#s-mi").value});
 $("#s-sel").addEventListener("click", e => { const b = e.target.closest("[data-srm]"); if (b) { b.disabled = true; safDo("remove", {ids: [+b.dataset.srm]}); } });
+$("#s-sel").addEventListener("click", e => {
+  const m = e.target.closest("[data-smute]"), t = e.target.closest("[data-stone]");
+  if (m) { m.disabled = true; safDo("set", {id: +m.dataset.smute, mute: m.getAttribute("aria-pressed") !== "true"}); }
+  if (t) { t.disabled = true; const r = SAF.selected.find(x => x.id === +t.dataset.stone); safDo("set", {id: r.id, tone: t.dataset.t || r.tone, gate: !!t.dataset.t}); }
+});
+$("#s-fol").addEventListener("click", async e => {
+  const b = e.target.closest("button"); if (!b) return;
+  b.disabled = true;
+  try {
+    if (b.id === "s-go") { const o = $("#s-out").value; await followStart(o); }
+    if (b.id === "s-skip") await postJSON("/api/audio/skip", {});
+    if (b.id === "s-end") { if (P.sess && P.sess.mode === "follow") await listenStop(true); else await postJSON("/api/audio/stop", {}); }
+    await loadSafety();
+  } catch(err) { b.disabled = false; const m = $("#s-folmsg"); if (m) { m.textContent = err.message; m.classList.add("bad"); } }
+});
+async function followStart(o){
+  if (o === "here" && !P.ctx) { P.ctx = new (window.AudioContext || window.webkitAudioContext)(); P.gain = P.ctx.createGain(); P.gain.connect(P.ctx.destination); }
+  if (o === "here") P.ctx.resume();                                  // inside the tap: phones refuse to start sound later
+  await listenStop(false);
+  const s = await postJSON("/api/audio/start", {mode: "follow", pi: o === "pi", quiet: o.startsWith("log"), minutes: o === "log8" ? 480 : 60});
+  if (o !== "here") { P.sess = null; $("#pbar").hidden = true; return; }
+  P.sess = s; $("#pbar").hidden = false; $("#p-what").textContent = "Police & Fire"; $("#p-sub").textContent = "starting…";
+  P.poll = setInterval(listenPoll, 1000);
+  playStream(s).catch(e => { if (e.name !== "AbortError") $("#p-sub").textContent = "stopped: " + e.message; });
+}
 $("#s-near").addEventListener("toggle", e => { const d = e.target.closest("[data-ag]"); if (d) SOPEN[d.open ? "add" : "delete"](d.dataset.ag); }, true);
 const sagency = el => { const [agency, state] = el.closest("[data-ag]").dataset.ag.split("|"); return {agency, state}; };
 $("#s-near").addEventListener("click", e => { const b = e.target.closest("[data-spick]"); if (b) { e.preventDefault(); b.disabled = true; safDo("pick", {...sagency(b), on: b.dataset.spick === "1"}); } });
@@ -3376,6 +3452,7 @@ $("#s-all").addEventListener("change", e => { SQ.all = e.target.checked; renderN
 $("#s-add").addEventListener("submit", async e => { e.preventDefault(); if (await safDo("add", {mhz: $("#s-mhz").value.trim(), agency: $("#s-name").value, cat: $("#s-kind").value}, "#s-addmsg")) { $("#s-mhz").value = $("#s-name").value = ""; } });
 $("#s-csv").addEventListener("change", async e => { const f = e.target.files[0]; e.target.value = ""; if (f) safDo("import", {csv: await f.text()}, "#s-addmsg"); });
 every(() => { if (!$("#safetypg").hidden) loadSafety(); }, 15000);
+every(() => { if (!$("#safetypg").hidden && SAF && SAF.following) loadSafety(); }, 1000);
 if (location.hash === "#safety") setTimeout(openSafety, 300);
 (async () => { refreshHw(); every(refreshHw, 10000); refreshOverview(); every(refreshOverview, 20000); await refreshLive(); await refreshHistory(); refreshAir(); setTimeout(fsFromHash, 300); every(refreshLive, 3000); every(refreshHistory, 15000); every(refreshAir, 15000); })();
 </script>

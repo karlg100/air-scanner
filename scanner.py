@@ -214,14 +214,23 @@ def satdump_decode(path, meta, put):
 SESSION_MAX_S = 24 * 3600
 
 
+def pi_speaker():
+    """aplay on the Pi's own sound output, waiting for samples on stdin; None when there is no aplay."""
+    import audio, shutil, subprocess
+    if not shutil.which("aplay"): return None
+    dev = os.environ.get("AIRSCAN_AUDIO_DEVICE") or ("plughw:CARD=Headphones,DEV=0" if os.path.exists("/proc/asound/Headphones") else "default")
+    return subprocess.Popen(["aplay", "-q", "-t", "raw", "-f", "S16_LE", "-r", str(int(audio.FS_AUDIO)), "-c", "1", "-D", dev],
+                            stdin=subprocess.PIPE, stderr=subprocess.DEVNULL)
+
+
 class SessionWatch:
     """While a listening session or recording streams, report its state and notice when it's stopped or changed, on
     its own thread and database connection: a database write that waits on another process must never hold up the
     reads from the dongle (its USB buffer overflows and the audio falls behind)."""
     KEYS = ("id", "mhz", "mode", "pi", "squelch", "decoder")
 
-    def __init__(self, worker, a, st, every=1.0):
-        self.w, self.a, self.st, self.every = worker, a, st, every
+    def __init__(self, worker, a, st, every=1.0, tick=None):
+        self.w, self.a, self.st, self.every, self.tick, self.now = worker, a, st, every, tick, a
         self.ended = False; self._quit = threading.Event()
         self.t = threading.Thread(target=self.run, daemon=True); self.t.start()
 
@@ -235,9 +244,14 @@ class SessionWatch:
                     if not (now and now.get("rx") == self.w.dev and float(now.get("until") or 0) > time.time()
                             and all(now.get(k) == self.a.get(k) for k in self.KEYS)):
                         self.ended = True; return
+                    self.now = now
+                    if self.tick: self.tick(c)
                 except Exception as e:
                     log.debug("session watch: %s", e)
         finally:
+            if self.tick:
+                try: self.tick(c)
+                except Exception as e: log.debug("session watch: %s", e)
             c.close()
 
     def close(self):
@@ -493,23 +507,20 @@ class Worker:
     def run_audio(self, a):
         """A listening session (audio to the browser / Pi speaker), a picture decode on that audio (a['decoder']:
         wefax, sstv or auto) or a raw recording (mode 'iq': the I/Q itself, for satellite pictures)."""
-        import audio, socket, subprocess, shutil
+        import audio, socket
         from receivers.base import Receiver
         if type(self.rx).stream is Receiver.stream: raise RuntimeError("this receiver can't stream continuously (needed for audio)")
         rate = int(a.get("rate") or audio.RATE_CODE)
         if rate not in self.rx.caps.rates: raise RuntimeError(f"this receiver has no {rate / 1e3:g} kS/s rate")
         if a.get("mode") == "iq": return self.run_record_iq(a, rate)
+        if a.get("mode") == "follow": return self.run_follow(a)
         mode = a.get("mode") or audio.auto_mode(a["mhz"])
         dem = audio.Demodulator(mode, squelch=a.get("squelch"))
         fc = float(a["mhz"]) - dem.offset / 1e6
         sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         dst = ("127.0.0.1", int(os.environ.get("AIRSCAN_AUDIO_PORT", "8091")))
         head = b"ASA1" + str(a["id"]).encode()[:16].ljust(16)
-        play = None
-        if a.get("pi") and shutil.which("aplay"):
-            dev = os.environ.get("AIRSCAN_AUDIO_DEVICE") or ("plughw:CARD=Headphones,DEV=0" if os.path.exists("/proc/asound/Headphones") else "default")
-            play = subprocess.Popen(["aplay", "-q", "-t", "raw", "-f", "S16_LE", "-r", str(int(audio.FS_AUDIO)), "-c", "1", "-D", dev],
-                                    stdin=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        play = pi_speaker() if a.get("pi") else None
         dec = None
         if a.get("decoder"):
             import imaging
@@ -547,6 +558,44 @@ class Worker:
                 except Exception: play.kill()
             st.update(state="stopped", ts=time.time()); meta_set(self.db, "audio_state", st)
             log.info("audio: stopped after %.0f s", n_out / audio.FS_AUDIO)
+
+    def run_follow(self, a):
+        """Follow the picked police/fire/EMS channels (follow.py): sound to the browser and/or the speaker, calls to ps_call."""
+        import channels, follow, socket
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); dst = ("127.0.0.1", int(os.environ.get("AIRSCAN_AUDIO_PORT", "8091")))
+        head = b"ASA1" + str(a["id"]).encode()[:16].ljust(16); play = pi_speaker() if a.get("pi") else None
+        can = lambda f: any(lo <= f <= hi for lo, hi in self.rx.caps.ranges)
+        channels.table(self.db); self.db.commit()
+        box = dict(rows=channels.selected(self.db), n=0); self.db.commit(); done = []
+        st = dict(id=a["id"], rx=self.dev, mode="follow", state="scanning", pi=bool(play), started=time.time(), calls=0)
+        def tick(c):                                       # on the watch's thread and connection: store calls, pick up changed channels
+            while done: channels.call_add(c, done[0]); c.commit(); done.pop(0)
+            box["n"] += 1
+            if box["n"] % 3 == 0: box["rows"] = channels.selected(c); c.commit()
+        def on_audio(pcm):
+            nonlocal play
+            b = pcm.tobytes()
+            for i in range(0, len(b), 8192): sock.sendto(head + b[i:i + 8192], dst)
+            if play:
+                try: play.stdin.write(b); play.stdin.flush()
+                except (BrokenPipeError, OSError): play = None
+        def on_call(k):
+            done.append(k); st["calls"] += 1; st["last_call"] = dict(k, name=channels.who(box["rows"], k["mhz"], k["tone"]))
+        def on_state(**k):
+            if k.get("mhz") and k.get("tone"): k["name"] = channels.who(box["rows"], k["mhz"], k["tone"])
+            st.update(k, ts=time.time())
+        watch = SessionWatch(self, a, st, tick=tick)
+        self.state("listening", info="following police & fire channels"); log.info("follow: started on %s", self.dev)
+        try:
+            follow.Follower(self.rx, lambda: channels.follow_list(box["rows"], can), on_audio, on_call, on_state,
+                            stop=lambda: self.stop or watch.ended, skip=lambda: watch.now.get("skip")).run()
+        finally:
+            watch.close(); sock.close()
+            if play:
+                try: play.stdin.close(); play.wait(timeout=3)
+                except Exception: play.kill()
+            st.update(state="stopped", ts=time.time()); meta_set(self.db, "audio_state", st)
+            log.info("follow: stopped, %d calls", st["calls"])
 
     def _same_session(self, a):
         """Still the session we started? The browser's keep-alive moves 'until'; a new station or mode restarts."""

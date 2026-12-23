@@ -94,6 +94,17 @@ receiver hasn't swept it yet in this window.
 systems show activity at most. "Heard" means a signal was on that frequency during a sweep: the dongle visits each range for a
 moment, so short calls are missed, and another agency sharing the frequency counts too.
 
+**▶ Follow** turns the dongle into a scanner radio: it checks every picked channel several times a second, stops on one that
+comes on the air, waits 2.5 s for a reply, and moves on. Play it in this browser, on the Pi, or only log the calls for 1 or
+8 hours to find out which channels and tones are really used.
+
+- The dongle does nothing else meanwhile: its other bands, meters and sensors included, pause until you stop.
+- 🔊/🔇 on a channel leaves it out. **Skip** leaves the current one for a minute.
+- **Tones:** many agencies send a steady low tone (CTCSS, "PL") under the speech, and neighbours sharing a frequency use
+  different ones. The tones heard are shown on each channel; tap one to play only calls carrying it (they start about a second late).
+- P25 and DMR are recognised, logged and skipped. Other digital modes may buzz for a moment.
+- The first instant of a call is lost, and only one channel plays at a time.
+
 Outside the US, or for anything missing, use **Add your own**: a frequency and a name, or a CSV file with a frequency column
 (exports from scanner and radio programs work; name, tag, mode and tone columns are used when present).
 

@@ -5,6 +5,7 @@ outside the US, or for anything it lacks, channels are typed in or imported from
 picked channels, what was heard) stays in the scanner's own database: the download is the same nationwide file for everyone."""
 import csv, gzip, io, json, math, os, re, sqlite3, threading, time, urllib.error, urllib.request
 import numpy as np
+from follow import tone_value
 
 URL = os.environ.get("AIRSCAN_CHANNELS_URL", "https://raw.githubusercontent.com/karlg100/air-scanner/data/channels-us.db.gz")
 MAX_GZ, MAX_DB = 60_000_000, 400_000_000
@@ -164,13 +165,18 @@ def default_pick(agency):
 
 
 # ---- the picked channels, in the scanner's database ----
-COLS = ("id", "mhz", "agency", "state", "cat", "modes", "source", "call", "lapsed", "tone", "added", "last", "n", "peak", "steady")
+COLS = ("id", "mhz", "agency", "state", "cat", "modes", "source", "call", "lapsed", "tone", "added", "last", "n", "peak", "steady", "mute", "gate")
 
 
 def table(c):
     c.execute("""CREATE TABLE IF NOT EXISTS ps_chan (id INTEGER PRIMARY KEY AUTOINCREMENT, mhz REAL, agency TEXT, state TEXT, cat TEXT, modes TEXT,
                  source TEXT, call TEXT, lapsed INTEGER, tone TEXT, added REAL, last REAL, n INTEGER DEFAULT 0, peak REAL, steady INTEGER DEFAULT 0,
-                 UNIQUE (mhz, agency))""")
+                 mute INTEGER DEFAULT 0, gate INTEGER DEFAULT 0, UNIQUE (mhz, agency))""")
+    have = {r[1] for r in c.execute("PRAGMA table_info(ps_chan)")}
+    for k in ("mute", "gate"):
+        if k not in have: c.execute(f"ALTER TABLE ps_chan ADD COLUMN {k} INTEGER DEFAULT 0")
+    c.execute("""CREATE TABLE IF NOT EXISTS ps_call (id INTEGER PRIMARY KEY AUTOINCREMENT, mhz REAL, start REAL, secs REAL, tone REAL, kind TEXT,
+                 up REAL, played INTEGER, why TEXT)""")
 
 
 def selected(c):
@@ -269,3 +275,49 @@ def note_activity(c, res):
         if steady: c.execute("UPDATE ps_chan SET steady = 1 WHERE mhz = ?", (f,))
         elif k: c.execute("UPDATE ps_chan SET last = ?, n = n + ?, peak = MAX(COALESCE(peak, 0), ?), steady = 0 WHERE mhz = ?", (last, k, round(pk, 1), f))
         elif n >= 6: c.execute("UPDATE ps_chan SET steady = 0 WHERE mhz = ? AND steady", (f,))
+
+
+# ---- following: play whichever picked channel is talking (follow.py) ----
+def follow_list(rows, can=lambda f: True):
+    """The picked channels follow mode visits, one entry per frequency. `gate` rows play only with their own tone, so a
+    frequency is filtered only when every agency picked on it asks for that."""
+    by = {}
+    for r in rows:
+        if not r["mute"] and not r["steady"] and "a" in r["modes"] and can(r["mhz"]): by.setdefault(r["mhz"], []).append(r)
+    out = []
+    for f, L in sorted(by.items()):
+        t = [tone_value(r["tone"]) for r in L]
+        out.append(dict(mhz=f, name=" / ".join(dict.fromkeys(r["agency"] for r in L)), modes="".join(sorted({m for r in L for m in r["modes"]})),
+                        tones=set(t) if all(r["gate"] and x for r, x in zip(L, t)) else None))
+    return out
+
+
+def match(rows, mhz, tone):
+    """The picked channels a call can belong to: by its tone where several agencies share the frequency."""
+    L = [r for r in rows if abs(r["mhz"] - mhz) < 1e-5]
+    if not tone: return L
+    t = [(tone_value(r["tone"]), r) for r in L]
+    return [r for x, r in t if x == tone] or [r for x, r in t if not x] or L
+
+
+def who(rows, mhz, tone):
+    return " / ".join(dict.fromkeys(r["agency"] for r in match(rows, mhz, tone))) or f"{mhz:g} MHz"
+
+
+def call_add(c, k):
+    c.execute("INSERT INTO ps_call (mhz, start, secs, tone, kind, up, played, why) VALUES (?,?,?,?,?,?,?,?)",
+              (k["mhz"], k["start"], k["secs"], k["tone"], k["kind"], k["up"], int(k["played"]), k["why"]))
+    for r in match(selected(c), k["mhz"], k["tone"]):
+        c.execute("UPDATE ps_chan SET last = ?, n = n + 1, peak = MAX(COALESCE(peak, 0), ?), steady = 0 WHERE id = ?", (k["start"] + k["secs"], k["up"], r["id"]))
+    c.execute("DELETE FROM ps_call WHERE start < ?", (time.time() - 90 * 86400,))
+
+
+def calls(c, rows, limit=30):
+    return [dict(id=i, mhz=f, start=t, secs=s, tone=to, kind=k, up=u, played=bool(p), name=who(rows, f, to)) for i, f, t, s, to, k, u, p in
+            c.execute("SELECT id, mhz, start, secs, tone, kind, up, played FROM ps_call ORDER BY start DESC LIMIT ?", (limit,))]
+
+
+def tones_heard(c):
+    out = {}
+    for f, t, n in c.execute("SELECT mhz, tone, COUNT(*) FROM ps_call WHERE tone IS NOT NULL GROUP BY mhz, tone ORDER BY COUNT(*) DESC"): out.setdefault(f, []).append([t, n])
+    return out

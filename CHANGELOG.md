@@ -7,6 +7,12 @@ The full narrative, with measurements and dead ends, is in [docs/history.md](doc
   scanner makes the scan ranges itself. Channels it hears move to the top, with ▶ Listen for analog ones. US channels come
   from a list built monthly from FCC licences ([docs/channel-list.md](docs/channel-list.md)); anywhere else, add channels by
   hand or import a CSV. The location stays on the Pi. Three MCP tools go with it.
+- **Follow mode** on the Police & Fire page: the dongle stays on the picked channels and plays whichever is talking, here or
+  on the Pi, or only logs the calls. It reads the CTCSS tone of each call, which tells agencies sharing a frequency apart
+  and can be used as a filter, and recognises P25 and DMR so they're skipped instead of buzzing. Skip leaves a channel for
+  a minute. Recent calls are listed for 90 days.
+- **FM voice** no longer plays the CTCSS hum under the speech, and a silent carrier isn't amplified into hiss.
+- **Player bar** is one compact row on phones.
 - **Fix: Back on the Media page left the scanner** when the page had been opened from a link.
 - **Raspberry Pi 5:** tested, booting from NVMe. The USB power-cycle button now works there (power drops only when the
   ports of all four root hubs are off; the Pi 3's hub address did nothing).

@@ -460,7 +460,19 @@ def t_list_safety(a):
     return dict(location_set=bool(r["location"]), list_downloaded=r["data"]["ready"], channels=[
         dict({k: x[k] for k in ("id", "mhz", "agency", "state", "cat", "tone", "receiver", "band", "live", "playable")},
              modes=[r["modes"][m] for m in x["modes"]], times_heard=x["n"], last_heard=iso(x["last"]) if x["last"] else None,
-             always_on=bool(x["steady"])) for x in r["selected"]])
+             always_on=bool(x["steady"]), tones_heard=x["tones"], skipped_when_following=bool(x["mute"])) for x in r["selected"]],
+        following=r["following"], recent_calls=[dict({k: x[k] for k in ("mhz", "name", "secs", "tone", "kind", "played")}, at=iso(x["start"])) for x in r["calls"]])
+
+
+@tool("follow_safety_channels", "Follow police and fire channels", "Keep the dongle on the channels picked on the Police & Fire page and stop on "
+      "whichever talks, like a scanner radio. output 'log' records only which channel was used, when, for how long and with which "
+      "tone (see recent_calls in list_safety_channels); 'pi_speaker' also plays it at the Pi. The receiver's other bands pause "
+      "until it ends or stop_audio is called.",
+      dict(minutes=dict(type="number", description="1-1440, default 60"), output=dict(type="string", enum=["log", "pi_speaker"])), [],
+      read_only=False, idempotent=False)
+def t_follow(a):
+    pi = a.get("output") == "pi_speaker"
+    return api("POST", "/api/audio/start", body=dict(mode="follow", minutes=a.get("minutes") or 60, pi=pi, quiet=not pi))
 
 
 @tool("find_safety_agencies", "Police, fire and EMS agencies nearby", "Agencies licensed near the location set on the Police & Fire page (US, "
