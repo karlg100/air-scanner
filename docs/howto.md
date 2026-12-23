@@ -117,7 +117,15 @@ sqlite3 ~/air-scanner/data/airscan.db ".backup /tmp/airscan-backup.db"   # safe 
 scp pi@air-scanner.local:/tmp/airscan-backup.db .
 ```
 
-To move to a new Pi, stop the services on both, copy `data/` across, then start them. History is kept for
+To move to a new Pi, stop the services on both, copy `data/` across, then start them. If the new Pi has been scanning
+already, merge instead, which keeps both histories and the new Pi's settings:
+
+```sh
+sudo systemctl stop airscan-rx airscan-ble airscan-web
+~/venv/bin/python ~/air-scanner-src/scripts/merge-db.py /path/to/old-airscan.db
+sudo systemctl start airscan-web airscan-rx airscan-ble
+```
+ History is kept for
 `AIRSCAN_KEEP_DAYS` (default 14 days, about 1.8 GB with both Wi-Fi bands).
 
 ## Check the logs after something went wrong

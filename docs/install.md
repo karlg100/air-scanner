@@ -102,6 +102,19 @@ scripts/deploy.sh pi@air-scanner.local --no-restart
 
 The page caches nothing (`Cache-Control: no-store`), so a browser reload picks up `index.html` changes.
 
+## A Pi 5 on NVMe: if the drive drops out
+
+Signs: the Pi answers pings, but SSH closes at once and the page says "unable to open database file"; the screen may show
+ext4 errors. The log just stops, because there was nothing left to write to. Only a power cycle brings it back. It happened
+here after 21 hours with an EDILOCA EN680E behind a PCIe switch (a two-slot adapter). Turning off PCIe and NVMe power saving
+is the usual fix: add this to the end of the one line in `/boot/firmware/cmdline.txt`, then reboot:
+
+```
+nvme_core.default_ps_max_latency_us=0 pcie_aspm=off
+```
+
+If it still happens, reseat the drive and its ribbon cable, then try another drive.
+
 ## Data and backups
 
 Everything recorded lives in `~/air-scanner/data/`:
