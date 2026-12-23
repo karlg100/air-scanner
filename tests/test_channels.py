@@ -58,6 +58,7 @@ def test_builder(ref):
 
 def test_names_and_modes():
     assert B.nice("GROVE, CITY OF") == "City of Grove" and B.nice("Dade, County of") == "County of Dade"
+    assert B.nice("GROVE, TOWN OF POLICE DEPARTMENT") == "Town of Grove Police Department"
     assert [B.mode(x) for x in ("11K2F3E", "8K10F1E", "7K60FXE", "4K00F1E", "11K2F1D", "junk")] == ["a", "p", "m", "n", "", ""]
     assert B.category("TOWN OF X", "", "FireChief@x.gov") != "police" and B.category("X POLICE & FIRE") == "dispatch"
 
