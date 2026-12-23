@@ -87,6 +87,9 @@ can see when each was last used and revoke one without touching the others.
 | `play_on_pi_speaker` | Demodulate a station (AM, FM broadcast, FM voice, USB, LSB; auto by frequency) and play it on the Pi's headphone jack, optionally decoding pictures | yes |
 | `stop_audio` | Stop whatever is playing | yes |
 | `list_media` | Where sound, pictures and video have been heard (frequency and mode to play each) and every place they can be | no |
+| `list_safety_channels` | The police, fire and EMS channels being watched and when each was last heard | no |
+| `find_safety_agencies` | Agencies licensed near the location set on the Police & Fire page, with their channels | no |
+| `watch_safety_agency` | Add or remove an agency's channels; the scan ranges follow by themselves | yes |
 | `list_pictures` | Decoded pictures: weather fax, SSTV, satellite | no |
 | `get_picture` | One picture as an image, for the assistant to look at | no |
 | `list_recordings` | The recording schedule, presets, upcoming satellite passes, raw recordings | no |

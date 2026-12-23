@@ -31,6 +31,9 @@ Each endpoint clamps the window to its own limits.
 | `GET /api/audio` | – | What's playing: request (station, mode, receiver, Pi or browser, end time), worker state (`playing`, `level_db`, `squelch_open`), listening browsers |
 | `GET /api/audio/receivers` | `mhz` | Receivers that can play that frequency (streaming receivers that tune it) |
 | `GET /api/media` | – | The Media page: `heard` (type, label, mhz, mode, decoder, band, first/last, times, live, receivers), `places` (every band/channel that can carry sound, pictures or video, with the receivers that tune it and the bands that sweep it), recent pictures. Detections from `/api/classify` and the timelines carry a `media` field |
+| `GET /api/channels` | – | The Police & Fire page: `selected` channels (when last heard, times, sweeping band, playable), `location`, `data` (the downloaded list), `ranges` |
+| `GET /api/channels/near` | – | Agencies near the location with their channels, nearest first |
+| `POST /api/channels/<what>` | JSON | `data` downloads the US list; `location` {`q` or `station`, `miles`, `clear`}; `pick` {`agency`, `state`, `mhz`?, `on`}; `add` {`mhz`, `agency`, `cat`, `modes`, `tone`}; `import` {`csv`}; `remove` {`ids` or `all`} |
 | `GET /api/pictures` | – | Decoded pictures, newest first: id, kind (`wefax`, `sstv`, `satellite`), mode, mhz, started, lines, state (`receiving`, `done`, `partial`), file |
 | `GET /api/picture` | `file` | One picture (PNG) |
 | `GET /api/recordings` | – | The schedule (with each one's next start), presets, station settings, upcoming satellite passes, orbit ages |

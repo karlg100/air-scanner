@@ -3,6 +3,11 @@
 The full narrative, with measurements and dead ends, is in [docs/history.md](docs/history.md).
 
 ## Unreleased (dev)
+- **Police & Fire page:** find the police, fire and EMS agencies near a ZIP code or town, tick the ones to watch, and the
+  scanner makes the scan ranges itself. Channels it hears move to the top, with ▶ Listen for analog ones. US channels come
+  from a list built monthly from FCC licences ([docs/channel-list.md](docs/channel-list.md)); anywhere else, add channels by
+  hand or import a CSV. The location stays on the Pi. Three MCP tools go with it.
+- **Fix: Back on the Media page left the scanner** when the page had been opened from a link.
 - **Raspberry Pi 5:** tested, booting from NVMe. The USB power-cycle button now works there (power drops only when the
   ports of all four root hubs are off; the Pi 3's hub address did nothing).
 - **Moving to a new Pi:** `scripts/merge-db.py` merges the old Pi's database into the new one: history, labels, tokens and

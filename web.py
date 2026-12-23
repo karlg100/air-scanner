@@ -6,6 +6,7 @@ from urllib.parse import urlparse, parse_qs
 import numpy as np
 import classify as clf
 import antennas
+import channels
 
 DB_PATH = os.environ.get("AIRSCAN_DB", os.path.expanduser("~/air-scanner/data/airscan.db"))
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -290,6 +291,11 @@ def _custom_rows(c):
     except ValueError: return []
 
 
+def _custom_last(m, rows):
+    """The highest range number ever used: a deleted range's number isn't given out again, its old sweeps are still stored."""
+    return max([int(r.get("id", 0)) for r in rows] + [int(m.get("custom_last") or 0)])
+
+
 def custom_add(body):
     """Define a custom scan range {label, lo, hi, step?, receiver?} and optionally give it to a receiver."""
     try: lo, hi = float(body.get("lo")), float(body.get("hi"))
@@ -307,10 +313,11 @@ def custom_add(body):
         except (TypeError, ValueError): raise ValueError("step must be a number in MHz")
         if not 0.0005 <= step <= 2 or (hi - lo) / step > 20000: raise ValueError("step: 0.0005–2 MHz, and at most 20000 bins")
         rows = _custom_rows(c)
-        nid = max([int(r.get("id", 0)) for r in rows] + [0]) + 1
+        nid = _custom_last(m, rows) + 1
         row = dict(id=nid, key=f"u{nid}", label=label, short=label[:14], lo=round(lo, 6), hi=round(hi, 6), step=step, created=time.time())
         rows.append(row)
         c.execute("INSERT OR REPLACE INTO meta VALUES (?,?)", ("custom_bands", json.dumps(rows)))
+        c.execute("INSERT OR REPLACE INTO meta VALUES ('custom_last', ?)", (str(nid),))
         c.execute("INSERT INTO events (ts, text, created, source) VALUES (?,?,?,?)",
                   (time.time(), f"Custom range added: {label} ({lo:g}–{hi:g} MHz)", time.time(), "system"))
         c.commit()
@@ -650,6 +657,170 @@ def media_page():
     pics = pictures(limit=6)["pictures"]
     return dict(heard=heard, places=places, pictures=pics, ts=now,
                 receivers=[dict(id=d, name=R.get("name", d), ranges=R.get("rx", [])) for d, R in streams.items()])
+
+# ---- police, fire and EMS channels near here (channels.py; the Police & Fire page) ----
+CHAN_REF = os.path.join(os.path.dirname(DB_PATH), "channels-us.db")
+_CHAN = {"t": 0.0}
+
+
+def _chan_rx(m):
+    """Receivers that can sweep and play a narrow channel, enabled ones first."""
+    try: en = json.loads(m.get("rx_enabled") or "{}")
+    except ValueError: en = {}
+    return sorted((d for d, R in BD.RECEIVERS.items() if R.get("spectrum") == "host"), key=lambda d: en.get(d) is False)
+
+
+def _chan_can(m, f):
+    return next((d for d in _chan_rx(m) if any(a <= f <= b for a, b in BD.RECEIVERS[d].get("rx", []))), None)
+
+
+def _chan_cover(m, f, own=True):
+    """The swept band that shows this channel in fine enough detail; own=False leaves out the ranges made for this page."""
+    a = BD.read_assign(m); auto = {r["key"] for r in json.loads(m.get("custom_bands") or "[]") if r.get("auto") == "channels"}
+    c = [k for k, B in BD.BANDS.items() if a.get(k) and B["f_lo"] + 0.01 <= f <= B["f_hi"] - 0.01 and B["step"] <= 0.0125 and not B.get("every_s")
+         and (own or k not in auto)]
+    return min(c, key=lambda k: BD.BANDS[k]["step"]) if c else None
+
+
+def channels_sync():
+    """Make the scan ranges match the picked channels: a range is kept while it's still needed, added or removed otherwise."""
+    c = db_rw()
+    try:
+        m = dict(c.execute("SELECT key, value FROM meta")); _load_rx(m)
+        fs = [r["mhz"] for r in channels.selected(c)]
+        want = {(lo, hi): n for lo, hi, n in channels.ranges([f for f in fs if _chan_can(m, f) and not _chan_cover(m, f, own=False)])}
+        rows = _custom_rows(c); a = BD.read_assign(m); keep, have = [], set()
+        for r in rows:
+            if r.get("auto") == "channels" and (r["lo"], r["hi"]) not in want: a.pop(r["key"], None); continue
+            if r.get("auto") == "channels": have.add((r["lo"], r["hi"]))
+            keep.append(r)
+        nid = _custom_last(m, rows); added = 0
+        for (lo, hi) in want:
+            if (lo, hi) in have: continue
+            nid += 1; added += 1
+            keep.append(dict(id=nid, key=f"u{nid}", label=f"Police & fire {lo:g}–{hi:g} MHz", short=f"P&F {lo:g}"[:14], lo=lo, hi=hi, step=channels.STEP,
+                             created=time.time(), auto="channels", group="Police & fire", color="#dc2626",
+                             about="Made by the Police & Fire page for the channels picked there."))
+            a[f"u{nid}"] = _chan_can(m, (lo + hi) / 2) or _chan_can(m, lo)
+        gone = len(rows) + added - len(keep)
+        if added or gone:
+            c.execute("INSERT OR REPLACE INTO meta VALUES (?,?)", ("custom_bands", json.dumps(keep)))
+            c.execute("INSERT OR REPLACE INTO meta VALUES (?,?)", ("band_assign", json.dumps(a)))
+            c.execute("INSERT OR REPLACE INTO meta VALUES ('custom_last', ?)", (str(nid),))
+            c.execute("INSERT INTO events (ts, text, created, source) VALUES (?,?,?,?)",
+                      (time.time(), f"Police & fire: {len(want)} range{'' if len(want) == 1 else 's'} swept for {len(fs)} channels", time.time(), "system"))
+        c.commit()
+    finally:
+        c.close()
+    if added or gone: sync_custom(force=True); _HW["t"] = 0; _OV.clear()
+    return dict(ranges=len(want), added=added, removed=gone)
+
+
+def channels_page():
+    c = db_rw()
+    try: sel = channels.selected(c); m = dict(c.execute("SELECT key, value FROM meta")); c.commit()
+    finally: c.close()
+    _load_rx(m); now = time.time()
+    try: loc = json.loads(m.get("chan_loc") or "null")
+    except ValueError: loc = None
+    try: st = json.loads(m.get("station") or "{}") or {}
+    except ValueError: st = {}
+    for r in sel:
+        r["receiver"] = _chan_can(m, r["mhz"]); r["band"] = _chan_cover(m, r["mhz"])
+        r["live"] = bool(r["last"] and r["last"] > now - 90)
+        r["playable"] = bool(r["receiver"]) and "a" in r["modes"]
+    rs = [dict(key=k, lo=B["f_lo"], hi=B["f_hi"], rx=BD.read_assign(m).get(k)) for k, B in BD.BANDS.items()
+          if any(r["band"] == k for r in sel)]
+    return dict(location=loc, station=st.get("lat") is not None, selected=sel, ranges=rs, data=channels.ref_info(CHAN_REF), categories=channels.CATS,
+                modes=channels.MODES, tunable=[r for d in _chan_rx(m) for r in BD.RECEIVERS[d].get("rx", [])], ts=now)
+
+
+def channels_near():
+    m = dict(dbq("SELECT key, value FROM meta")); loc = json.loads(m.get("chan_loc") or "null")
+    if not loc: raise ValueError("set a location first")
+    c = db_rw()
+    try: have = {(r["mhz"], r["agency"]) for r in channels.selected(c)}
+    finally: c.close()
+    ag = channels.nearby(CHAN_REF, loc["lat"], loc["lon"], loc["miles"])
+    for a in ag:
+        for x in a["channels"]: x["picked"] = (x["mhz"], a["agency"]) in have
+    return dict(location=loc, agencies=ag)
+
+
+def channels_post(what, body):
+    """location {q | station, miles} · data · pick {agency, state, mhz?, on} · add {mhz, agency, ...} · import {csv} · remove {ids | all}"""
+    if what == "data": channels.ref_download_bg(CHAN_REF); return dict(ok=True)
+    if what == "location":
+        if body.get("clear"): _meta_rw("chan_loc", lambda _: None); return dict(ok=True, location=None)
+        def upd(cur):
+            cur = dict(cur or {})
+            if body.get("station"):
+                st = json.loads((dbq("SELECT value FROM meta WHERE key = 'station'") or [("{}",)])[0][0]) or {}
+                if st.get("lat") is None: raise ValueError("no satellite location is set")
+                cur.update(lat=st["lat"], lon=st["lon"], label="Satellite location")
+            elif body.get("q"):
+                la, lo, label = channels.locate(CHAN_REF, body["q"])
+                if not (-90 <= la <= 90 and -180 <= lo <= 180): raise ValueError("latitude, longitude: out of range")
+                cur.update(lat=round(la, 3), lon=round(lo, 3), label=label[:60])
+            if "lat" not in cur: raise ValueError("give a ZIP code, a town, or latitude and longitude")
+            cur["miles"] = min(max(float(body.get("miles") or cur.get("miles") or 15), 1), 100)
+            return cur
+        return dict(ok=True, location=_meta_rw("chan_loc", upd))
+    near = None
+    if what == "pick":
+        near = next((a for a in channels_near()["agencies"] if a["agency"] == body.get("agency") and a["state"] == body.get("state")), None)
+        if not near: raise ValueError("that agency isn't in the list for this location")
+    note = ""; c = db_rw()
+    try:
+        channels.table(c); n = 0
+        if what == "pick":
+            f = body.get("mhz")
+            ch = [x for x in near["channels"] if abs(x["mhz"] - float(f)) < 1e-6] if f is not None else \
+                 channels.default_pick(near) if body.get("on", True) else near["channels"]
+            if body.get("on", True):
+                n = channels.add(c, [dict(x, agency=near["agency"], state=near["state"]) for x in ch], "fcc")
+                if not ch: note = "only trunked channels, which can't be followed here"
+            else:
+                for x in ch: n += c.execute("DELETE FROM ps_chan WHERE mhz = ? AND agency = ?", (x["mhz"], near["agency"])).rowcount
+        elif what == "add": n = channels.add(c, [body], "manual"); note = "" if n else "already in the list"
+        elif what == "import":
+            rows, bad = channels.parse_csv(body.get("csv")); n = channels.add(c, rows[:500], "import")
+            note = f"{n} added" + (f", {len(rows[:500]) - n} already there" if len(rows[:500]) > n else "") + (f", {bad} lines skipped" if bad else "") + \
+                   (f", the first 500 of {len(rows)} taken" if len(rows) > 500 else "")
+        elif what == "remove":
+            if body.get("all"): n = c.execute("DELETE FROM ps_chan").rowcount
+            else:
+                for i in body.get("ids") or []: n += c.execute("DELETE FROM ps_chan WHERE id = ?", (int(i),)).rowcount
+        else: raise ValueError("unknown action")
+        c.commit()
+    finally:
+        c.close()
+    r = channels_sync()
+    return dict(ok=True, changed=n, note=note, ranges=r["ranges"])
+
+
+def channels_watch():
+    """Every minute: which picked channels carried something since the last look; and refresh the list when it's a month old."""
+    t0 = max(_CHAN["t"], time.time() - 600); now = time.time()
+    c = db_rw()
+    try:
+        sel = channels.selected(c)
+        if not sel: return
+        m = dict(c.execute("SELECT key, value FROM meta")); _load_rx(m)
+        by = {}
+        for f in {r["mhz"] for r in sel}:
+            k = _chan_cover(m, f)
+            if k: by.setdefault(k, []).append(f)
+        for k, fs in by.items():
+            B = BD.BANDS[k]; n = len(B["freq"])
+            sw = [(t, np.frombuffer(x, np.float16)) for t, x in c.execute("SELECT ts, max FROM band_sweeps WHERE band = ? AND ts > ? AND ts <= ?", (k, t0, now))]
+            channels.note_activity(c, channels.activity(B["freq"], B["step"], [s for s in sw if len(s[1]) == n], fs))
+        c.commit(); _CHAN["t"] = now
+    finally:
+        c.close()
+    if os.path.exists(CHAN_REF) and time.time() - os.path.getmtime(CHAN_REF) > 32 * 86400:
+        os.utime(CHAN_REF); channels.ref_download_bg(CHAN_REF)                            # at most one try a month
+
 
 # ---- pictures (fax, SSTV, satellites) and scheduled recordings (see imaging.py, recorder.py, satpass.py) ----
 IMG_DIR = os.path.join(os.path.dirname(DB_PATH), "images")
@@ -2423,6 +2594,11 @@ class H(BaseHTTPRequestHandler):
                     res = audio_status()
                 elif u.path == "/api/media":
                     res = media_page()
+                elif u.path == "/api/channels":
+                    res = channels_page()
+                elif u.path == "/api/channels/near":
+                    try: res = channels_near()
+                    except ValueError as e: return self.send(400, json.dumps(dict(error=str(e))), "application/json")
                 elif u.path == "/api/pictures":
                     res = pictures()
                 elif u.path == "/api/recordings":
@@ -2516,6 +2692,8 @@ class H(BaseHTTPRequestHandler):
                 fn = {"/api/recordings": recording_save, "/api/recordings/delete": recording_delete, "/api/recordings/enable": recording_enable,
                       "/api/station": station_set, "/api/pictures/delete": picture_delete}[u.path]
                 return self.send(200, json.dumps(fn(body)), "application/json")
+            if u.path in ("/api/channels/location", "/api/channels/data", "/api/channels/pick", "/api/channels/add", "/api/channels/import", "/api/channels/remove"):
+                return self.send(200, json.dumps(channels_post(u.path.rsplit("/", 1)[1], self._json_body())), "application/json")
             if u.path in ("/api/custom-range", "/api/custom-range/delete"):
                 body = self._json_body()
                 res = custom_add(body) if u.path == "/api/custom-range" else custom_delete(body)
@@ -2575,6 +2753,8 @@ def _warm_timelines():
                         tl = classify_timeline(band, time.time() - secs, time.time())
                         if secs == 900 and band != "focus": media_record(band, tl.get("boxes") or [])
                     except Exception: pass
+            try: channels_watch()
+            except Exception as e: print("channels:", e, flush=True)
             trim()
             time.sleep(60)
     threading.Thread(target=run, daemon=True, name="warm").start()

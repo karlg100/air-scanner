@@ -452,6 +452,40 @@ def t_stop_audio(a):
     return dict(stopped=st.get("request"), was=st.get("state"))
 
 
+@tool("list_safety_channels", "Police, fire and EMS channels being watched", "The channels picked on the Police & Fire page, most recently "
+      "heard first: agency, frequency, analog or digital, when a signal was last seen there and how often, and which band sweeps it. "
+      "Analog ones can be played with play_on_pi_speaker (mode nfm). A signal means the frequency was busy, not who was talking.")
+def t_list_safety(a):
+    r = api("GET", "/api/channels")
+    return dict(location_set=bool(r["location"]), list_downloaded=r["data"]["ready"], channels=[
+        dict({k: x[k] for k in ("id", "mhz", "agency", "state", "cat", "tone", "receiver", "band", "live", "playable")},
+             modes=[r["modes"][m] for m in x["modes"]], times_heard=x["n"], last_heard=iso(x["last"]) if x["last"] else None,
+             always_on=bool(x["steady"])) for x in r["selected"]])
+
+
+@tool("find_safety_agencies", "Police, fire and EMS agencies nearby", "Agencies licensed near the location set on the Police & Fire page (US, "
+      "from FCC licences), nearest first, with their channels and which are already watched. Add one with watch_safety_agency.",
+      dict(search=dict(type="string", description="Part of an agency or town name, or a frequency"),
+           category=dict(type="string", enum=["police", "fire", "ems", "dispatch", "local", "other"])), [])
+def t_find_safety(a):
+    r = api("GET", "/api/channels/near"); q = str(a.get("search") or "").lower(); k = a.get("category")
+    L = [x for x in r["agencies"] if (not k or k in x["cats"]) and (not q or q in " ".join([x["agency"], x["town"]] + [str(c["mhz"]) for c in x["channels"]]).lower())]
+    return dict(total=len(L), agencies=[dict({f: x[f] for f in ("agency", "state", "town", "miles", "cats")}, channels=[
+        dict(mhz=c["mhz"], cat=c["cat"], modes=c["modes"], base=c["kind"] == "b", trunked=bool(c["trunk"]), lapsed=c["lapsed"], watched=c["picked"]) for c in x["channels"][:20]])
+        for x in L[:40]])
+
+
+@tool("watch_safety_agency", "Watch or stop watching an agency's channels", "Add an agency's police/fire/EMS channels to the Police & Fire page "
+      "(or one frequency of it), or remove them. The scan ranges they need are made and removed automatically; each adds a little "
+      "to the receiver's sweep cycle. Use the names from find_safety_agencies.",
+      dict(agency=dict(type="string"), state=dict(type="string"), mhz=dict(type="number", description="Only this frequency"),
+           watch=dict(type="boolean", description="false removes (default true)")), ["agency", "state"], read_only=False, idempotent=True)
+def t_watch_safety(a):
+    b = dict(agency=a["agency"], state=a["state"], on=a.get("watch", True))
+    if a.get("mhz") is not None: b["mhz"] = a["mhz"]
+    return api("POST", "/api/channels/pick", b)
+
+
 @tool("list_media", "Sound, pictures and video on the air", "Where audio (FM/AM broadcast, airband, marine, NOAA weather, "
       "walkie-talkies, ham), pictures (weather fax, SSTV, weather satellites) and video (TV, not playable) have been heard, with "
       "the frequency and mode to play each (use play_on_pi_speaker, or schedule_recording for pictures), plus every place they "

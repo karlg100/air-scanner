@@ -81,6 +81,22 @@ Meteor-M) or 📺 video (TV channels, which are digital and can't be shown here)
 An empty spectrum or waterfall now says why: nobody sweeps that band (give it a receiver in Choose bands…), or its
 receiver hasn't swept it yet in this window.
 
+### Police & Fire page
+**🚒 Police & Fire** finds the public-safety channels near you and watches them.
+
+1. In the US, tap **Download the list** once (about 11 MB, the same file for everyone, see [channel-list.md](channel-list.md)).
+2. Type a ZIP code, "Town, ST", or latitude and longitude, and a distance. This is stored only on your scanner.
+3. **Add** an agency to watch its police, fire and EMS base and repeater channels, or open it and tick single channels. If a
+   town shows only "Local government", its police or fire channels are probably among those: tick them and see what is heard.
+4. The scan ranges are made, merged and removed for you. Each one adds a fraction of a second to the dongle's sweep.
+
+**Your channels** lists what was heard last at the top. ▶ **Listen** plays analog channels. Digital, trunked and encrypted
+systems show activity at most. "Heard" means a signal was on that frequency during a sweep: the dongle visits each range for a
+moment, so short calls are missed, and another agency sharing the frequency counts too.
+
+Outside the US, or for anything missing, use **Add your own**: a frequency and a name, or a CSV file with a frequency column
+(exports from scanner and radio programs work; name, tag, mode and tone columns are used when present).
+
 ### Pictures: weather fax, SSTV and weather satellites
 
 Some stations send pictures. The scanner turns three kinds into images, shown in a **Pictures** section under the band

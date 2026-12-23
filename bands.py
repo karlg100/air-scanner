@@ -341,8 +341,8 @@ def load_custom(meta):
         try:
             k = str(r["key"]); lo, hi = float(r["lo"]), float(r["hi"])
             add_band(k, str(r["label"])[:60], lo, hi, short=str(r.get("short") or r["label"])[:14], step=float(r.get("step") or custom_step(lo, hi)),
-                     regions={8000 + int(r["id"]): (str(r["label"])[:24], lo, hi)}, group="Custom", auto=False,
-                     about=f"Your custom range, {lo:g}-{hi:g} MHz.", color=r.get("color") or "#0f766e", chan=r.get("chan"))
+                     regions={8000 + int(r["id"]): (str(r["label"])[:24], lo, hi)}, group=str(r.get("group") or "Custom")[:40], auto=False,
+                     about=str(r.get("about") or f"Your custom range, {lo:g}-{hi:g} MHz.")[:200], color=r.get("color") or "#0f766e", chan=r.get("chan"))
             keep.add(k)
         except (KeyError, TypeError, ValueError):
             continue

@@ -182,6 +182,21 @@ h1{font-size:20px;margin:0;font-weight:650;letter-spacing:-.01em}
 .rtab button{font:inherit;font-size:12px;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:6px;padding:2px 7px;cursor:pointer}
 .rtab button.del{color:#dc2626}
 .presetbtns{display:flex;gap:6px;flex-wrap:wrap}
+.sfbox{border:1px solid var(--line);border-radius:10px;background:var(--panel);padding:10px 12px;max-width:1100px;margin:12px auto 0;display:flex;gap:8px 10px;align-items:center;flex-wrap:wrap;font-size:13px}
+.sfbox input,.sfbox select,.sfadd input,.sfadd select{font:inherit;font-size:13px;padding:6px 9px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink);min-width:0}
+.sfbox #s-q{flex:1 1 170px}
+.sfbox .full{flex-basis:100%}
+.sfmsg{font-size:12.5px;color:var(--muted)}.sfmsg.bad{color:#dc2626}
+.scat{font-size:11px;font-weight:600;border-radius:6px;padding:0 6px;border:1px solid color-mix(in srgb,var(--cc) 45%,transparent);color:var(--cc);white-space:nowrap}
+.scat.police{--cc:#2563eb}.scat.fire{--cc:#dc2626}.scat.ems{--cc:#16a34a}.scat.dispatch{--cc:#9333ea}.scat.local,.scat.other{--cc:#64748b}
+.srow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;align-items:center;border-bottom:1px solid var(--line);padding:8px 2px;font-size:13px}
+.srow .sub{color:var(--muted);font-size:12px}
+.srow .act{display:flex;gap:6px;align-items:center}
+.srow.live{background:color-mix(in srgb,#16a34a 10%,transparent)}
+.srow .rm{font:inherit;font-size:12px;border:0;background:none;color:var(--muted);cursor:pointer;padding:4px 6px}
+.sfag summary{cursor:pointer;list-style:none;display:block}.sfag summary::-webkit-details-marker{display:none}
+.sfch{padding:2px 0 8px 14px}.sfch label{display:flex;gap:8px;align-items:baseline;padding:4px 0;font-size:12.5px}
+.sfadd{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0}
 .mpage{position:fixed;inset:0;z-index:30;background:var(--bg);overflow:auto;padding:12px 16px 90px}
 .mpage[hidden]{display:none}
 .mhead{display:flex;gap:12px;align-items:center;max-width:1100px;margin:0 auto}
@@ -590,6 +605,7 @@ body.fsmode .chanbar{position:fixed;top:0;left:0;right:0;margin:0;z-index:20;bac
   <div class="ovhead"><h2>Bands <span class="hnote" id="ov-note"></span></h2>
     <div class="ovbtns"><button class="ovbtn" id="listenbtn" title="Listen to a station: AM, FM, SSB, in this browser or on the Pi's speaker">🎧 Listen</button>
     <button class="ovbtn" id="mediabtn" title="Every place sound, pictures or video can be, and what has been heard">📻 Media</button>
+    <button class="ovbtn" id="safetybtn" title="Police, fire and EMS channels near you">🚒 Police &amp; Fire</button>
     <button class="ovbtn" id="recbtn" title="Weather fax, SSTV and weather-satellite recordings on a schedule">⏱ Recordings</button>
     <button class="ovbtn go" id="bandsbtn" title="Pick which receiver scans which band, or add your own range">Choose bands…</button></div></div>
   <div class="lpop" id="lpop" hidden>
@@ -640,6 +656,43 @@ body.fsmode .chanbar{position:fixed;top:0;left:0;right:0;margin:0;z-index:20;bac
     <h3>Where to look <span class="hnote">every band and channel that can carry sound, pictures or video</span></h3>
     <table class="rtab mtab" id="m-places"></table>
     <p class="mutedc mfoot">Signals are matched to stations by where they sit and how they look in the sweeps, not by listening, so ▶ means "voice or music would be here": what you hear may be data or silence. Digital voice (P25, DMR, DAB) and digital TV can't be played here.</p>
+  </div>
+</div>
+<div class="mpage" id="safetypg" hidden role="dialog" aria-modal="true" aria-labelledby="safetypg-t">
+  <div class="mhead">
+    <button class="ovbtn" id="s-back" aria-label="Back to the scanner">← Scanner</button>
+    <h2 id="safetypg-t">Police &amp; Fire <span class="hnote">channels near you</span></h2>
+  </div>
+  <div class="sfbox" id="s-data"></div>
+  <form class="sfbox" id="s-loc">
+    <input id="s-q" type="text" autocomplete="postal-code" placeholder="ZIP code, or Town, ST" aria-label="Location: ZIP code, town and state, or latitude and longitude">
+    <select id="s-mi" aria-label="Distance"><option value="5">5 miles</option><option value="10">10 miles</option><option value="15" selected>15 miles</option><option value="25">25 miles</option><option value="40">40 miles</option></select>
+    <button class="ovbtn go" type="submit">Find agencies</button>
+    <button class="ovbtn" type="button" id="s-sat" hidden>Use my satellite location</button>
+    <span class="sfmsg full" id="s-msg">Your location stays on this scanner.</span>
+  </form>
+  <div class="mbody">
+    <h3>Your channels <span class="hnote" id="s-sel-n"></span></h3>
+    <div id="s-sel"></div>
+    <div id="s-nearbox" hidden>
+      <h3>Agencies nearby <span class="hnote" id="s-near-n"></span></h3>
+      <div class="mfilt" style="margin:0 0 6px">
+        <div class="seg xs" id="s-cat" role="group" aria-label="Kind"><button data-c="" aria-pressed="true">All</button><button data-c="police">Police</button><button data-c="fire">Fire</button><button data-c="ems">EMS</button></div>
+        <input id="s-find" type="search" placeholder="Search a town or frequency" autocomplete="off">
+        <label class="bdlg-only"><input type="checkbox" id="s-all"> Schools, roads and other services too</label>
+      </div>
+      <div id="s-near"></div>
+    </div>
+    <h3>Add your own <span class="hnote">any country</span></h3>
+    <form class="sfadd" id="s-add">
+      <input id="s-mhz" inputmode="decimal" placeholder="MHz" aria-label="Frequency in MHz" style="width:90px" required>
+      <input id="s-name" placeholder="Name" aria-label="Name" maxlength="60" style="flex:1 1 150px" required>
+      <select id="s-kind" aria-label="Kind"><option value="police">Police</option><option value="fire">Fire</option><option value="ems">EMS</option><option value="other">Other</option></select>
+      <button class="ovbtn" type="submit">Add</button>
+      <label class="ovbtn" style="cursor:pointer">Import CSV<input type="file" id="s-csv" accept=".csv,text/csv,text/plain" style="position:absolute;width:1px;height:1px;opacity:0"></label>
+      <span class="sfmsg" id="s-addmsg"></span>
+    </form>
+    <p class="mutedc mfoot">"Heard" means a signal was seen on that frequency during a sweep. A neighbouring agency on the same frequency counts too, and short calls between sweeps are missed. Only analog channels can be played: digital (P25, DMR, NXDN), trunked and encrypted systems can't. US channels come from FCC licences, which list what an agency may use, not always what it does use. Rules on listening differ by place.</p>
   </div>
 </div>
 <div class="bdlgback" id="recdlg" hidden role="dialog" aria-modal="true" aria-labelledby="recdlg-t">
@@ -3173,12 +3226,12 @@ const MRX = id => ((MED && MED.receivers || []).find(r => r.id === id) || {}).na
 const fmtMHz = f => f < 30 ? +(f * 1000).toFixed(1) + " kHz" : (+f).toFixed(f >= 1000 ? 0 : 3).replace(/\.?0+$/, "") + " MHz";
 async function openMedia(){
   $("#mediapg").hidden = false; document.body.style.overflow = "hidden";
-  if (location.hash !== "#media") history.pushState(null, "", "#media");
+  if (location.hash !== "#media") history.pushState({pg: 1}, "", "#media");
   await loadMedia();
 }
 function closeMedia(back){
   $("#mediapg").hidden = true; document.body.style.overflow = "";
-  if (back !== false && location.hash === "#media") history.back();
+  if (back !== false && location.hash === "#media") history.state && history.state.pg ? history.back() : history.replaceState(null, "", location.pathname + location.search);   // opened from a link: nothing to go back to
 }
 async function loadMedia(){ try { MED = await j("/api/media"); renderMedia(); } catch(e) { $("#m-now").innerHTML = `<span class="mutedc">Couldn't load: ${esc(e.message)}</span>`; } }
 function mfilter(x){
@@ -3243,6 +3296,87 @@ $("#m-places").addEventListener("click", async e => {
 });
 every(() => { if (!$("#mediapg").hidden) loadMedia(); }, 20000);
 if (location.hash === "#media") setTimeout(openMedia, 300);
+// ---------- the Police & Fire page ----------
+let SAF = null, SNEAR = null, SQ = {c: "", q: "", all: false}, SOPEN = new Set();
+const smsg = (t, bad, el) => { const e = $(el || "#s-msg"); e.textContent = t; e.classList.toggle("bad", !!bad); };
+const SCAT = c => `<span class="scat ${c}">${esc(SAF.categories[c] || c)}</span>`;
+const sfreq = f => (+f).toFixed(4).replace(/0$/, "") + " MHz";
+const SAFE = ["police", "fire", "ems", "dispatch"];
+async function openSafety(){
+  $("#safetypg").hidden = false; document.body.style.overflow = "hidden";
+  if (location.hash !== "#safety") history.pushState({pg: 1}, "", "#safety");
+  await loadSafety(true);
+}
+function closeSafety(back){
+  $("#safetypg").hidden = true; document.body.style.overflow = "";
+  if (back !== false && location.hash === "#safety") history.state && history.state.pg ? history.back() : history.replaceState(null, "", location.pathname + location.search);   // opened from a link: nothing to go back to
+}
+async function loadSafety(near){
+  try {
+    const was = SAF && SAF.data.busy; SAF = await j("/api/channels"); renderSafety();
+    if ((near || was && !SAF.data.busy) && SAF.data.ready && SAF.location) { SNEAR = await j("/api/channels/near"); renderNear(); }
+    if (SAF.data.busy) setTimeout(() => { if (!$("#safetypg").hidden) loadSafety(); }, 1500);
+  } catch(e) { smsg("Couldn't load: " + e.message, true); }
+}
+function renderSafety(){
+  const d = SAF.data, L = SAF.location;
+  $("#s-data").innerHTML = d.busy ? `<span>Downloading the US channel list… ${d.got_mb} MB</span>`
+    : d.ready ? `<span class="sfmsg">US channel list from FCC licences, ${esc(d.date)}: ${d.channels.toLocaleString()} channels, ${d.agencies.toLocaleString()} agencies.</span><button class="playb" data-sdl>Check for a newer one</button>`
+    : `<span style="flex:1 1 220px">In the US, download the channel list to find the agencies near you (about 11 MB). Elsewhere, add channels below.</span><button class="ovbtn go" data-sdl>Download the list</button>`;
+  if (d.error && !d.busy) $("#s-data").insertAdjacentHTML("beforeend", `<span class="sfmsg bad full">${esc(d.error)}</span>`);
+  $("#s-loc").hidden = !d.ready; $("#s-sat").hidden = !SAF.station;
+  if (L && document.activeElement !== $("#s-q") && !$("#s-q").value) $("#s-q").placeholder = `Now: ${L.label} (ZIP, or Town, ST)`;
+  if (L && !$("#s-mi").dataset.set) { const o = [...$("#s-mi").options].find(o => +o.value === L.miles); if (o) $("#s-mi").value = o.value; $("#s-mi").dataset.set = 1; }
+  $("#s-nearbox").hidden = !(d.ready && L);
+  const S = SAF.selected, heard = S.filter(r => r.last).length;
+  $("#s-sel-n").textContent = S.length ? `· ${S.length}, ${heard} heard · ${SAF.ranges.length} range${SAF.ranges.length === 1 ? "" : "s"} swept` : "";
+  const same = {}; for (const r of S) (same[r.mhz] = same[r.mhz] || []).push(r.agency);
+  $("#s-sel").innerHTML = S.map(r => {
+    const mode = [...r.modes].map(m => SAF.modes[m]).join(" or "), sh = same[r.mhz].filter(a => a !== r.agency);
+    const st = r.live ? `<span class="mst on">on now</span>` : r.last ? `heard ${agoT(r.last)} · ${r.n}×` : r.steady ? "always on: data or interference" : r.band ? "not heard yet" : r.receiver ? "not swept" : "no receiver here tunes it";
+    return `<div class="srow${r.live ? " live" : ""}"><div><b>${esc(r.agency)}</b> ${SCAT(r.cat)}<div class="sub">${sfreq(r.mhz)} · ${esc(mode)}${r.tone ? " · tone " + esc(r.tone) : ""}${sh.length ? " · shared with " + esc(sh.join(", ")) : ""}</div><div class="sub">${st}</div></div>
+      <div class="act">${r.playable ? playBtn({type: "audio", mode: "nfm", mhz: r.mhz, label: r.agency, what: "Listen to this channel", playable: true}) : r.receiver ? `<span class="sfmsg">can't play ${esc(mode)}</span>` : ""}<button class="rm" data-srm="${r.id}" aria-label="Remove ${esc(r.agency)} ${sfreq(r.mhz)}">✕</button></div></div>`;
+  }).join("") || `<span class="mutedc">None yet. ${d.ready ? (L ? "Add agencies from the list below." : "Set your location to see the agencies near you.") : ""} The scanner then watches their channels, and the ones it hears move to the top.</span>`;
+}
+function renderNear(){
+  if (!SNEAR) return;
+  document.querySelectorAll("#s-cat button").forEach(b => b.setAttribute("aria-pressed", b.dataset.c === SQ.c));
+  const q = SQ.q.trim().toLowerCase(), hit = c => !SQ.c || c === SQ.c || (c === "dispatch" && SQ.c !== "ems");
+  const L = SNEAR.agencies.filter(a => (SQ.c ? a.cats.some(hit) : SQ.all || a.cats.some(c => c !== "other")) &&
+    (!q || [a.agency, a.town, a.state, ...a.channels.map(c => c.mhz)].join(" ").toLowerCase().includes(q)));
+  $("#s-near-n").textContent = `· ${L.length} within ${SNEAR.location.miles} miles`;
+  const can = f => SAF.tunable.some(r => r[0] <= f && f <= r[1]);
+  $("#s-near").innerHTML = L.slice(0, 150).map(a => {
+    const id = a.agency + "|" + a.state, n = a.channels.filter(c => c.picked).length, all = a.channels.every(c => c.trunk);
+    return `<details class="sfag" data-ag="${esc(id)}"${SOPEN.has(id) ? " open" : ""}><summary><div class="srow"><div><b>${esc(a.agency)}</b> ${a.cats.filter(c => a.safety ? SAFE.includes(c) : true).map(SCAT).join(" ")}
+      <div class="sub">${esc(a.town)}, ${esc(a.state)} · ${a.miles < 1 ? "under 1 mile" : Math.round(a.miles) + " mi"} · ${a.channels.length} channel${a.channels.length === 1 ? "" : "s"}${n ? ` · <b>${n} added</b>` : ""} ▾</div></div>
+      <div class="act">${all ? `<span class="sfmsg">trunked</span>` : `<button class="playb" data-spick="${n ? 0 : 1}">${n ? "Remove" : "Add"}</button>`}</div></div></summary>
+      <div class="sfch">${a.channels.map(c => `<label><input type="checkbox" data-sch="${c.mhz}"${c.picked ? " checked" : ""}${c.trunk ? " disabled" : ""}> <span>${sfreq(c.mhz)} ${SCAT(c.cat)} ${esc([...c.modes].map(m => SAF.modes[m]).join(" or "))}
+        <span class="mutedc">${[c.kind === "b" ? "base or repeater" : "radios in vehicles or hands", c.trunk ? "trunked" : "", c.lapsed ? `licence ran out ${c.lapsed}` : "", can(c.mhz) ? "" : "no receiver here tunes it", c.call].filter(Boolean).map(esc).join(" · ")}</span></span></label>`).join("")}</div></details>`;
+  }).join("") + (L.length > 150 ? `<p class="mutedc">Showing the nearest 150: search, or choose a shorter distance.</p>` : "") || `<span class="mutedc">None match.</span>`;
+}
+async function safDo(what, body, el){
+  try { const r = await postJSON("/api/channels/" + what, body); smsg(r.note || "", false, el); await loadSafety(what !== "data"); return r; }
+  catch(e) { smsg(e.message, true, el); await loadSafety(); }
+}
+$("#safetybtn").onclick = openSafety;
+$("#s-back").onclick = () => closeSafety();
+window.addEventListener("popstate", () => { if (location.hash === "#safety") { if ($("#safetypg").hidden) openSafety(); } else if (!$("#safetypg").hidden) closeSafety(false); });
+$("#s-data").addEventListener("click", e => { if (e.target.closest("[data-sdl]")) safDo("data", {}); });
+$("#s-loc").addEventListener("submit", async e => { e.preventDefault(); smsg("Looking…"); if (await safDo("location", {q: $("#s-q").value.trim(), miles: +$("#s-mi").value})) { $("#s-q").value = ""; renderSafety(); smsg("Your location stays on this scanner."); } });
+$("#s-sat").onclick = () => safDo("location", {station: true, miles: +$("#s-mi").value});
+$("#s-sel").addEventListener("click", e => { const b = e.target.closest("[data-srm]"); if (b) { b.disabled = true; safDo("remove", {ids: [+b.dataset.srm]}); } });
+$("#s-near").addEventListener("toggle", e => { const d = e.target.closest("[data-ag]"); if (d) SOPEN[d.open ? "add" : "delete"](d.dataset.ag); }, true);
+const sagency = el => { const [agency, state] = el.closest("[data-ag]").dataset.ag.split("|"); return {agency, state}; };
+$("#s-near").addEventListener("click", e => { const b = e.target.closest("[data-spick]"); if (b) { e.preventDefault(); b.disabled = true; safDo("pick", {...sagency(b), on: b.dataset.spick === "1"}); } });
+$("#s-near").addEventListener("change", e => { const c = e.target.closest("[data-sch]"); if (c) { c.disabled = true; safDo("pick", {...sagency(c), mhz: +c.dataset.sch, on: c.checked}); } });
+$("#s-cat").addEventListener("click", e => { const b = e.target.closest("button"); if (b) { SQ.c = b.dataset.c; renderNear(); } });
+$("#s-find").addEventListener("input", e => { SQ.q = e.target.value; renderNear(); });
+$("#s-all").addEventListener("change", e => { SQ.all = e.target.checked; renderNear(); });
+$("#s-add").addEventListener("submit", async e => { e.preventDefault(); if (await safDo("add", {mhz: $("#s-mhz").value.trim(), agency: $("#s-name").value, cat: $("#s-kind").value}, "#s-addmsg")) { $("#s-mhz").value = $("#s-name").value = ""; } });
+$("#s-csv").addEventListener("change", async e => { const f = e.target.files[0]; e.target.value = ""; if (f) safDo("import", {csv: await f.text()}, "#s-addmsg"); });
+every(() => { if (!$("#safetypg").hidden) loadSafety(); }, 15000);
+if (location.hash === "#safety") setTimeout(openSafety, 300);
 (async () => { refreshHw(); every(refreshHw, 10000); refreshOverview(); every(refreshOverview, 20000); await refreshLive(); await refreshHistory(); refreshAir(); setTimeout(fsFromHash, 300); every(refreshLive, 3000); every(refreshHistory, 15000); every(refreshAir, 15000); })();
 </script>
 </body>
