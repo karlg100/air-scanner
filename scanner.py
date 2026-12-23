@@ -591,6 +591,8 @@ class Worker:
                             stop=lambda: self.stop or watch.ended, skip=lambda: watch.now.get("skip")).run()
         finally:
             watch.close(); sock.close()
+            for k in done: channels.call_add(self.db, k)    # a call cut short by Stop ends after the watch has
+            self.db.commit()
             if play:
                 try: play.stdin.close(); play.wait(timeout=3)
                 except Exception: play.kill()
