@@ -52,11 +52,11 @@ def mode(em):
 
 
 def nice(name):
-    """GROTON, TOWN OF -> Town of Groton"""
+    """SPRINGFIELD, TOWN OF -> Town of Springfield"""
     n = re.sub(r"\s+", " ", name.strip().strip(",."))
     m = re.match(r"^(.*?),\s*((?:CITY|TOWN|COUNTY|VILLAGE|BOROUGH|STATE|COMMONWEALTH|TOWNSHIP|PARISH|UNIVERSITY)(?: (?:AND|&) (?:COUNTY|TOWN|CITY))?)(?: OF)?$", n, re.I)
     if m: n = f"{m[2]} OF {m[1]}" if n.upper() == n else f"{m[2]} of {m[1]}"
-    m = re.match(r"^(.*?),\s*((?:CITY|TOWN|COUNTY|VILLAGE|BOROUGH|TOWNSHIP) OF) ([^,]+)$", n, re.I)      # AYER, TOWN OF POLICE DEPARTMENT
+    m = re.match(r"^(.*?),\s*((?:CITY|TOWN|COUNTY|VILLAGE|BOROUGH|TOWNSHIP) OF) ([^,]+)$", n, re.I)      # SPRINGFIELD, TOWN OF POLICE DEPARTMENT
     if m: n = f"{m[2]} {m[1]} {m[3]}"
     if n.upper() == n or n.lower() == n:
         n = " ".join(w if re.search(r"\d", w) else w.lower() if w.lower() in ("of", "and", "the", "for", "in") and i else

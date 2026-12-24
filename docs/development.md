@@ -31,6 +31,11 @@ Add a dated section to [CHANGELOG.md](../CHANGELOG.md) before tagging.
 | pytest | the unit tests in `tests/` |
 | systemd | every unit has an `ExecStart` |
 
+`.github/workflows/channels.yml` rebuilds the police, fire and EMS channel list ([channel-list.md](channel-list.md)) at
+09:17 UTC on the 3rd of each month and replaces the one commit on the `data` branch. GitHub runs schedules only from the
+default branch, so changes to it take effect once they're on `main`. **Actions → Channel list → Run workflow** starts it by
+hand. GitHub turns schedules off in a public repository after 60 days without activity; the same page turns it back on.
+
 ## Tests
 
 ```sh
@@ -38,7 +43,8 @@ pip install -r requirements.txt pytest
 pytest -q tests
 ```
 
-The tests need numpy and pyserial, a C compiler for the fake librtlsdr, and no hardware:
+The tests need the packages in `requirements.txt`, a C compiler for the fake librtlsdr, and no hardware. Those that need
+`rtl_433` or its test recording are skipped without them. The main files:
 
 | File | Covers |
 | --- | --- |
@@ -46,10 +52,15 @@ The tests need numpy and pyserial, a C compiler for the fake librtlsdr, and no h
 | `test_iqanalyse.py` | synthetic Bluetooth, chirp and OFDM bursts classify correctly; pure noise gives no bursts; SigMF round trip |
 | `test_phy154.py` | a synthetic 802.15.4 frame at 8 MS/s decodes with a valid FCS; MAC header parsing |
 | `test_modem.py` | grouping Zigbee/Thread PANs from survey results |
-| `test_repo.py` | markdown links resolve, the page's scripts parse (`node --check`), no secrets or site-specific files are committed, firmware folders are complete |
+| `test_repo.py` | markdown links resolve, the page's scripts parse (`node --check`), no secrets or site-specific files are committed, firmware folders are complete, `deploy.sh` restarts every service that uses a changed module |
 | `test_plugins.py` | plugin registry, host-side spectra, the generic sweep plan, the simulated receiver, the generic classifier, a drop-in plugin adding a band, classifier and decoder |
 | `test_rtlsdr.py` | the RTL-SDR plugin's ctypes binding against a fake librtlsdr (`fake_librtlsdr.c`, compiled during the test) |
 | `test_supervisor.py` | end to end: the supervisor with two emulated ESP-SDR boards (`esp_emulator.py`, on pseudo-terminals) and a fake RTL-SDR; ids, band assignment, sweeps at the right frequencies, the command queue |
+| `test_catalogue.py` | the band catalogue, 902–928 MHz detectors, the rtl_433 rotation |
+| `test_channels.py` | Police & Fire: the FCC list builder, finding agencies, ranges, activity (all data invented) |
+| `test_follow.py` | follow mode against a simulated band: voices with tones, a digital channel, noise |
+| `test_audio.py`, `test_imaging.py` | demodulators, weather fax and SSTV from synthetic signals |
+| `test_mcp.py` | the MCP server over HTTP and stdio, against a simulated scanner |
 
 New decoders should come with a synthetic-signal test like the ones in `test_iqanalyse.py` and `test_phy154.py`.
 

@@ -1,8 +1,9 @@
 # ESP Air Scanner
 
-A home RF monitor built from a Raspberry Pi and cheap ESP32 chips running
-[ESP-SDR](https://github.com/karlg100/esp-sdr) (receive-only spectrum firmware). It sweeps 2.4 GHz and 5 GHz Wi-Fi,
-DECT and cellular band 41, keeps 14 days of history, and works out what is on the air. It does that with three tools:
+A home RF monitor built from a Raspberry Pi, cheap ESP32 chips running
+[ESP-SDR](https://github.com/karlg100/esp-sdr) (receive-only spectrum firmware) and, optionally, an RTL-SDR dongle. It
+sweeps 2.4 GHz and 5 GHz Wi-Fi, DECT and cellular band 41, and with the dongle anything from 24 to 1766 MHz. It keeps
+14 days of history, and works out what is on the air. It does that with three tools:
 - a spectral classifier;
 - packet decoders that run on raw I/Q;
 - the ESP32-C5's own Wi-Fi and 802.15.4 receivers.
@@ -13,6 +14,7 @@ Everything is listen-only.
   - live spectrum, waterfall and noise-floor trends per band;
   - "What's on the air" and the networks the radio hears;
   - I/Q capture on any range;
+  - with an RTL-SDR: listening to stations, and police, fire and EMS channels near you;
   - hardware status and settings.
 - **Touchscreen UI** on an Adafruit PiTFT 3.5" fitted to the Pi.
 
@@ -41,12 +43,13 @@ Everything is listen-only.
 | --- | --- |
 | Receivers | **Plug-and-play plugins** ([docs/plugins.md](docs/plugins.md)): ESP-SDR boards (original ESP32 1.85–2.85 GHz on a CH340; Seeed XIAO ESP32-C5 2.2–2.65 + 5.15–5.9 GHz on native USB) and RTL-SDR dongles (24–1766 MHz). Each plugin manages its own discovery, firmware, resets and settings. Each band is assigned to one receiver from the web page. |
 | AI assistants | An MCP server ([docs/mcp.md](docs/mcp.md)): Claude or any MCP client can query everything and do anything the web page can, over SSH or `http://…:8080/mcp` (with optional API tokens, full or read-only, made on the web page). |
-| Bands | Wi-Fi 2.4 GHz, Wi-Fi 5 GHz (UNII-1…4, DFS marked), DECT (EU + US 6.0), cellular n41; with an RTL-SDR, 433/868/915 MHz ISM and 1090 MHz ADS-B; plugins can add more. Plus *focus mode* on any range. |
+| Bands | Wi-Fi 2.4 GHz, Wi-Fi 5 GHz (UNII-1…4, DFS marked), DECT (EU + US 6.0), cellular n41; with an RTL-SDR, 433/868/915 MHz ISM, 1090 MHz ADS-B and a catalogue of opt-in bands (airband, marine, weather, FM, amateur, HF and more); your own ranges; plugins can add more. Plus *focus mode* on any range. |
 | Levels | Relative dB at fixed gain; **approximate dBm** on C5-swept bands, calibrated from the C5 modem's noise floor. |
 | Identification | Spectral classifier (Wi-Fi channels and widths, BLE, Bluetooth hopping, Zigbee/Thread, DECT, LTE/NR blocks, microwave ovens, receiver spurs). |
 | Decoders | 802.11 (OFDM L-SIG/HT/VHT/HE, legacy MAC, 802.11b DSSS), BLE advertising, IEEE 802.15.4, DECT, LTE/NR numerology. All numpy-only. |
 | Radio confirmation | The C5's own Wi-Fi receiver surveys every channel (SSIDs, BSSIDs, real channel widths, BSS colour, clients, dBm). Its 802.15.4 receiver surveys Zigbee/Thread PANs. Detections the radio confirms are marked **radio ✓**. |
 | Listening and pictures | With an RTL-SDR: AM, FM and SSB audio in the browser or on the Pi's speaker; HF weather fax and SSTV decoded to pictures; a recording schedule; Meteor-M weather-satellite passes predicted and recorded (pictures via SatDump if installed). |
+| Police & Fire | With an RTL-SDR: agencies near a ZIP code or town from FCC licences (US; elsewhere by hand or CSV), ranges made for you, and a follow mode that plays or logs whichever channel is talking, with CTCSS tones. Analog only; P25 and DMR are recognised and skipped. The location stays on the Pi. See [docs/channel-list.md](docs/channel-list.md). |
 | I/Q capture | Select a range and choose *Capture I/Q*: bursts are measured, classified and decoded, and the samples are saved as SigMF. |
 | History | SQLite with 14-day retention. Waterfall scrolls back through history, event tags, Pi Wi-Fi link tracking, "quiet Pi radio" mode. |
 | Hardware | Status chips, per-receiver settings, flashing new ESP32 boards from the web page, receiver on/off, USB power-cycle recovery. |
@@ -62,7 +65,7 @@ Everything is listen-only.
 | RTL-SDR dongle (optional): Nooelec NESDR SMArt v5 | about 24–1766 MHz | 433, 868 and 915 MHz ISM (with rtl_433 decoding), 1090 MHz ADS-B; not 2.4/5 GHz | [Amazon](https://www.amazon.com/dp/B01HA642SW) |
 | Adafruit PiTFT Plus 3.5" touchscreen (optional) | – | – | [Amazon](https://www.amazon.com/480x320-Touchscreen-Raspberry-Pi-assembled/dp/B01MZ2PMNS) |
 | Powered USB hub (recommended on a Pi 3) | – | – | [Amazon](https://www.amazon.com/Plugable-Charging-Adapter-Support-Android/dp/B005P2BY5I) |
-| 32 GB high-endurance microSD | – | [Amazon](https://www.amazon.com/SanDisk-Endurance-microSDHC-Adapter-Monitoring/dp/B07P14QHB7) |
+| 32 GB high-endurance microSD | – | – | [Amazon](https://www.amazon.com/SanDisk-Endurance-microSDHC-Adapter-Monitoring/dp/B07P14QHB7) |
 
 These links come from a search on 12 Dec 2026. They aren't affiliate links, and any equivalent part works. Notes on
 each part, and a band-by-receiver table, are in [docs/hardware.md](docs/hardware.md#shopping-list).
@@ -105,6 +108,8 @@ The server runs two ways:
 | What's on the air | `whats_on_the_air`, `detection_timeline`, `get_spectrum`, `get_channel_metrics` |
 | Networks and devices | `list_wifi_networks` (yours vs neighbours'), `list_zigbee_networks`, `list_bluetooth_devices`, `get_decoded_packets` (802.11, BLE, 802.15.4, DECT, rtl_433 sensors), `get_pi_wifi_link` |
 | Signal forensics | `set_scan_mode` (focus on a range), `capture_iq`, `list_iq_captures`, `get_iq_capture`, `demodulate` (pulses, symbols and bits), `get_iq_samples` (raw I/Q) |
+| Listening and pictures | `list_media`, `play_on_pi_speaker`, `stop_audio`, `list_pictures`, `get_picture`, `list_recordings`, `schedule_recording`, `delete_recording` |
+| Police & Fire | `find_safety_agencies`, `watch_safety_agency`, `list_safety_channels`, `follow_safety_channels` |
 | Notes | `list_events`, `add_event`, `delete_event` |
 | Control | `configure_receiver`, `assign_band`, `add_scan_range` / `delete_scan_range` (your own bands), `hardware_action`, `quiet_pi_radio`, `label_network` |
 
@@ -299,8 +304,10 @@ The full tool reference, transport details and security notes are in [docs/mcp.m
 | [docs/identification.md](docs/identification.md) | Classifier, packet decoders, modem layer (Wi-Fi + 802.15.4 surveys), dBm calibration, I/Q analysis, confidence tiers |
 | [docs/mcp.md](docs/mcp.md) | AI assistants: the MCP server (Claude Desktop, Claude Code), its tools, security |
 | [docs/api.md](docs/api.md) | HTTP API reference |
+| [docs/channel-list.md](docs/channel-list.md) | The US police, fire and EMS channel list: source, contents, limits |
 | [docs/tools.md](docs/tools.md) | Developer and bench-test scripts in `tools/` |
 | [docs/development.md](docs/development.md) | Branches, releases, CI, tests, running the page without a Pi, screenshots |
+| [docs/code-review.md](docs/code-review.md) | Code review log |
 | [docs/findings.md](docs/findings.md) | What has been seen on the air so far |
 | [CHANGELOG.md](CHANGELOG.md) | Dated summary of changes |
 | [docs/history.md](docs/history.md) | The original build log, kept verbatim |
@@ -321,10 +328,10 @@ plugins/                                 your own drop-in plugins (optional)
 firmware/<chip>/                         prebuilt ESP-SDR images used by the web page's flasher
 systemd/                                 service units
 system/                                  Pi system configuration (journald, watchdog, touch driver, PiTFT, AirPcap)
-scripts/                                 install.sh, deploy.sh, flash.py, flash-esptool.sh, build-firmware.sh
+scripts/                                 install.sh, deploy.sh, flash.py, flash-esptool.sh, build-firmware.sh, merge-db.py, build-channels.py
 tools/                                   bench tests, debugging helpers, screenshot tooling
 tests/                                   unit tests (pytest), run by CI
-.github/workflows/                       CI and releases
+.github/workflows/                       CI, releases and the monthly channel list
 docs/                                    documentation
 ```
 
