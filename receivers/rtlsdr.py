@@ -38,6 +38,11 @@ _LUT = ((_v & 0xFF) - 128).astype(np.float32) + 1j * ((_v >> 8) - 128).astype(np
 _LUT = _LUT.astype(np.complex64); del _v
 
 
+_ASYNC_CB = ctypes.CFUNCTYPE(None, ctypes.c_void_p, ctypes.c_uint32, ctypes.c_void_p)
+USB_BYTES, USB_BUFFERS = 65536, 32      # a stream's transfers: 2 MB waiting at any time, 0.4 s at 2.4 MS/s (Linux allows 16 MB)
+STALL_S = 5.0                           # no samples for this long: the dongle is gone
+
+
 class _Lib:
     """Lazy ctypes binding. AIRSCAN_LIBRTLSDR points at another library (the tests use a fake one)."""
     _lib = None
@@ -67,6 +72,9 @@ class _Lib:
         for name, args in (("rtlsdr_set_bias_tee", [vp, i32]), ("rtlsdr_set_tuner_bandwidth", [vp, u32])):   # newer versions only
             if hasattr(L, name):
                 f = getattr(L, name); f.restype = i32; f.argtypes = args
+        if hasattr(L, "rtlsdr_read_async") and hasattr(L, "rtlsdr_cancel_async"):
+            L.rtlsdr_read_async.restype = i32; L.rtlsdr_read_async.argtypes = [vp, _ASYNC_CB, vp, u32, u32]
+            L.rtlsdr_cancel_async.restype = i32; L.rtlsdr_cancel_async.argtypes = [vp]
         cls._lib = L
         return L
 
@@ -347,36 +355,56 @@ class RtlSdrReceiver(Receiver):
         return x, RATES[self.rate], raw
 
     def stream(self, fc, rate, seconds, chunk=131072):
-        """Gap-free I/Q straight from the dongle's USB stream. A reader thread keeps calling read_sync while the caller
-        works on the previous block: read_sync only moves data while it's being called, so a single thread that reads,
-        then processes, loses whatever arrives meanwhile (a quarter of it at 250 kS/s on a Pi 3)."""
-        import time, threading, queue
+        """Gap-free I/Q straight from the dongle's USB stream, in blocks of `chunk` samples. librtlsdr keeps many transfers
+        waiting (read_async), on a thread of their own, so samples have somewhere to go while Python is busy. With read_sync
+        nothing waits between two calls: now and then a few samples were lost at a block's edge, too few to notice in a
+        level or a sensor's message but enough to break what follows a signal's phase for seconds, such as weak RDS."""
+        import threading, queue
         self._set_rate(rate)
         if fc is not None: self.tune(fc)
-        q = queue.Queue(maxsize=max(8, int(4 * RATES[self.rate] / chunk)))     # ~4 s of slack
-        stop = threading.Event(); err = []
+        fs = RATES[self.rate]; size = max(512, 2 * chunk // 512 * 512); usb = min(size, USB_BYTES); want = 2 * int(seconds * fs)
+        q = queue.Queue(maxsize=max(8, int(4 * 2 * fs / usb)))              # ~4 s of slack
+        stop = threading.Event(); state = dict(got=0, lost=0, r=0)
+
+        def on_data(buf, n, _ctx):
+            if stop.is_set(): return
+            try: q.put_nowait(ctypes.string_at(buf, n)); state["got"] += n
+            except queue.Full: state["lost"] += n                           # the consumer stalled: drop rather than block USB
+            if state["got"] >= want: stop.set(); self.L.rtlsdr_cancel_async(self.dev)
+
         def reader():
-            first = True; end = time.monotonic() + seconds
             try:
-                while not stop.is_set() and time.monotonic() < end:
-                    blk = self._read(chunk, reset=first, raw="u8"); first = False
-                    try: q.put(blk, timeout=2)
-                    except queue.Full: pass                        # the consumer stalled: drop rather than block USB
-            except Exception as e: err.append(e)
-            finally:
-                try: q.put_nowait(None)
-                except queue.Full:
-                    try: q.get_nowait(); q.put_nowait(None)
-                    except (queue.Empty, queue.Full): pass
+                if hasattr(self.L, "rtlsdr_read_async"): state["r"] = self.L.rtlsdr_read_async(self.dev, cb, None, USB_BUFFERS, usb)
+                else:
+                    buf = (ctypes.c_ubyte * usb)(); got = ctypes.c_int(0)
+                    while not stop.is_set() and state["r"] >= 0 and (state["got"] == 0 or got.value):
+                        state["r"] = self.L.rtlsdr_read_sync(self.dev, buf, usb, ctypes.byref(got))
+                        if state["r"] >= 0 and got.value: on_data(ctypes.addressof(buf), got.value, None)
+            finally: state["over"] = True
+
+        def block(b):
+            a = np.frombuffer(b, np.uint8); return _LUT[a.view("<u2")], a.reshape(-1, 2)
+
+        cb = _ASYNC_CB(on_data); self.L.rtlsdr_reset_buffer(self.dev); have = bytearray(); quiet = 0.0
         t = threading.Thread(target=reader, daemon=True); t.start()
         try:
             while True:
-                blk = q.get()
-                if blk is None: break
-                yield blk
-            if err: raise err[0]
+                try: have += q.get(timeout=0.25); quiet = 0.0
+                except queue.Empty:
+                    quiet += 0.25
+                    if state.get("over") and q.empty():
+                        if stop.is_set(): break
+                        raise DeviceGone(f"the stream ended by itself ({state['r']})")       # what an unplugged dongle does
+                    if quiet >= STALL_S: raise DeviceGone("the stream stopped")
+                    continue
+                while len(have) >= size: b = bytes(have[:size]); del have[:size]; yield block(b)
+            if len(have) >= 512: yield block(bytes(have[:len(have) // 512 * 512]))
         finally:
-            stop.set(); t.join(timeout=3)
+            stop.set()
+            if t.is_alive() and hasattr(self.L, "rtlsdr_cancel_async"): self.L.rtlsdr_cancel_async(self.dev)
+            t.join(timeout=5)                                               # (cb has to live until the reader is done)
+            if t.is_alive(): raise DeviceGone("the stream doesn't stop")
+            if state["lost"]: log.warning("the scanner was too busy: %.0f ms of samples left out", state["lost"] / 2 / fs * 1000)
 
     def iq_plan(self, lo, hi):
         span = hi - lo; c = (lo + hi) / 2
