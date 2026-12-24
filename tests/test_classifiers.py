@@ -156,3 +156,18 @@ def test_one_decoded_meter_does_not_rename_a_hopping_network(monkeypatch):
     monkeypatch.setattr(web, "decoded_devices", lambda *a: [dev])
     out = web.cross_check_decoded([C._det("hop", "Hopping network", 904, 926, "likely", "x")], "ism915", 0, 1)
     assert [d["label"] for d in out] == ["SCMplus #1", "Hopping network"]
+
+
+def test_zigbee_near_the_edge_of_a_focus_range():
+    """2470-2480 MHz holds channel 25 but no room beside it to compare with: no error, and nothing in plain noise."""
+    rng = np.random.default_rng(4); n = int(10 / 0.0390625) + 1
+    M = rng.normal(0, 0.3, (40, n)); X = M + 9 + rng.normal(0, 1, (40, n))
+    d = C.classify(M, X, 2470.0, 0.0390625, None, "focus")["detections"]
+    assert not any(x["kind"] in ("error", "zigbee") for x in d), d
+
+
+def test_a_dect_base_is_listed_once():
+    f, M, X, _ = sweeps("dect", n=60)
+    fc = 1921.536; add(f, X, fc, 0.7, 15, slice(0, 45))
+    near = [x["label"] for x in run("dect", f, M, X, region="US") if x["lo"] <= fc <= x["hi"]]
+    assert len(near) == 1 and near[0].startswith("US DECT 6.0"), near

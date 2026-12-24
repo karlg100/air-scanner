@@ -400,6 +400,7 @@ def classify(mean, mx, f_lo, step, ts=None, band="wifi", aps=None, region=None, 
                         dets.append(_det("dect", lab, fc - 0.85, fc + 0.85, "likely" if seen >= 0.6 else "possible",
                                          f"narrow burst {pk - ring:.0f} dB above neighbours on the {name} grid ({fc:.3f} MHz) in {seen*100:.0f}% of sweeps — a base station beacon",
                                          seen_pct=round(seen * 100)))
+                        claim(fc - 0.9, fc + 0.9)
 
     # ---------- cellular carriers ----------
     if band == "n41":

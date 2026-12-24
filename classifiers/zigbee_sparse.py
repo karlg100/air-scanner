@@ -22,7 +22,9 @@ def find(c):
     for k, fc in ZIGBEE_CH.items():
         if not c.g.has(fc - 4.5, fc + 4.5) or any(abs(fc - b) < 1.5 for b in BLE_ADV.values()): continue
         if c.is_claimed(fc - 1, fc + 1) and any(d["kind"] == "zigbee" and d["lo"] <= fc <= d["hi"] for d in c.dets): continue
-        on = _seen(c, fc); off = max(_seen(c, fc + d).mean() for d in (-2.5, 2.5) if c.g.has(fc + d - 4.5, fc + d + 4.5))
+        beside = [fc + d for d in (-2.5, 2.5) if c.g.has(fc + d - 4.5, fc + d + 4.5)]
+        if not beside: continue                                      # the range ends too close to tell it from Bluetooth
+        on = _seen(c, fc); off = max(_seen(c, x).mean() for x in beside)
         seen = float(on.mean())
         if on.sum() < 3 or seen < 0.04 or seen < 3 * off: continue
         out.append(c.det("zigbee", f"Zigbee / Thread ch {k}?", fc - 1, fc + 1, "likely" if seen >= 0.15 else "possible",
