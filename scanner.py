@@ -20,6 +20,7 @@ import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path: sys.path.insert(0, HERE)
 
+import aircraft
 import bands as BD
 import datamodes
 import rawjobs
@@ -98,6 +99,11 @@ def meta_get(db, key, default=None):
     if not r: return default
     try: return json.loads(r[0])
     except Exception: return default
+
+
+def home_of(db):
+    """Where the scanner is, if it was told: (lat, lon) or None."""
+    return aircraft.home(dict(db.execute("SELECT key, value FROM meta WHERE key IN ('station', 'chan_loc')")))
 
 
 def meta_set(db, key, value, commit=True):
@@ -558,7 +564,7 @@ class Worker:
         makes the decodes in the decoder process, so the receiver is free meanwhile. Each half keeps a `state` (JSON) of its own between turns; fn finds decode's in state["decoded"]."""
         own_gain = getattr(fn, "gain", None) == "own"; later = getattr(fn, "decode", None)
         if later and self.ctx.pending() >= 3: return                # the decoder is behind: a recording would be thrown away
-        g0 = getattr(self.rx, "gain", None); lg = self.settings.get("listen_gain", 49.6)
+        g0 = getattr(self.rx, "gain", None); lg = self.settings.get("listen_gain", 49.6); self.rx.home = home_of(self.db)
         rtl433.learn(unknowns.rules(self.db))
         hush = BD.BANDS[b]["f_lo"] < SCREEN_NOISE_MHZ
         skey = f"listen:{self.dev}:{b}:{name}"; state = None
@@ -714,7 +720,7 @@ class Worker:
             box["due"] = items; st.update(aircraft=len(items), ts=time.time())
         try:
             if g0 is not None and lg not in (None, ""): self.rx.set_gain(float(lg))
-            self.rx.tune(float(a["mhz"]))
+            self.rx.tune(float(a["mhz"])); adsb.TRACK.home = home_of(self.db)
             adsb.receive(self.rx.stream(None, code, SESSION_MAX_S), fs, adsb.TRACK, on_block=on_block)
         except Over: pass
         finally:

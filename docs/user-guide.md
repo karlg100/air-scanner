@@ -138,6 +138,8 @@ position, altitude, speed, direction, climb, squawk and emergencies. The Decoded
   sent twice a second, callsigns every 5 s, so a callsign can take a few turns to appear.
 - **978 MHz (US):** many small aircraft use it instead of 1090 MHz, so the receiver also listens there, 3 s every 2 minutes. Ground
   stations send weather for pilots on it: airport weather, forecasts, winds, pilot reports. A station must be in line of sight.
+- **Text messages (ACARS):** with the Airband range assigned, the receiver also reads what airliners and the ground write to each other
+  near 131 MHz: departures and arrivals, weather requests, engine reports. It needs an antenna for 131 MHz (a quarter wave is 54 cm).
 - **Not every aircraft has a position:** some small ones only answer radars. Tail numbers are worked out from
   the address for US and Canadian aircraft.
 - **Antenna:** 1090 MHz travels in straight lines, so height and a view of the sky matter most. A quarter wave is 6.9 cm.
