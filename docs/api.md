@@ -69,6 +69,7 @@ Each endpoint clamps the window to its own limits.
 | `POST /api/events/delete` | JSON `{id}` | Delete a tag |
 | `POST /api/netlabel` | JSON `{kind, key, owner?, name?}` | Label a network: `kind` `ap` (key = `ap_id` from `owners.aps`), `ssid` or `bssid`; `owner` `mine`, `neighbour` or `auto`; `name` (`""` clears it) |
 | `POST /api/hw/config` | JSON `{device, key, value}` | `enabled` (receiver on/off), `bands` (assignment), `antenna` (a preset), `antenna_cm` (the length a telescopic antenna is set to, or null), or any key in that receiver's settings form (validated against the plugin's min/max; e.g. `gain`, `dwell_ms`, `raw_every`, the C5's survey intervals, the RTL-SDR's `ppm` and `bias_tee`) |
+| `POST /api/audio/start` {`mode`: `sensors`, `band`} | JSON | Stay on `ism433`, `ism315`, `sec345` or `ism868` and decode it with rtl_433 every 5 s: for 45 s, extended by `POST /api/audio/keep` {`id`}, or for `minutes` |
 | `POST /api/audio/start` | JSON `{mhz, mode?, rx?, pi?, minutes?, squelch?, decoder?}` | Start playing a station: `mode` `auto`, `am`, `wfm`, `nfm`, `usb` or `lsb`. `pi: true` plays on the Pi for `minutes`; otherwise read `/api/audio/stream`. `decoder` `wefax`, `sstv` or `auto` also makes pictures. Refused while a scheduled recording runs (`force: true` overrides) |
 | `POST /api/unknowns/capture` | JSON `{id, seconds?, n?}` | Capture an unknown signal now; then as `POST /api/iq` |
 | `POST /api/unknowns/state` | JSON `{id, state: "dismissed"\|"waiting", note?}` | Dismiss one, or queue it for a new capture |

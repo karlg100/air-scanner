@@ -326,6 +326,7 @@ summary{cursor:pointer}details>summary{padding:8px 0;font-weight:600}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition:none!important}}
 #s-data:not(:first-child){margin-top:18px}
 h2 .playb{margin-left:8px;font-weight:550}
+.dlive .mutedc,.dlive .bdlg-msg{font-size:12.5px;font-weight:400}
 
 /* ---------- aircraft map ---------- */
 .acbar{display:flex;align-items:center;gap:8px;margin:0 0 8px;flex-wrap:wrap}.acbar .sp{flex:1}

@@ -14,7 +14,7 @@ calibration source to approximate dBm. See docs/architecture.md and docs/plugins
 
 Without --driver (old systemd units), AIRSCAN_DEVICE=sdr24|sdr5 finds that ESP-SDR board on its own.
 """
-import os, sys, time, json, sqlite3, signal, logging, argparse, re, threading, shutil, subprocess
+import os, sys, time, json, queue, sqlite3, signal, logging, argparse, re, threading, shutil, subprocess
 import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -42,6 +42,7 @@ BB_KEEP = int(os.environ.get("AIRSCAN_BASEBAND_KEEP", "3"))        # recordings 
 IQ_KEEP = 40
 MIN_CYCLE_S = float(os.environ.get("AIRSCAN_MIN_CYCLE_S", "2"))   # fast receivers: don't sweep (and write) more often than this
 MAX_FAILS = 6                                                        # present but not answering this often: exit, get restarted
+SENSOR_LIVE_S = 5.0                                                  # while someone listens to a sensor band live, it is decoded this often
 AIR_LIVE_S = 5.0                                                     # while someone watches, aircraft are stored this often
 SCREEN_NOISE_MHZ = 450.0                                             # below this, the touchscreen's redraws are heard while listening
 QUIET_AFTER_S, QUIET_EVERY_S = 1200, 900                             # listened to for so long without a decode: a turn only this often
@@ -602,6 +603,7 @@ class Worker:
         if a.get("mode") == "iq": return self.run_record_iq(a, rate)
         if a.get("mode") == "follow": return self.run_follow(a)
         if a.get("mode") == "aircraft": return self.run_aircraft(a)
+        if a.get("mode") == "sensors": return self.run_sensors(a)
         mode = a.get("mode") or audio.auto_mode(a["mhz"])
         dem = audio.Demodulator(mode, squelch=a.get("squelch"))
         fc = float(a["mhz"]) - dem.offset / 1e6
@@ -735,6 +737,44 @@ class Worker:
             if g0 is not None: self.rx.set_gain(g0)
             st.update(state="stopped", ts=time.time()); meta_set(self.db, "audio_state", st)
             log.info("aircraft: stopped")
+
+    def run_sensors(self, a):
+        """Stay on one sensor band while someone waits for a remote, doorbell or sensor. The I/Q comes without gaps and is decoded
+        a few seconds at a time on another thread, so the receiver never waits for rtl_433."""
+        band = a["band"]; fc, code, fs = rtl433.live_window(self.rx, band); folder = os.path.dirname(DB_PATH)
+        g0 = getattr(self.rx, "gain", None); lg = self.settings.get("listen_gain", 49.6); hush = BD.BANDS[band]["f_lo"] < SCREEN_NOISE_MHZ
+        st = dict(id=a["id"], rx=self.dev, mode="sensors", mhz=a.get("mhz"), band=band, state="playing", started=time.time(), messages=0)
+        rtl433.learn(unknowns.rules(self.db)); q = queue.Queue(maxsize=4)
+        def decode():
+            c = open_db()
+            try:
+                while (blocks := q.get()) is not None:
+                    secs = sum(len(x) for x, _ in blocks) / fs
+                    try:
+                        decs = rtl433.decode_stream(blocks, fs, fc, flex=rtl433.flex_for(band)); listen_store(c, self.dev, band, "rtl_433", decs, secs)
+                        st["messages"] += len(decs)
+                    except Exception: log.exception("listening live on %s", band)
+            finally: c.close()
+        self.state("listening", info=f"listening live on {fc:g} MHz"); log.info("sensors: live on %s, %s", band, self.dev)
+        t = threading.Thread(target=decode, daemon=True); t.start(); watch = SessionWatch(self, a, st); blocks, n = [], 0
+        try:
+            if hush: screenctl.hold(folder, self.dev, SENSOR_LIVE_S + 10); time.sleep(HUSH_LEAD_S)
+            if g0 is not None and lg not in (None, ""): self.rx.set_gain(float(lg))
+            self.rx.tune(fc)
+            for b in self.rx.stream(None, code, SESSION_MAX_S, chunk=max(16384, int(fs / 4))):
+                blocks.append(b); n += len(b[0]); over = self.stop or watch.ended
+                if n < SENSOR_LIVE_S * fs and not over: continue
+                if hush and not over: screenctl.hold(folder, self.dev, SENSOR_LIVE_S + 10)
+                try: q.put_nowait(blocks)
+                except queue.Full: log.warning("listening live on %s: rtl_433 can't keep up, %.0f s left out", band, n / fs)
+                blocks, n = [], 0; st["ts"] = time.time()
+                if over: break
+        finally:
+            q.put(None); t.join(timeout=30); watch.close()
+            if hush: screenctl.release(folder, self.dev)
+            if g0 is not None: self.rx.set_gain(g0)
+            st.update(state="stopped", ts=time.time()); meta_set(self.db, "audio_state", st)
+            log.info("sensors: stopped, %d message(s)", st["messages"])
 
     def _same_session(self, a):
         """Still the session we started? The browser's keep-alive moves 'until'; a new station or mode restarts."""

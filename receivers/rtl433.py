@@ -29,6 +29,7 @@ LISTEN = {"ism433": [(433.92, 250e3)], "ism868": [(868.3, 1.024e6)],
 METERS, REST = (912.4, 914.8, 917.2), (903.2, 919.6, 905.5, 922.0, 907.8, 924.4, 910.1, 926.8)
 LISTEN_FAST = {"ism915": [(f, 2.4e6) for k in range(24) for f in (METERS[k % 3], REST[k % 8])]}
 NOISE_RMS = 12.0        # what the background is scaled up to, in 8-bit steps
+LIVE = ("ism433", "ism315", "sec345", "ism868")      # bands one window covers, so a receiver can stay there and miss nothing
 _turn = {}
 LEARNED = {"flex": [], "windows": []}      # decoder specs from learned classifiers (unknowns.py), and where they need listening
 # Fixed-code remotes (PT2262, EV1527 and their many clones: buttons, doorbells, door and motion sensors) send 24 bits and a sync
@@ -78,6 +79,9 @@ def scale_for(x):
 def _pick(rates, want):
     r = sorted(rates.items(), key=lambda kv: kv[1])
     return next(((k, v) for k, v in r if v >= want * 0.98), r[-1])
+
+
+def flex_for(band): return FIXED if band in FIXED_BANDS else ()
 
 
 def fixed_codes(d):
@@ -160,7 +164,13 @@ def listen(rx, band, seconds):
     fc_want, fs_want = opts[i % len(opts)]
     code, fs = _pick(rx.caps.rates, fs_want)
     fc = rx.tune(fc_want)
-    return decode_stream(rx.stream(None, code, seconds), fs, fc, flex=FIXED if band in FIXED_BANDS else ())
+    return decode_stream(rx.stream(None, code, seconds), fs, fc, flex=flex_for(band))
+
+
+def live_window(rx, band):
+    """(centre MHz, rate code, rate Hz) for staying on a band."""
+    fc, fs = LISTEN[band][0]; code, fs = _pick(rx.caps.rates, fs)
+    return fc, code, fs
 
 
 def store(db, device, band, decodes, source="rtl_433"):
