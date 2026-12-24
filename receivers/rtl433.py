@@ -173,6 +173,17 @@ def live_window(rx, band):
     return fc, code, fs
 
 
+def powers(x, fs):
+    """Power in each millisecond."""
+    n = int(fs / 1000); k = len(x) // n
+    return np.mean(np.abs(x[:k * n].reshape(k, n)) ** 2, axis=1)
+
+
+def quiet_end(p, ms=100):
+    """Whether nothing is being sent at the end of a stream with these powers(): a good place to cut it."""
+    return len(p) > ms and float(np.max(p[-ms:])) < 4 * float(np.percentile(p, 20)) + 1e-9
+
+
 def store(db, device, band, decodes, source="rtl_433"):
     """What a listener returned -> rows. Dicts with a `kind` (aircraft, station...) are decoded.py items."""
     decoded.table(db)

@@ -740,7 +740,8 @@ class Worker:
 
     def run_sensors(self, a):
         """Stay on one sensor band while someone waits for a remote, doorbell or sensor. The I/Q comes without gaps and is decoded
-        a few seconds at a time on another thread, so the receiver never waits for rtl_433."""
+        a few seconds at a time on another thread, so the receiver never waits for rtl_433. The stream is cut where nothing is being
+        sent, so no message is split, unless it never goes quiet."""
         band = a["band"]; fc, code, fs = rtl433.live_window(self.rx, band); folder = os.path.dirname(DB_PATH)
         g0 = getattr(self.rx, "gain", None); lg = self.settings.get("listen_gain", 49.6); hush = BD.BANDS[band]["f_lo"] < SCREEN_NOISE_MHZ
         st = dict(id=a["id"], rx=self.dev, mode="sensors", mhz=a.get("mhz"), band=band, state="playing", started=time.time(), messages=0)
@@ -756,18 +757,19 @@ class Worker:
                     except Exception: log.exception("listening live on %s", band)
             finally: c.close()
         self.state("listening", info=f"listening live on {fc:g} MHz"); log.info("sensors: live on %s, %s", band, self.dev)
-        t = threading.Thread(target=decode, daemon=True); t.start(); watch = SessionWatch(self, a, st); blocks, n = [], 0
+        t = threading.Thread(target=decode, daemon=True); t.start(); watch = SessionWatch(self, a, st); blocks, n, pw = [], 0, []
+        chunk = max(1, int(fs / 4) // 16384) * 16384          # the dongle reads in steps of 256 samples; any other size loses the rest
         try:
             if hush: screenctl.hold(folder, self.dev, SENSOR_LIVE_S + 10); time.sleep(HUSH_LEAD_S)
             if g0 is not None and lg not in (None, ""): self.rx.set_gain(float(lg))
             self.rx.tune(fc)
-            for b in self.rx.stream(None, code, SESSION_MAX_S, chunk=max(16384, int(fs / 4))):
-                blocks.append(b); n += len(b[0]); over = self.stop or watch.ended
-                if n < SENSOR_LIVE_S * fs and not over: continue
+            for b in self.rx.stream(None, code, SESSION_MAX_S, chunk=chunk):
+                blocks.append(b); n += len(b[0]); pw.append(rtl433.powers(b[0], fs)); over = self.stop or watch.ended
+                if not over and (n < SENSOR_LIVE_S * fs or n < 2 * SENSOR_LIVE_S * fs and not rtl433.quiet_end(np.concatenate(pw))): continue
                 if hush and not over: screenctl.hold(folder, self.dev, SENSOR_LIVE_S + 10)
                 try: q.put_nowait(blocks)
                 except queue.Full: log.warning("listening live on %s: rtl_433 can't keep up, %.0f s left out", band, n / fs)
-                blocks, n = [], 0; st["ts"] = time.time()
+                blocks, n, pw = [], 0, []; st["ts"] = time.time()
                 if over: break
         finally:
             q.put(None); t.join(timeout=30); watch.close()
