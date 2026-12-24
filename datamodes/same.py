@@ -2,7 +2,8 @@
 
 Three copies of a header, "ZCZC-WXR-TOR-025017+0030-3591830-KBOX/NWS-", as 520.83 baud tones (1 = 2083.3 Hz, 0 = 1562.5 Hz)
 on the station's audio, least significant bit first, after sixteen 0xAB bytes. The three copies are combined byte by byte,
-so one bad copy doesn't lose the alert. "NNNN" ends it."""
+so one bad copy doesn't lose the alert. There's no checksum, so every byte must be the same in at least two copies; a
+single copy isn't believed. "NNNN" ends it."""
 import re
 import numpy as np
 from . import dsp
@@ -52,11 +53,10 @@ def alerts(audio, fs):
     for g in G:
         n = max(len(b) for _, b in g); vote = bytearray()
         for k in range(n):
-            v = [b[k] for _, b in g if k < len(b)]
-            vote.append(max(v, key=v.count))
-        for b in [bytes(vote)] + [b for _, b in g]:
-            m = HEADER.search(b.decode("latin-1"))
-            if m: out.append(dict(header(m), t=round(g[0][0], 2), copies=len(g))); break
+            v = [b[k] for _, b in g if k < len(b)]; top = max(v, key=v.count)
+            vote.append(top if v.count(top) >= 2 else 0)                        # 0 never fits a header
+        m = HEADER.search(vote.decode("latin-1"))
+        if m: out.append(dict(header(m), t=round(g[0][0], 2), copies=len(g)))
     return out
 
 

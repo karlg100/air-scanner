@@ -269,6 +269,7 @@ def test_what_comes_with_screen_redraws_is_the_screen():
     m = U.screen_match(timeline(DRAWN, db=4), DRAWN); assert m["ok"] and 2 < m["rise_db"] < 5, m                                                # too weak to stand out as bursts
     assert U.screen_match(timeline(DRAWN, look=0.027, step=0.033, n=300), DRAWN)["ok"]                      # short looks at a high rate
     assert U.screen_match(timeline(DRAWN, n=27), DRAWN)["ok"]                                                # 7 s
+    assert U.screen_match(timeline(DRAWN, look=0.001, step=0.06, n=270), DRAWN)["ok"]                       # an ESP-SDR: 1 ms at a time
 
 
 # Real captures beside a Pi's touchscreen, in tenths of a dB per 5 ms: the looks with a redraw in them, and a quiet one that stands for the
@@ -298,6 +299,7 @@ def test_other_signals_are_not_taken_for_the_screen():
     r = np.random.default_rng(1); ok = lambda *a, **k: U.screen_match(timeline(*a, **k), DRAWN)["ok"]
     assert not ok([]) and not ok([], pulses=True) and not ok([0], dur=99)                              # nothing, brief pulses, there all the time
     assert not ok(np.arange(0.9, 16, 1.5)) and not ok(np.arange(0.1, 16, 0.3))           # as often at other moments; often enough to hit every redraw
+    assert not any(ok(s, look=0.001, step=0.06, n=270) for s in ([], [t + 0.4 for t in DRAWN], np.arange(0.9, 16, 1.5)))
     assert not ok([t + 0.4 for t in DRAWN])                                                       # the redraw times, but late
     even = [0.4 + 1.5 * i for i in range(11)]                                                         # a transmitter in step with the screen
     assert not U.screen_match(timeline(even), even)["ok"] and not ok(even)

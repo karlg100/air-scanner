@@ -77,6 +77,12 @@ def test_same_puts_damaged_copies_together():
     assert same.alerts(au, fs)[0]["header"] == HEADER
 
 
+def test_same_copies_that_disagree_are_no_alert():
+    fs = 31250; on_air = lambda *h: np.concatenate([S.same_audio(x, fs, 1) for x in h])
+    assert same.alerts(on_air(*(HEADER.replace("025017", c) for c in ("025017", "025037", "025057"))), fs) == []
+    assert same.alerts(on_air(HEADER), fs) == [] and len(same.alerts(on_air(HEADER, HEADER), fs)) == 1
+
+
 def test_weather_balloon():
     fr = [S.rs41_frame(number=k, height=11800 + 5 * k) for k in (1, 2, 3)]
     r = sonde.decode(S.on_air(S.rs41(fr, FS), FS, -50e3, 15, sonde.BW), FS, 403.05)
