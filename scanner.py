@@ -701,11 +701,15 @@ class Worker:
             self.rx.set_bandwidth(bw); fc = self.rx.tune(fc)
             self._iq_set(q, state="capturing", fc=fc, fs=fs, bw=bw, got=0, tried=0, started=time.time())
             log.info("I/Q dwell %.3f-%.3f MHz: LO %.3f MHz, %.3g MS/s, filter %.3g MHz, up to %d active captures in %.0f s", lo, hi, fc, fs / 1e6, bw, want, max_s)
-            caps_, idle, tried = [], [], 0
+            caps_, idle, looks, tried = [], [], [], 0; floor = np.inf
             off = ((lo + hi) / 2 - fc) * 1e6; span = max((hi - lo) * 1e6, 50e3)
+            if q.get("case"): screenctl.irregular(max_s + 1)
             t_look = time.monotonic()
             t_end = time.monotonic() + max_s          # monotonic: the Pi's clock jumps when NTP syncs after boot
-            while time.monotonic() < t_end and len(caps_) < want and tried < want * 8:
+            drawn = lambda: screenctl.redraws(looks[0][0] - 1, looks[-1][1])
+            # a case gets its whole time, so signals that come every second or two are caught; the page's captures end sooner
+            while time.monotonic() < t_end and (q.get("case") or tried < want * 8) and \
+                    (len(caps_) < want or (q.get("case") and unknowns.screen_undecided(looks, drawn()))):
                 if q.get("auto") and time.monotonic() - t_look >= 0.5:
                     t_look = time.monotonic()
                     if self.wanted(): raise Interrupted
@@ -716,7 +720,12 @@ class Worker:
                 if span < fs * 0.9: y = iqanalyse._lowpass(y, fs, span)
                 # a case's capture is decoded without anyone picking the bursts, so it averages longer: noise peaks must not pass for them
                 ps = iqanalyse._movavg(np.abs(y) ** 2, max(4, int(fs * 2e-6), int(8 * fs / span) if q.get("case") else 0))
-                if q.get("steady") or ps.max() > 6 * np.median(ps): caps_.append(dict(x=x, ts=ts))
+                med = float(np.median(ps))
+                if q.get("case") and med > 0: floor = min(floor, med); med = floor      # the quietest look so far: a burst can fill a whole look
+                on = np.flatnonzero(ps > 6 * med); burst = len(on) > 0; t0 = ts - len(x) / fs
+                looks.append((t0, ts, *((t0 + on[0] / fs, t0 + on[-1] / fs) if len(on) else (None, None))))
+                if len(caps_) >= want: continue                              # only still comparing it with the screen
+                if q.get("steady") or burst: caps_.append(dict(x=x, ts=ts))
                 elif len(idle) < 2: idle.append(dict(x=x, ts=ts))      # a couple of quiet ones as a noise reference
                 if tried % 5 == 0: self._iq_set(q, got=len(caps_), tried=tried)
         finally:
@@ -728,7 +737,9 @@ class Worker:
         iqanalyse.write_sigmf(os.path.join(IQ_DIR, q["id"]), allc, fs, fc, meta)
         self._iq_set(q, state="analysing", got=len(caps_), tried=tried)
         log.info("I/Q dwell: %d of %d captures had activity; analysing", len(caps_), tried)
-        pool(); _POOL["pending"].append(_POOL["ex"].submit(iq_store, dict(q), allc, fs, fc, meta, self.dev, DB_PATH))
+        job = dict(q)
+        if q.get("case") and looks: job.update(looks=looks, redraws=drawn())
+        pool(); _POOL["pending"].append(_POOL["ex"].submit(iq_store, job, allc, fs, fc, meta, self.dev, DB_PATH))
         return True
 
     # -- the loop --

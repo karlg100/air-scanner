@@ -15,6 +15,7 @@ sensors; the app also stops while the screen is dark.
 """
 import glob
 import os
+import random
 import re
 import shutil
 import subprocess
@@ -135,3 +136,49 @@ def set_screen(on):
         done[f"gpio{BL_GPIO}"] = _run(["pinctrl", "set", BL_GPIO, "ip", "pn"] if on else ["pinctrl", "set", BL_GPIO, "op", "dl"])
     if not done: raise RuntimeError("no backlight control found")
     return done
+
+
+# ---- when the touchscreen was redrawn: each redraw is a burst of radio noise, which unknowns.py looks for in captures ----
+REDRAWS = os.environ.get("AIRSCAN_REDRAWS", "/dev/shm/airscan-redraws")          # in memory: written with every redraw
+REDRAWS_KEEP_S = 120
+
+
+def redrawn(t, log=[]):
+    """tft.py: a redraw started at t (wall clock, like the captures' times)."""
+    log.append(t)
+    while log[0] < t - REDRAWS_KEEP_S: log.pop(0)
+    try:
+        with open(REDRAWS + ".tmp", "w") as f: f.write("\n".join(f"{x:.4f}" for x in log))
+        os.replace(REDRAWS + ".tmp", REDRAWS)
+    except OSError:
+        pass
+
+
+def redraws(t0, t1):
+    """Start times of the redraws in t0..t1; [] without a touchscreen."""
+    try:
+        with open(REDRAWS) as f: v = [float(x) for x in f.read().split()]
+    except (OSError, ValueError):
+        return []
+    return [x for x in v if t0 <= x <= t1]
+
+
+IRREGULAR_S = 0.9
+
+
+def irregular(seconds):
+    """Ask the touchscreen app to redraw at irregular moments for a while. It normally redraws every 1.5 s, and a device that
+    transmits as regularly could keep in step with that by chance; with nothing irregular can it."""
+    try:
+        with open(REDRAWS + ".irregular", "w") as f: f.write(f"{time.monotonic() + seconds:.2f}")
+    except OSError:
+        pass
+
+
+def redraw_delay():
+    """How long tft.py should put off a redraw that is due: 0, or a random time while irregular() holds."""
+    try:
+        with open(REDRAWS + ".irregular") as f: left = float(f.read()) - time.monotonic()
+    except (OSError, ValueError):
+        return 0.0
+    return random.uniform(0, IRREGULAR_S) if 0 < left < 120 else 0.0

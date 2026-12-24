@@ -157,12 +157,13 @@ class Output:
         else:
             buf = np.dstack([a[..., 2], a[..., 1], a[..., 0], np.full(a.shape[:2], 255, np.uint8)])
         rowbytes = buf.shape[1] * buf.itemsize * (1 if buf.ndim == 2 else buf.shape[2])
-        raw = np.ascontiguousarray(buf).tobytes()
+        raw = np.ascontiguousarray(buf).tobytes(); t = time.time()
         if self.stride == rowbytes:
             os.pwrite(self.fb, raw, 0)
         else:
             for y in range(buf.shape[0]):
                 os.pwrite(self.fb, raw[y * rowbytes:(y + 1) * rowbytes], y * self.stride)
+        screenctl.redrawn(t)
 
 # ---------------- touch: STMPE610 via evdev, affine calibration ----------------
 class Touch:
@@ -952,7 +953,7 @@ class App:
         return self.quiet
 
     def loop(self):
-        last = 0
+        last = 0; not_before = None
         while True:
             for kind, rx, ry in self.touch.events():
                 self.last_raw = (rx, ry); self.t_touch = time.monotonic()
@@ -961,7 +962,9 @@ class App:
             now = time.time()
             due = self.dirty and now - last > (0.08 if self.press else 0.25) or now - last > (1 if self.quiet_left() > 0 else 5)
             if due and not self.keep_quiet():
-                self.dirty = False; last = now; self.render()
+                touched = self.press or time.monotonic() - self.t_touch < TOUCH_AWAKE_S
+                if not_before is None: not_before = now + (0 if touched else screenctl.redraw_delay())
+                if now >= not_before or touched: self.dirty = False; last = now; not_before = None; self.render()
             time.sleep(0.02)
 
 def main():

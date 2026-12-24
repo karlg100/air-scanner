@@ -3,7 +3,8 @@
 The life of a case:
   waiting     the classifier can't name a signal (web.py's background pass opens a case). The scanner worker captures I/Q in the
               same cycle as the next sweep that shows the signal, so short transmissions are caught while they last
-  identified  a decoder recognised the capture: a packet with a valid checksum, a device rtl_433 knows, or a cyclic prefix
+  identified  a decoder recognised the capture: a packet with a valid checksum, a device rtl_433 knows, or a cyclic prefix.
+              Or its bursts come with the redraws of the Pi's own touchscreen, which is interference (screen_match)
   needs_ai    nothing did. The capture and everything measured from it are kept for the MCP tools (docs/unknown-signals.md)
   solved      a learned classifier names it
   dismissed   not worth it; the signal doesn't open a case again
@@ -11,15 +12,18 @@ The life of a case:
 A learned classifier is data, never code: a frequency range, what the capture has to look like, and optionally an rtl_433
 decoder spec that reads the message. So an assistant can add one over the network without being able to run anything here.
 """
-import json, os, re, subprocess, time
+import json, math, os, re, subprocess, time
 from collections import Counter
 import numpy as np
+
+import screenctl
 
 EVERY_S = float(os.environ.get("AIRSCAN_UNKNOWN_EVERY_S", "180"))      # at most one automatic capture this often per receiver
 KEEP = int(os.environ.get("AIRSCAN_UNKNOWN_KEEP", "40"))              # automatic captures kept on disk (up to ~3 MB each)
 SECONDS = (8, 12, 20)                                                  # sweeping pauses at most this long: 1st, 2nd, later tries
 BACKOFF = (300, 3600, 6 * 3600, 24 * 3600)                             # after a try that caught nothing
 MAX_OPEN = 100
+HOPPING, HOP_OPEN = ((863.0, 870.0), (902.0, 928.0)), 6                # meters and LoRa hop over dozens of channels here: a few open cases do for all
 MAX_SEGS = 8                                                           # capture segments demodulated per capture
 STATES = ("waiting", "identified", "needs_ai", "solved", "dismissed")
 OPEN = ("waiting", "needs_ai")
@@ -76,7 +80,7 @@ def observe(c, band, boxes, now=None):
     """Open or refresh a case for every unknown signal among the last minutes' detections (classify_timeline boxes)."""
     now = now or time.time(); cs = cases(c); n_open = sum(k["state"] in OPEN for k in cs)
     for b in boxes:
-        if b.get("src_band") or not (is_unknown(b) or b.get("case")) or b["t1"] < now - 300: continue
+        if b.get("src_band") or not (is_unknown(b) or b.get("case") or b.get("screen_line")) or b["t1"] < now - 300: continue
         k = match_case(cs, b["lo"], b["hi"]); lev = float(b.get("peak_db") or 10)
         if k:
             if b["t1"] <= k["last"]: continue
@@ -85,6 +89,9 @@ def observe(c, band, boxes, now=None):
                 kw.update(lo=b["lo"], hi=b["hi"], center=b["center"], level=lev, band=band, steady=int((b.get("duty") or 0) >= 0.95))
             _set(c, k["id"], **kw); k.update(kw); continue
         if n_open >= MAX_OPEN or (b.get("chunks", 1) < 2 and lev < 15): continue        # a faint one-off is as likely noise
+        hop = next((h for h in HOPPING if h[0] <= b["center"] <= h[1]), None)
+        if hop and (b.get("duty") or 0) < 0.5 and not b.get("screen_line") and \
+           sum(k["state"] in OPEN and not k["steady"] and hop[0] <= k["center"] <= hop[1] for k in cs) >= HOP_OPEN: continue
         c.execute("INSERT INTO unknown_signals (band, lo, hi, center, label, level, steady, first, last, seen, state, tries, next_try) "
                   "VALUES (?,?,?,?,?,?,?,?,?,1,'waiting',0,0)",
                   (band, b["lo"], b["hi"], b["center"], b["label"], lev, int((b.get("duty") or 0) >= 0.95), b["t0"], b["t1"]))
@@ -94,11 +101,16 @@ def observe(c, band, boxes, now=None):
 
 def annotate(dets, cs):
     """Tell detections what became of their case: its name once something identified it, else what the capture showed."""
+    line = screen_lines(cs)
     for d in dets:
-        if not is_unknown(d) and d.get("kind") != "learned": continue
+        if line and not d.get("decoded") and d.get("kind") in ("known", "unknown_burst", "learned") and line(d): d["screen_line"] = True
+        if not is_unknown(d) and d.get("kind") != "learned" and not d.get("screen_line"): continue
         k = match_case(cs, d["lo"], d["hi"])
         if not k: continue
         d["case"] = k["id"]; R = k["result"] or {}
+        if not is_unknown(d) and d.get("kind") != "learned":        # it has a name (pager, trunked radio...), but sits where the screen is heard
+            if k["state"] == "waiting": d["evidence"] = f"{d.get('evidence', '')}. It may be this Pi's touchscreen: a capture is due to check"
+            if R.get("label") != SCREEN: continue
         if k["state"] == "identified":
             d.update(label=R["label"], confidence="likely", guess=False)
             d["evidence"] = f"an I/Q capture at {k['center']:.3f} MHz identified it: {R['how']}. " + d.get("evidence", "")
@@ -181,7 +193,7 @@ def tuning(res, lo, hi):
     """Centre and filter width to demodulate at: where most of the burst time inside the selection is."""
     G = [g for g in res.get("groups") or [] if g.get("inside", True) and lo <= g["center_mhz"] <= hi]
     if not G: return (lo + hi) / 2, (hi - lo) * 1e3
-    g = max(G, key=lambda g: g["bursts"] * g["dur_us"][1])
+    g = max(G, key=lambda g: g["bursts"] * g["dur_us"][1] * 10 ** (g.get("snr_db", 0) / 10))          # the most energy: noise has many weak ones
     return g["center_mhz"], min(max(1.5 * g["bw_khz"], 50.0), (hi - lo) * 1e3)
 
 
@@ -244,6 +256,55 @@ def verdict(res, lo, hi, decs, slugs=()):
     return None
 
 
+SCREEN = "This Pi's touchscreen (interference)"
+REDRAW_S = 0.16                          # a burst that starts within this long of a redraw comes from it: the redraw takes 0.1 s
+PIXEL_MHZ = 25 / 16                      # the display's pixel clock on a Pi 5 (25 MHz SPI, 16 bits each): its noise sits on the multiples
+
+
+def screen_match(looks, redraws):
+    """Is it the Pi's own touchscreen? Each redraw sends the whole picture to the display, and a receiver beside it hears
+    that. looks: every moment the receiver looked, (start, end, burst start, burst end), the last two None when it was quiet.
+    -> what was compared, with ok when the bursts come with the redraws, far more often than others would. That takes
+    irregular redraws (screenctl.irregular): something that transmits every 1.5 s could keep in step with regular ones."""
+    drawn = lambda t: next((r for r in redraws if r - 0.02 <= t <= r + REDRAW_S), None)
+    bursts = []
+    for _, _, s, e in looks:
+        if s is None: continue
+        if bursts and (s - bursts[-1][1] < 0.05 or drawn(s) is not None and drawn(s) == drawn(bursts[-1][0])): bursts[-1][1] = e      # it goes on
+        else: bursts.append([s, e])
+    if not bursts or not redraws: return None
+    ts = np.concatenate([np.arange(a, b, 0.005) for a, b, _, _ in looks]); near = np.zeros(len(ts), bool)
+    for r in redraws: near |= (ts >= r - 0.02) & (ts <= r + REDRAW_S)
+    during = {r for r in redraws if any(a <= r + 0.05 and b >= r + 0.05 for a, b, _, _ in looks)}
+    heard = {r for r in during if any(s <= r + REDRAW_S and e >= r for s, e in bursts)}
+    n, hit, p = len(bursts), len({drawn(s) for s, _ in bursts} - {None}), float(near.mean())
+    t = np.sort([r for r in redraws if looks[0][0] - 0.5 <= r <= looks[-1][1] + 0.5]); i = np.arange(len(t))
+    uneven = len(t) >= 4 and float(np.std(t - np.polyval(np.polyfit(i, t, 1), i))) > 0.1
+    p = max(p, (REDRAW_S + 0.02) / screenctl.IRREGULAR_S)                    # the odds for a transmitter as frequent as the redraws
+    chance = sum(math.comb(n, i) * p ** i * (1 - p) ** (n - i) for i in range(hit, n + 1))
+    return dict(bursts=n, with_a_redraw=hit, redraws=len(during), redraws_heard=len(heard), chance=float(f"{chance:.2g}"),
+                ok=uneven and hit >= 3 and hit >= 0.8 * n and len(heard) >= 0.7 * len(during) and chance < 0.005)
+
+
+def screen_lines(cs):
+    """Once a capture has shown the screen's noise at one frequency: a test for the others it is heard on, or None. The noise
+    sits on multiples of the pixel clock, as this receiver's crystal reads them. Being on one proves nothing; it's worth a capture."""
+    off = []
+    for k in cs:
+        if k["state"] == "identified" and (k["result"] or {}).get("label") == SCREEN:
+            off.append(k["center"] / (max(1, round(k["center"] / PIXEL_MHZ)) * PIXEL_MHZ) - 1)
+    off = [o for o in off if abs(o) < 1e-4]
+    if not off: return None
+    step = PIXEL_MHZ * (1 + float(np.median(off)))
+    return lambda d: d.get("duty", 1) < 0.5 and abs(d["center"] - round(d["center"] / step) * step) <= min(max(0.004, (d["hi"] - d["lo"]) / 2), 0.015)
+
+
+def screen_undecided(looks, redraws):
+    """Could it be the screen, with too few bursts so far to be sure?"""
+    m = screen_match(looks, redraws) if redraws else None
+    return bool(m) and not m["ok"] and m["bursts"] < 10 and m["with_a_redraw"] >= 0.5 * m["bursts"]
+
+
 def finish(c, q, res, iq_dir):
     """A case's capture has been analysed (decoder process): try everything on it and settle the case's state."""
     k = case(c, q["case"]); R = rules(c); lo, hi = q["lo"], q["hi"]; flexed = [r for r in R if r["rule"].get("flex")]
@@ -254,12 +315,22 @@ def finish(c, q, res, iq_dir):
                rtl_433_unproven=sorted({str(d.get("model")) for d in decs if not solid(d) and d.get("model") not in slugs}) or None)
     hit = next((r for r in R if covers(r["rule"], k["center"]) and (r["rule"].get("iq") or r["rule"].get("flex")) and judge(r["rule"], feats, decs)["ok"]), None)
     v = verdict(res, lo, hi, decs, slugs); kw = dict(tries=k["tries"] + 1)
+    scr = screen_match(q["looks"], q["redraws"]) if q.get("looks") else None
+    if scr: out["screen"] = scr
+    if scr and scr["ok"] and not v: v = SCREEN, f"{scr['with_a_redraw']} of {scr['bursts']} bursts came with a redraw of the screen"
     if v: out.update(label=v[0], how=v[1])
+    durs = [g["dur_us"][1] for g in res.get("groups") or [] if g["center_mhz"] == tuning(res, lo, hi)[0]]
+    if out["summary"].startswith("a steady tone") and durs and durs[0] < 0.5 * (res.get("cap_us") or 0):
+        out["summary"] = f"bursts of about {durs[0]:.0f} µs, too short or too wide to read any data"
     if k["state"] not in ("solved", "dismissed"):                 # a person or an assistant has settled those
         if v: kw["state"] = "identified"
         elif hit: kw.update(state="solved", rule_id=hit["id"])
-        elif not S["usable"] and k["tries"] < 2 and q.get("auto"): kw["next_try"] = time.time() + BACKOFF[min(k["tries"], len(BACKOFF) - 1)]
+        elif not S["usable"]: kw["next_try"] = time.time() + BACKOFF[min(k["tries"], len(BACKOFF) - 1)]
         else: kw["state"] = "needs_ai"
+    if not S["usable"] and not v and not hit:
+        old = k["result"] or {}
+        if old.get("usable") or old.get("label"): out = old                          # an earlier capture showed more
+        elif k["state"] == "needs_ai": kw["state"] = "waiting"
     _set(c, k["id"], result=json.dumps(out, default=str), **kw); c.commit()
     if decs:                                                       # known devices show up as decoded, like the listener's finds
         from receivers import rtl433

@@ -246,3 +246,95 @@ def test_a_few_noise_pulses_of_the_right_width_dont_fit_a_rule():
     seg = lambda *w: dict(mode="ook", pulse_widths_us=[dict(us=u, n=n) for u, n in w]); q = dict(modulation="ook", pulse_us=[140, 300])
     assert U.segment_misfit(q, seg((139, 200), (302, 80), (20, 9))) is None
     assert "widths listed" in U.segment_misfit(q, seg((8, 90), (20, 70), (60, 40), (142, 5), (290, 2)))
+
+
+def timeline(starts, dur=0.098, n=60, look=0.262, step=0.27):
+    """Looks as run_iq takes them (0.26 s each at 250 kS/s), with bursts at these times."""
+    out = []
+    for i in range(n):
+        a = i * step; b = a + look; e = [(max(a, s), min(b, s + dur)) for s in starts if s < b and s + dur > a]
+        out.append((a, b, e[0][0], e[-1][1]) if e else (a, b, None, None))
+    return out
+
+
+DRAWN = [1.5 * i + d for i, d in enumerate((0.4, 0.85, 0.1, 0.6, 0.3, 0.75, 0.05, 0.5, 0.9, 0.2, 0.65))]                  # irregular, as asked for
+
+
+def test_bursts_that_come_with_screen_redraws_are_the_screen():
+    for lag in (0.0, 0.05):
+        m = U.screen_match(timeline([t + lag for t in DRAWN]), DRAWN); assert m["ok"] and m["bursts"] >= 9 and m["chance"] < 1e-5, m
+    assert U.screen_match(timeline(DRAWN, look=0.027, step=0.033, n=300), DRAWN)["ok"]
+
+
+def test_other_signals_are_not_taken_for_the_screen():
+    r = np.random.default_rng(1); ok = lambda *a, **k: U.screen_match(timeline(*a, **k), DRAWN)["ok"]
+    assert not ok([0], dur=99)                                                          # there all the time
+    assert not ok(np.arange(0.9, 16, 1.5)) and not ok(np.arange(0.1, 16, 0.3))           # as often at other moments; often enough to hit every redraw
+    even = [0.4 + 1.5 * i for i in range(11)]; step = [t + 0.05 for t in even]                              # a transmitter in step with the screen
+    assert not U.screen_match(timeline(step), even)["ok"] and not ok(step)
+    assert not ok(DRAWN[:2])                                                            # too few to tell
+    assert U.screen_match(timeline(DRAWN), []) is None                                  # no touchscreen
+    assert sum(ok(np.sort(r.uniform(0, 16, r.integers(3, 12)))) for _ in range(1000)) <= 5
+
+
+def test_other_frequencies_the_screen_is_heard_on_get_checked(db):
+    pager = lambda f: box(f - 0.012, f + 0.012, "Pager", confidence="likely")
+    assert "screen_line" not in U.annotate([pager(929.6375)], U.cases(db))[0]            # nothing known about the screen yet
+    k = a_case(db); db.execute("UPDATE unknown_signals SET state = 'identified', result = ? WHERE id = ?", (json.dumps(dict(label=U.SCREEN, how="x")), k["id"]))
+    dets = U.annotate([pager(929.6375), pager(929.2), dict(pager(931.2), duty=0.9)], U.cases(db))
+    assert [bool(d.get("screen_line")) for d in dets] == [True, False, False] and {d["label"] for d in dets} == {"Pager"}
+    U.observe(db, "ism915", dets); new = [x for x in U.cases(db) if x["state"] == "waiting"]; assert [x["center"] for x in new] == [929.6375]
+    assert "due to check" in U.annotate([pager(929.6375)], U.cases(db))[0]["evidence"]
+    db.execute("UPDATE unknown_signals SET state = 'needs_ai', result = '{}' WHERE id = ?", (new[0]["id"],)); assert U.annotate([pager(929.6375)], U.cases(db))[0]["label"] == "Pager"
+    db.execute("UPDATE unknown_signals SET state = 'identified', result = ? WHERE id = ?", (json.dumps(dict(label=U.SCREEN, how="x")), new[0]["id"]))
+    assert U.annotate([pager(929.6375)], U.cases(db))[0]["label"] == U.SCREEN
+
+
+def test_a_hopping_network_opens_only_a_few_cases(db):
+    b = [box(f, f + 0.05, "Unidentified signal (bursts)", "unknown_burst") for f in np.arange(903, 927, 1.0)]
+    U.observe(db, "ism915", b); assert len(U.cases(db)) == U.HOP_OPEN
+    U.observe(db, "ism915", [box(915.5, 915.55, "Unidentified steady signal", "unknown_burst", duty=1.0)]); assert len(U.cases(db)) == U.HOP_OPEN + 1
+
+
+def test_a_capture_too_weak_to_read_is_tried_again(db):
+    k = a_case(db); db.execute("UPDATE unknown_signals SET tries = 2"); k = U.case(db, k["id"]); k, _ = capture(db, k, None)
+    assert k["state"] == "waiting" and k["next_try"] > time.time() + 3600
+
+
+def test_a_silent_recapture_keeps_what_an_earlier_one_showed(db):
+    k = a_case(db); db.execute("UPDATE unknown_signals SET state = 'identified', result = ?", (json.dumps(dict(label=U.SCREEN, how="x", usable=8)),))
+    k, _ = capture(db, U.case(db, k["id"]), None); assert k["state"] == "identified" and k["result"]["label"] == U.SCREEN
+    assert U.annotate([box()], U.cases(db))[0]["label"] == U.SCREEN
+
+
+def test_redraws_are_irregular_only_during_a_capture(tmp_path, monkeypatch):
+    import screenctl
+    monkeypatch.setattr(screenctl, "REDRAWS", str(tmp_path / "r")); assert screenctl.redraw_delay() == 0
+    screenctl.irregular(5); d = [screenctl.redraw_delay() for _ in range(50)]; assert max(d) - min(d) > 0.4 and max(d) <= screenctl.IRREGULAR_S
+    screenctl.irregular(-1); assert screenctl.redraw_delay() == 0
+
+
+def test_the_strongest_burst_is_demodulated_not_the_most_frequent_noise():
+    g = lambda f, n, us, snr: dict(center_mhz=f, bursts=n, dur_us=[us, us, us], bw_khz=20, snr_db=snr)
+    assert U.tuning(dict(groups=[g(916.425, 60, 300.0, 9), g(916.75, 2, 8500.0, 28)]), 916.4, 917.1)[0] == 916.75
+
+
+def test_a_capture_of_the_screen_is_named_and_not_captured_again(db, monkeypatch):
+    import screenctl
+    k = a_case(db); w = worker(db, FakeRx(bursts434()), monkeypatch); quiet = caps(None, 1)[0]; loud = w.rx.c[0]; t0 = time.time() + 0.2
+    drawn = [t0 + 1.2 * i + 0.6 * (i * 7 % 10) / 10 for i in range(12)]; monkeypatch.setattr(screenctl, "redraws", lambda a, b: [t for t in drawn if a <= t <= b])
+    def look(fc, code, n):
+        a = time.time(); time.sleep(0.027); w.rx.i += 1
+        return (loud if any(t - 0.005 < a < t + 0.098 for t in drawn) else quiet)["x"][5000:11750], FS, None       # 27 ms of it
+    monkeypatch.setattr(w.rx, "capture_iq", look); w.capture_unknown("ism433", sweep())
+    k = U.case(db, k["id"]); assert k["state"] == "identified" and k["result"].get("label") == U.SCREEN, k["result"].get("screen")
+    d = U.annotate([box()], U.cases(db))[0]; assert d["label"] == U.SCREEN and not U.is_unknown(d)
+    assert U.due(db, "ism433", *(__import__("bands").BANDS["ism433"]["freq"], sweep())) is None
+
+
+def test_redraw_times_are_shared_between_processes(tmp_path, monkeypatch):
+    import screenctl
+    monkeypatch.setattr(screenctl, "REDRAWS", str(tmp_path / "r")); assert screenctl.redraws(0, 1e12) == []
+    log = []
+    for t in (1000.0, 1001.5, 1200.25): screenctl.redrawn(t, log)
+    assert screenctl.redraws(0, 1e12) == [1200.25] and screenctl.redraws(0, 1100) == []
