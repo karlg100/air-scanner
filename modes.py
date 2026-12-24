@@ -117,7 +117,7 @@ def demodulate(x, fs, known=()):
     at = (16 + 2 * np.arange(112)) * CHIP
     got = {}
     for off in (0, -1, 1, -2, 2):                                        # the preamble's best fit can be a step or two out
-        s = np.clip(i + off, 0, len(E) - SPAN)
+        s = np.clip(i + off, 0, len(hi) - 1)
         p = s[:, None] + at[:5]
         s = s[_KNOWN_DF[(E[p] > E[p + CHIP]) @ np.array([16, 8, 4, 2, 1])]]       # most noise falls out here, before the costly part
         if not len(s): continue

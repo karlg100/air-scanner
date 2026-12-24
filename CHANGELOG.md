@@ -16,6 +16,8 @@ The full narrative, with measurements and dead ends, is in [docs/history.md](doc
   forecasts, winds, pilot reports). 3 s every 2 minutes; `uat_s` = 0 turns it off.
 - **Airliners' text messages (ACARS)** near 131 MHz are read while the Airband range is assigned: tail number, flight, kind and text.
 - **Aircraft on the ground** get a position too once the scanner knows its own.
+- **Fix: a listening turn on 1090 MHz could be lost** when a message began at the very end of a recording.
+- **ACARS has its own listening time**, 8 s every 2 minutes, instead of a turn now and then among the sensor bands.
 - **Radio stations say who they are and what's playing.** With the FM band assigned to an RTL-SDR, every station's RDS is decoded: call
   sign, name, song and artist, kind of programme. With nrsc5 installed (`scripts/install-nrsc5.sh`) so is HD Radio, with the songs on
   its extra channels. Stations are read 2 MHz at a time, every 90 s (receiver settings `radio_s` and `radio_every_s`), or all at once
