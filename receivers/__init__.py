@@ -21,7 +21,7 @@ HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if HERE not in sys.path: sys.path.insert(0, HERE)
 
 log = logging.getLogger("airscan.plugins")
-BUILTIN = ["receivers.esp_sdr", "receivers.rtlsdr", "receivers.sim", "receivers.rtl433", "receivers.radio", "receivers.lightning"]
+BUILTIN = ["receivers.esp_sdr", "receivers.rtlsdr", "receivers.sim", "receivers.rtl433", "receivers.datarx", "receivers.radio", "receivers.lightning"]
 
 DRIVERS = {}          # name -> Driver instance
 CLASSIFIERS = {}      # band -> [fn]

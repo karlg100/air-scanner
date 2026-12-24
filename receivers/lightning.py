@@ -43,6 +43,20 @@ def looks(x):
     return np.partition(p / usual, len(_keep) // 2, axis=1)[:, len(_keep) // 2].astype(np.float32), usual
 
 
+def between_ticks(rise, k):
+    """Leave out the part of every millisecond in which the computer itself is noisy. USB moves data in 1 ms frames, and the
+    burst of noise that makes comes at the same moment of each (measured beside a Pi 5 at 53 MHz: 45% of the time, 9 dB up).
+    k: looks per millisecond. The rest is measured against its own, much lower, level."""
+    m = len(rise) // k
+    if m < 16: return rise
+    usual = np.median(rise[:m * k].reshape(m, k), 0)
+    ok = usual <= 1.5 * np.percentile(usual, 20)
+    ok = np.all([np.roll(ok, d) for d in range(-3, 4)], 0)                     # the edges wander a little
+    if ok.sum() < k // 4: return rise
+    ph = np.arange(len(rise)) % k
+    return np.where(ok[ph], rise / usual[ph], 1e-3).astype(np.float32)
+
+
 class Detector:
     """Feed it I/Q as it arrives; result() then says what the impulses were."""
 
@@ -56,7 +70,8 @@ class Detector:
         x = np.concatenate([self.rest, x]); r, u = looks(x)
         if u is None: self.rest = x; return
         self.rest = x[len(r) * (N // 2):]
-        self.rise.append(r); self.usual.append(u)
+        k = int(round(1e-3 / self.hop))
+        self.rise.append(between_ticks(r, k)); self.usual.append(u)
 
     def slots(self):
         """Per millisecond: the strongest rise in dB, how many looks were over the threshold; and the threshold.

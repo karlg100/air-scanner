@@ -51,6 +51,14 @@ def test_noise_and_a_transmitter_are_not_lightning():
     assert not s.result()["flashes"]
 
 
+def test_a_weak_flash_is_found_between_the_computers_own_noise():
+    def noisy():                                                       # USB frames: noise for 45% of every millisecond, 9 dB up
+        s = Scene(); n = len(s.x); on = (np.arange(n) % 2400) < 1080
+        s.x += ((s.r.standard_normal(n) + 1j * s.r.standard_normal(n)) * 12 * s.r.lognormal(0, 0.5, n // 40 + 1).repeat(40)[:n] * on).astype(np.complex64); return s
+    s = noisy(); r = s.result(); assert not r["flashes"] and r["threshold_db"] < 11
+    s = noisy(); s.flash(1.1, 14); assert len(s.result()["flashes"]) == 1
+
+
 def _switch(s): [s.imp(1 + u, 80) for u in s.r.random(150) * 0.006]
 def _dimmer(s): [s.imp(k / 120 + j * 2e-5, 80) for k in range(360) for j in range(5)]
 def _dimmer_briefly(s): [s.imp(1 + k / 120 + j * 2e-5, 80) for k in range(60) for j in range(5)]

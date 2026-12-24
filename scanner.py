@@ -21,11 +21,12 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path: sys.path.insert(0, HERE)
 
 import bands as BD
+import datamodes
 import rawjobs
 import receivers
 import screenctl
 import unknowns
-from receivers import hostdsp, radio, rtl433
+from receivers import datarx, hostdsp, radio, rtl433
 from receivers.base import DeviceGone, NotAnswering, COMMON_SETTINGS
 
 DB_PATH = os.environ.get("AIRSCAN_DB", os.path.expanduser("~/air-scanner/data/airscan.db"))
@@ -514,8 +515,10 @@ class Worker:
         shared = [(b, name, fn) for b in mine for name, fn in receivers.LISTENERS.get(b, [])
                   if not getattr(fn, "schedule", None) and getattr(fn, "available", lambda: True)()]
         secs = float(self.settings.get("listen_s") or 0); every = float(self.settings.get("listen_every_s") or 60)
-        if not secs or not shared or time.monotonic() - L["last"] < every: return
-        b, name, fn = shared[L["i"] % len(shared)]; L["i"] += 1; L["last"] = time.monotonic()
+        if not secs or time.monotonic() - L["last"] < every: return
+        shared = [j for j in shared if time.monotonic() - L.get(j[:2], float("-inf")) >= getattr(j[2], "every_s", 0)]
+        if not shared: return
+        b, name, fn = shared[L["i"] % len(shared)]; L["i"] += 1; L["last"] = L[(b, name)] = time.monotonic()
         Worker._listen_to(self, b, name, fn, secs)
 
     def listen_own(self, mine):
@@ -608,6 +611,8 @@ class Worker:
         self.state("listening", info=f"{a['mhz']:g} MHz {mode}" + (f" ({a.get('label') or a['decoder']})" if dec else ""))
         st = dict(id=a["id"], rx=self.dev, mhz=a["mhz"], mode=mode, state="playing", pi=bool(play), started=time.time(),
                   decoder=a.get("decoder"), label=a.get("label"), rec=a.get("rec"))
+        same = datamodes.same
+        alerts = same.Watch(audio.FS_AUDIO) if mode == "nfm" and any(abs(f - a["mhz"]) < 0.005 for f in same.CHANNELS) else None
         t_check = 0.0; n_out = 0; watch = SessionWatch(self, a, st, tick=tick if live else None)
         try:
             t_run = time.monotonic(); busy = 0.0; n_in = 0
@@ -616,6 +621,9 @@ class Worker:
                 pcm16 = dem.process(x); pcm = pcm16.tobytes(); n_out += len(pcm) // 2
                 if dec: dec.feed(pcm16)
                 if live: live.feed(x)
+                for al in alerts.feed(dem.disc) if alerts and dem.disc is not None else ():
+                    log.info("weather alert on %.3f MHz: %s", a["mhz"], al["summary"])
+                    al.pop("t"); rtl433.store(self.db, self.dev, "noaawx", [dict(al, ts=time.time(), freq_mhz=float(a["mhz"]))], source="SAME")
                 for i in range(0, len(pcm), 8192): sock.sendto(head + pcm[i:i + 8192], dst)
                 if play:
                     try: play.stdin.write(pcm)
@@ -796,6 +804,9 @@ class Worker:
                 if q.get("steady") or burst: caps_.append(dict(x=x, ts=ts))
                 elif len(idle) < 2: idle.append(dict(x=x, ts=ts))      # a couple of quiet ones as a noise reference
                 if tried % 5 == 0: self._iq_set(q, got=len(caps_), tried=tried)
+            data = []
+            if q.get("case") and caps_ and datamodes.covers((lo + hi) / 2) and fs <= 1.1e6 and not (q.get("auto") and self.wanted()):
+                data = datarx.identify(self.rx, fc, code)            # packets longer than one look
         finally:
             self.rx.set_bandwidth(caps.bw_max)
         if q.get("auto") and not caps_: return False
@@ -806,7 +817,8 @@ class Worker:
         self._iq_set(q, state="analysing", got=len(caps_), tried=tried)
         log.info("I/Q dwell: %d of %d captures had activity; analysing", len(caps_), tried)
         job = dict(q)
-        if q.get("case") and looks: job.update(looks=looks, redraws=drawn())
+        if q.get("case") and looks:
+            job.update(looks=looks, redraws=drawn(), data=[d for d in data if lo - 0.01 <= d["freq"] <= hi + 0.01])
         pool(); _POOL["pending"].append(_POOL["ex"].submit(iq_store, job, allc, fs, fc, meta, self.dev, DB_PATH))
         return True
 
