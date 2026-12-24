@@ -361,8 +361,11 @@ def demodulate(S, mode="auto", flex=(), **sel):
     # percentile of |FFT|^2/N bins is 0.29x the per-bin noise power, scaled to the filter bandwidth.
     xs = segment(S, cap); P = np.abs(np.fft.fft(xs)) ** 2 / max(len(xs), 1)
     n2 = float(np.percentile(P, 25)) / 0.2877 * min(1.0, bw * 1e3 / fs)
-    noise = float(np.sqrt(max(n2, 1e-12))); top = float(np.percentile(env, 98))
-    snr = 10 * np.log10(float(np.percentile(env ** 2, 95)) / max(n2, 1e-12))
+    # a 2 ms packet is a few percent of a 65 ms capture: measure the level where something is on, not over all of it
+    w = max(100e-6, 20 / (bw * 1e3)); busy = _movavg(env ** 2, max(1, int(fs_o * w))) > 5 * n2
+    act = env[busy] if np.count_nonzero(busy) > fs_o * w else env
+    noise = float(np.sqrt(max(n2, 1e-12))); top = float(np.percentile(act, 98))
+    snr = 10 * np.log10(float(np.percentile(act ** 2, 95)) / max(n2, 1e-12))
     out = dict(id=S["id"], cap=cap, label=label, center_mhz=round(cmhz, 6), bandwidth_khz=round(bw, 1), fs_hz=fs_o, decimation=D,
                t_start_us=round(a / fs * 1e6, 2), duration_us=round(len(y) / fs_o * 1e6, 1), snr_db=round(float(snr), 1))
     if snr < 10:                                           # pure noise reads ~5 dB here

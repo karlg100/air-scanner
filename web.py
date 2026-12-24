@@ -5,6 +5,7 @@ from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 import numpy as np
 import classify as clf
+import aircraft
 import antennas
 import channels
 import unknowns
@@ -265,7 +266,7 @@ def cross_check_decoded(dets, band, t0, t1):
     if len(air) > 1:                                          # one entry for the channel, not one per piece
         air[0].update(lo=min(d["lo"] for d in air), hi=max(d["hi"] for d in air), center=air[0]["decoded"][0]["freq"])
         dets[:] = [d for d in dets if not any(d is x for x in air[1:])]
-    devs = [e for e in decoded_devices(band, t0 - 120, t1 + 60) if e["kind"] not in ("station", "aircraft", "lightning")]
+    devs = [e for e in decoded_devices(band, t0 - 120, t1 + 60) if e["kind"] not in OWN_NAMES]
     if not devs: return _dets_sorted(dets)
     used = set()
     for d in dets:
@@ -280,12 +281,24 @@ def cross_check_decoded(dets, band, t0, t1):
         d["confidence"] = "decoded"; d["decoded"] = hit
         d["evidence"] = f"{hit[0]['source']} decoded {n} packet(s): " + "; ".join(
             f"{e['model']} #{e['id']}" + (f" ({e['brief']})" if e["brief"] else "") for e in hit[:4]) + ". " + d.get("evidence", "")
-    for e in devs:
-        if id(e) in used: continue
+    left = [e for e in devs if id(e) not in used]; crowd = {}
+    for e in left: crowd.setdefault((e["model"], e["freq"]), []).append(e)
+    for (model, f), es in crowd.items():                          # many of a kind on one frequency (aircraft) are one entry, not a pile
+        if len(es) < 2: continue
+        left = [e for e in left if e not in es]
+        dets.append(clf._det("decoded", f"{model} ({len(es)})", f - 0.02, f + 0.02, "decoded",
+                             f"{es[0]['source']} decoded {len(es)} at {f:.3f} MHz: " + ", ".join(str(e["id"]) for e in es[:8]) + (" and more" if len(es) > 8 else ""), decoded=es))
+    for e in left:
         dets.append(clf._det("decoded", e["model"] + (f" #{e['id']}" if e["id"] else ""), e["freq"] - 0.02, e["freq"] + 0.02, "decoded",
                              f"{e['source']} decoded {e['n']} packet(s) at {e['freq']:.3f} MHz" + (f": {e['brief']}" if e["brief"] else "") +
                              (f", RSSI {e['rssi']:.1f} dB" if e.get("rssi") is not None else "") + "; too brief to show in the sweeps", decoded=[e]))
     return _dets_sorted(dets)
+
+OWN_NAMES = ("station", "aircraft", "flight weather", "lightning")          # kinds that don't name a signal the way a sensor does
+
+def on_aircraft_channel(d, f):
+    """A detection that aircraft can be the source of: their pulses are 1-2 MHz wide and often found in pieces."""
+    return d["lo"] <= f + 0.7 and d["hi"] >= f - 0.7 and d["hi"] - d["lo"] <= 3
 
 def name_by_data(dets, band, t0, t1):
     """Signals that say who they are carry that name: a station its call sign; the aircraft channel, how many are on it."""
@@ -298,7 +311,7 @@ def name_by_data(dets, band, t0, t1):
     if air:
         f = air[0]["freq"]; txt = f"{len(air)} aircraft"
         ev = f"{sum(e['n'] for e in air)} reports decoded: " + ", ".join(e["title"] for e in air[:8]) + ("…" if len(air) > 8 else "") + ". "
-        hit = [d for d in dets if d["lo"] <= f + 0.7 and d["hi"] >= f - 0.7 and d["hi"] - d["lo"] <= 3]        # pulses 1-2 MHz wide, often found in pieces
+        hit = [d for d in dets if on_aircraft_channel(d, f)]
         for d in hit: d.update(label=txt, confidence="decoded", decoded=air[:20], evidence=ev + d.get("evidence", ""))
         if not hit: dets.append(clf._det("decoded", txt, f - 0.5, f + 0.5, "decoded", ev, decoded=air[:20]))
     return dets
@@ -306,7 +319,7 @@ def name_by_data(dets, band, t0, t1):
 def name_boxes(boxes, band, t0, t1):
     """The same for the timeline, where a sensor also names the signal it was read from."""
     air = decoded_devices(band, t0, t1, "aircraft")
-    if air and not any(b["lo"] <= air[0]["freq"] + 0.7 and b["hi"] >= air[0]["freq"] - 0.7 for b in boxes):
+    if air and not any(on_aircraft_channel(b, air[0]["freq"]) for b in boxes):
         boxes.append(dict(clf._det("decoded", "", air[0]["freq"] - 0.5, air[0]["freq"] + 0.5, "decoded", ""), t0=min(e["first"] for e in air),
                           t1=max(e["last"] for e in air) + 1, chunks=1, wide=False))
     name_by_data(boxes, band, t0, t1)
@@ -315,7 +328,7 @@ def name_boxes(boxes, band, t0, t1):
         air[0].update(lo=min(b["lo"] for b in air), hi=max(b["hi"] for b in air), center=air[0]["decoded"][0]["freq"], t0=min(b["t0"] for b in air), t1=max(b["t1"] for b in air))
         boxes[:] = [b for b in boxes if not any(b is x for x in air[1:])]
     for e in decoded_devices(band, t0, t1):
-        if e["kind"] in ("station", "aircraft", "lightning"): continue
+        if e["kind"] in OWN_NAMES: continue
         for b in boxes:
             if b.get("decoded") or b["hi"] - b["lo"] > 1.0 or b["kind"] in ("comb", "spur", "cell"): continue
             if b["lo"] - 0.03 <= e["freq"] <= b["hi"] + 0.03 and b["t0"] - 60 <= e["last"] and e["first"] <= b["t1"] + 60:
@@ -617,7 +630,7 @@ def follow_start(body):
     try: rows = channels.selected(c); c.commit()
     finally: c.close()
     fs = [r["mhz"] for r in channels.follow_list(rows)]
-    if not fs: raise ValueError("pick some analog channels first: digital ones can't be followed")
+    if not fs: raise ValueError("pick some analog, P25 or DMR channels first")
     can = {}
     for f in set(fs):
         for d in audio_receivers(f): can[d] = can.get(d, 0) + 1
@@ -629,6 +642,30 @@ def follow_start(body):
     _audio_request(req, body.get("force"))
     return dict(req, fs=31250, rx_name=(BD.RECEIVERS.get(rx) or {}).get("name", rx), channels=can[rx],
                 note="this receiver does nothing else while it follows")
+
+
+def aircraft_start(body):
+    """Stay on 1090 MHz while someone watches. The page keeps it going with /api/audio/keep; `minutes` runs without one."""
+    can = audio_receivers(1090.0)
+    if not can: raise ValueError("no receiver here can stream 1090 MHz")
+    mins = body.get("minutes"); mins = min(max(float(mins), 1), 240) if mins else None
+    req = dict(id=f"{int(time.time() * 1000) % 10**10:x}", rx=can[0], mhz=1090.0, mode="aircraft", label="Aircraft", quiet=bool(mins),
+               until=time.time() + (mins * 60 if mins else 45), started=time.time())
+    cur, _ = _audio_meta()
+    if cur and cur.get("until", 0) > time.time() and cur.get("mode") != "aircraft" and not body.get("force"):
+        raise ValueError("the receiver is in use (listening, following or recording); stop that first")
+    _audio_request(req, body.get("force"))
+    return dict(req, rx_name=(BD.RECEIVERS.get(can[0]) or {}).get("name", can[0]), note="sweeps on this receiver pause meanwhile")
+
+
+def aircraft_status():
+    """For the aircraft map: where this scanner is (if it was told), who can receive 1090 MHz, and whether someone is watching live."""
+    c = db()
+    try: m = dict(c.execute("SELECT key, value FROM meta"))
+    finally: c.close()
+    _load_rx(m); au = audio_status(); rq = au["request"] or {}; rx = BD.read_assign(m).get("adsb"); cfg = _rx_cfg(m, rx) if rx else {}
+    return dict(home=aircraft.home(m), receivers=audio_receivers(1090.0), band_rx=rx, listen_s=cfg.get("air_s", 4), every_s=cfg.get("air_every_s", 30),
+                live=dict(id=rq["id"], until=rq["until"], state=au["state"]) if rq.get("mode") == "aircraft" else None, busy=bool(rq) and rq.get("mode") != "aircraft")
 
 
 def audio_skip():
@@ -659,6 +696,7 @@ def _audio_request(req, force=False):
 def audio_start(body):
     import audio
     if body.get("mode") == "follow": return follow_start(body)
+    if body.get("mode") == "aircraft": return aircraft_start(body)
     try: mhz = float(body.get("mhz"))
     except (TypeError, ValueError): raise ValueError("mhz: the station's frequency in MHz")
     mode = (body.get("mode") or "auto").lower()
@@ -785,7 +823,8 @@ def media_page():
                   live=z > now - 400, receivers=tuners(f, f), station=near(f)) for t, mo, de, f, b, l, a, z, n, p in seen]
     keep = []                                                 # one FM station, however its centre was measured: the frequency it was seen on most
     for h in sorted(heard, key=lambda h: -h["times"]):
-        k = next((k for k in keep if h["mode"] == "wfm" and k["mode"] == "wfm" and abs(k["mhz"] - h["mhz"]) < 0.15), None)
+        k = next((k for k in keep if h["mode"] == "wfm" and k["mode"] == "wfm" and abs(k["mhz"] - h["mhz"]) < 0.15
+                  and (not (h["station"] and k["station"]) or h["station"]["title"] == k["station"]["title"])), None)       # two names are two stations
         if not k: keep.append(h); continue
         k.update(times=k["times"] + h["times"], first=min(k["first"], h["first"]), last=max(k["last"], h["last"]), live=k["live"] or h["live"],
                  peak_db=max(k["peak_db"] or 0, h["peak_db"] or 0), station=k["station"] or h["station"])
@@ -872,7 +911,7 @@ def channels_page():
     for r in sel:
         r["receiver"] = _chan_can(m, r["mhz"]); r["band"] = _chan_cover(m, r["mhz"])
         r["live"] = bool(r["last"] and r["last"] > now - 90)
-        r["playable"] = bool(r["receiver"]) and "a" in r["modes"]; r["tones"] = tones.get(r["mhz"], [])
+        r["playable"] = bool(r["receiver"]) and bool(set(r["modes"]) & set("ap")); r["followable"] = bool(r["receiver"]) and channels.followable(r["modes"]); r["tones"] = tones.get(r["mhz"], [])
     rs = [dict(key=k, lo=B["f_lo"], hi=B["f_hi"], rx=BD.read_assign(m).get(k)) for k, B in BD.BANDS.items()
           if any(r["band"] == k for r in sel)]
     au = audio_status(); fo = au["request"] if au["active"] and au["request"].get("mode") == "follow" else None
@@ -2444,7 +2483,7 @@ def hw_action(body):
 
 BUILTIN_BANDS = ("wifi", "wifi5", "dect", "n41")
 UI_DIR = os.path.join(HERE, "ui")
-UI_TYPES = {".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8"}
+UI_TYPES = {".css": "text/css; charset=utf-8", ".json": "application/json", ".js": "text/javascript; charset=utf-8"}
 
 def ui_file(path):
     """A file of the web page (/ui/name.js or .css) -> (bytes, type), or None."""
@@ -2845,6 +2884,8 @@ class H(BaseHTTPRequestHandler):
                     res = bands_catalogue()
                 elif u.path == "/api/audio":
                     res = audio_status()
+                elif u.path == "/api/aircraft":
+                    self.send(200, json.dumps(aircraft_status()), "application/json")
                 elif u.path == "/api/media":
                     res = media_page()
                 elif u.path == "/api/channels":
@@ -2936,6 +2977,7 @@ class H(BaseHTTPRequestHandler):
                 return self.send(200, json.dumps(quiet_end()), "application/json")
             if u.path == "/api/scan":
                 return self.send(200, json.dumps(scan_set(q)), "application/json")
+            if u.path == "/api/audio/keep": audio_extend(str(self._json_body().get("id"))); return self.send(200, json.dumps(audio_status()), "application/json")
             if u.path == "/api/listen/now": return self.send(200, json.dumps(listen_now(self._json_body())), "application/json")
             if u.path == "/api/audio/skip": return self.send(200, json.dumps(audio_skip()), "application/json")
             if u.path in ("/api/audio/start", "/api/audio/stop"):

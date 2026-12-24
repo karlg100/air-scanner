@@ -60,6 +60,12 @@ def test_the_scanners_own_decoders_get_their_kind_from_the_model(db):
     assert [r["line"] for r in decoded.history(db, "ham", "N0CALL-9", 0, 9, "APRS")] == ["at 2", "at 1"]
 
 
+def test_airliners_text_messages_are_not_sensors(db):
+    from receivers import rtl433
+    rtl433.store(db, "rtl", "airband", [dict(ts=1, freq_mhz=130.45, model="ACARS", id="NDEMO1", summary="NDEMO1, from the aircraft: weather")], source="ACARS")
+    assert [(e["kind"], e["id"]) for e in decoded.items(db, 0, 9)] == [("flight message", "NDEMO1")] and not decoded.items(db, 0, 9, kind="sensor")
+
+
 def test_history_lists_changes_not_repeats(db):
     decoded.store(db, "rtl0", "fm", "station", [dict(ts=t, freq_mhz=98.5, id="98.5", line="A" if t < 30 else "B") for t in (10, 20, 30, 40)])
     assert [(r["line"], r["ts"]) for r in decoded.history(db, "station", "98.5", 0, 99)] == [("B", 30), ("A", 10)]
@@ -95,8 +101,20 @@ def test_signals_carry_the_name_they_send(web):
     bits = [dict(w.clf._det("known", "x", f - .1, f + .1, "possible", ""), t0=now - 300 + k * 100, t1=now - 200 + k * 100) for k, f in enumerate((1089.8, 1090.1, 1090.3))]
     b, = w.name_boxes(bits, "adsb", now - 300, now)
     assert (b["label"], b["t0"], b["t1"], round(b["hi"] - b["lo"], 2)) == ("3 aircraft", now - 300, now, 0.7)
+    wide = [dict(w.clf._det("comb", "Interference", 1087, 1093, "possible", ""), t0=now - 300, t1=now)]
+    new = [b for b in w.name_boxes(wide, "adsb", now - 300, now) if b["label"] == "3 aircraft"]
+    assert len(new) == 1 and new[0]["t1"] > new[0]["t0"] >= now - 300          # beside a wide box, its own one still has its times
     page = w.decoded_page(now - 300, now, trail=True)
     assert {k["id"]: k["n"] for k in page["kinds"]}["aircraft"] == 3 and len(page["items"]) == 3
+
+
+def test_media_joins_one_station_but_not_two_neighbours(web):
+    w, con = web; now = time.time()
+    box = lambda f: dict(t1=now, peak_db=20, media=dict(type="audio", mode="wfm", decoder=None, mhz=f, label=f"FM station {f}"))
+    for f in (90.8, 90.9, 98.5, 98.6): w.media_record("fm", [box(f)] * 2)
+    decoded.store(con, "rtl0", "fm", "station", [dict(ts=now, freq_mhz=98.5, id="98.5", title="WXAMP"), dict(ts=now, freq_mhz=98.6, id="98.6", title="WTEST")])
+    H = w.media_page()["heard"]
+    assert len(H) == 3 and {h["station"]["title"] for h in H if h["station"]} == {"WXAMP", "WTEST"}
 
 
 def test_one_station_measured_a_bin_off_is_one_box(web, monkeypatch):

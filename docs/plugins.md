@@ -180,7 +180,8 @@ seconds every `listen_every_s`, one assigned band per turn. It calls `fn(rx, ban
 `rx.tune()`, reads `rx.stream(fc, rate, seconds)` (gap-free on an RTL-SDR, strung-together captures elsewhere) and
 returns decodes as dicts with `model`, `id`, `freq_mhz`, `ts` and any readings. They're stored in the `decodes` table,
 and `web.py` marks the matching detections **decoded ✓**. Give the function an `available()` attribute if it depends
-on an external program or on the time of day, and `every_s` if one turn in so many seconds is enough. Aircraft, stations and
+on an external program or on the time of day, and `every_s` if one turn in so many seconds is enough. `rx.home` is
+the scanner's position, (lat, lon), or None if nobody set it. Aircraft, stations and
 other things that aren't sensors are returned with a `kind`, as described in [decoded.md](decoded.md); the page then shows them
 without any change to it.
 
@@ -202,10 +203,9 @@ The built-in ones are `receivers/datarx.py` (the scanner's own decoders in `data
 [identification.md](identification.md#data-signals)) and `receivers/rtl433.py`: it pipes the I/Q as cu8 into `rtl_433 -r cu8:- -F json` for the 433, 868
 and 915 MHz bands. rtl_433 is GPL-2.0 and runs as a separate process, so nothing of it is linked in.
 
-```python
-def register(api):
-    api.add_listener("adsb", "dump1090", my_dump1090_listener)   # e.g. pipe 2 MS/s cu8 into dump1090 --ifile -
-```
+Aircraft on 1090 and 978 MHz have two more: `receivers/adsb.py` and `uat978.py` decode them themselves (`modes.py`, `uat.py`, `aircraft.py`), with no
+external program. They have schedules of their own: `listen.schedule = ("air_s", "air_every_s")` names the settings for how
+long and how often, so they don't wait for a turn among the sensor bands.
 
 Installed Python packages can register the same way, through an `airscan.plugins` entry point that names a
 `register(api)` function. `AIRSCAN_DRIVERS=esp_sdr,rtlsdr` limits which drivers run. `meta.rxd.plugins` lists what

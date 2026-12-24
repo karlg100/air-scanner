@@ -92,10 +92,16 @@ The worker knows nothing about the hardware; everything goes through the `Receiv
 | `classify.py` | Spectral classifier for stored sweeps (2.4 GHz, 5 GHz, DECT, n41, focus). |
 | `classifiers/` | One file per kind of signal, run by `classify.py`: spurs, combs, cell carriers, sparse networks, everything else. |
 | `decoded.py` | Decoded data of every kind: how decoders store it and how the page, the API and MCP read it. See [decoded.md](decoded.md). |
+| `digital/` | Digital voice, one file per system (P25, DMR): calls, who is talking, speech. See [digital-voice.md](digital-voice.md). |
 | `unknowns.py` | Signals nothing could name: cases, automatic captures, decoding attempts, learned classifiers. See [unknown-signals.md](unknown-signals.md). |
 | `rawiq.py` | OFDM presence check (cyclic prefix and STF) and the BLE advertising decoder. |
 | `phy80211.py` | 802.11 decoder: OFDM L-SIG, HT-SIG, VHT-SIG-A, HE-SIG-A, legacy MAC; 802.11b DSSS. |
 | `phy154.py` | IEEE 802.15.4 O-QPSK decoder and MAC parser. |
+| `modes.py` | Mode S / ADS-B decoder for 1090 MHz: preamble search, bit decisions, parity, message fields, positions (CPR). |
+| `aircraft.py` | Aircraft built up from those messages, with checks against false ones; tail number, country and airline from the address and callsign. |
+| `receivers/adsb.py` | The aircraft listener, on a schedule of its own. |
+| `uat.py`, `receivers/uat978.py` | The same for 978 MHz (UAT, US): decoder with Reed-Solomon repair, weather reports from ground stations, and its listener. |
+| `ui/aircraft.js`, `ui/geo.json` | The aircraft map and its outlines (made by `scripts/build-geo.py`). |
 | `phydect.py` | DECT decoder: S-field sync, A-field CRC, RFPI. |
 | `burstclass.py` | Burst inventory for raw captures; LTE/NR numerology check. |
 | `web.py` | HTTP server and JSON API, plus summaries and cross-checks: decoders, radio (Wi-Fi and 802.15.4), dBm calibration, hardware status and actions, I/Q requests. |

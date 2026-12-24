@@ -20,6 +20,7 @@ import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path: sys.path.insert(0, HERE)
 
+import aircraft
 import bands as BD
 import datamodes
 import rawjobs
@@ -41,6 +42,7 @@ BB_KEEP = int(os.environ.get("AIRSCAN_BASEBAND_KEEP", "3"))        # recordings 
 IQ_KEEP = 40
 MIN_CYCLE_S = float(os.environ.get("AIRSCAN_MIN_CYCLE_S", "2"))   # fast receivers: don't sweep (and write) more often than this
 MAX_FAILS = 6                                                        # present but not answering this often: exit, get restarted
+AIR_LIVE_S = 5.0                                                     # while someone watches, aircraft are stored this often
 SCREEN_NOISE_MHZ = 450.0                                             # below this, the touchscreen's redraws are heard while listening
 HUSH_LEAD_S = 0.7                                                    # the touchscreen looks for a hold every 0.5 s; a redraw takes 0.1
 GENERIC = ("dwell_ms", "extra_every", "raw_every")
@@ -96,6 +98,11 @@ def meta_get(db, key, default=None):
     if not r: return default
     try: return json.loads(r[0])
     except Exception: return default
+
+
+def home_of(db):
+    """Where the scanner is, if it was told: (lat, lon) or None."""
+    return aircraft.home(dict(db.execute("SELECT key, value FROM meta WHERE key IN ('station', 'chan_loc')")))
 
 
 def meta_set(db, key, value, commit=True):
@@ -554,7 +561,7 @@ class Worker:
         makes the decodes in the decoder process, so the receiver is free meanwhile. Each half keeps a `state` (JSON) of its own between turns; fn finds decode's in state["decoded"]."""
         own_gain = getattr(fn, "gain", None) == "own"; later = getattr(fn, "decode", None)
         if later and self.ctx.pending() >= 3: return                # the decoder is behind: a recording would be thrown away
-        g0 = getattr(self.rx, "gain", None); lg = self.settings.get("listen_gain", 49.6)
+        g0 = getattr(self.rx, "gain", None); lg = self.settings.get("listen_gain", 49.6); self.rx.home = home_of(self.db)
         rtl433.learn(unknowns.rules(self.db))
         hush = BD.BANDS[b]["f_lo"] < SCREEN_NOISE_MHZ
         skey = f"listen:{self.dev}:{b}:{name}"; state = None
@@ -589,6 +596,7 @@ class Worker:
         if rate not in self.rx.caps.rates: raise RuntimeError(f"this receiver has no {rate / 1e3:g} kS/s rate")
         if a.get("mode") == "iq": return self.run_record_iq(a, rate)
         if a.get("mode") == "follow": return self.run_follow(a)
+        if a.get("mode") == "aircraft": return self.run_aircraft(a)
         mode = a.get("mode") or audio.auto_mode(a["mhz"])
         dem = audio.Demodulator(mode, squelch=a.get("squelch"))
         fc = float(a["mhz"]) - dem.offset / 1e6
@@ -596,7 +604,8 @@ class Worker:
         dst = ("127.0.0.1", int(os.environ.get("AIRSCAN_AUDIO_PORT", "8091")))
         head = b"ASA1" + str(a["id"]).encode()[:16].ljust(16)
         play = pi_speaker() if a.get("pi") else None
-        dec = None
+        dec = None; dig = None
+        if mode == "nfm" and not a.get("decoder"): import digital; dig = digital.Listener()      # P25 speech instead of its buzz
         if a.get("decoder"):
             import imaging
             dec = imaging.Decoder(a["decoder"], IMG_DIR, str(a["id"]), a["mhz"],
@@ -618,7 +627,9 @@ class Worker:
             t_run = time.monotonic(); busy = 0.0; n_in = 0
             for x, _raw in self.rx.stream(fc, rate, SESSION_MAX_S, chunk=32768):
                 t_p = time.monotonic(); n_in += len(x)
-                pcm16 = dem.process(x); pcm = pcm16.tobytes(); n_out += len(pcm) // 2
+                pcm16 = dem.process(x)
+                if dig: pcm16 = dig.feed(dem.disc, pcm16, dem.open)
+                pcm = pcm16.tobytes(); n_out += len(pcm) // 2
                 if dec: dec.feed(pcm16)
                 if live: live.feed(x)
                 for al in alerts.feed(dem.disc) if alerts and dem.disc is not None else ():
@@ -634,6 +645,7 @@ class Worker:
                     st.update(load=round(busy / el, 2) if el else None, realtime=round(n_in / self.rx.caps.rates[rate] / el, 2) if el else None)
                     st.update(level_db=dem.level_db, squelch_open=dem.open if dem.squelch else None, seconds=round(n_out / audio.FS_AUDIO, 1), ts=time.time())
                     if dec: st["pictures"] = dec.status()
+                    if dig: st["digital"] = dig.text
                     if live and live.item:
                         st["station"] = {k: live.item[k] for k in ("title", "line", "fields")}; d = live.due()
                         if d: todo.append(d)
@@ -650,7 +662,7 @@ class Worker:
 
     def run_follow(self, a):
         """Follow the picked police/fire/EMS channels (follow.py): sound to the browser and/or the speaker, calls to ps_call."""
-        import channels, follow, socket
+        import channels, digital, follow, socket
         sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); dst = ("127.0.0.1", int(os.environ.get("AIRSCAN_AUDIO_PORT", "8091")))
         head = b"ASA1" + str(a["id"]).encode()[:16].ljust(16); play = pi_speaker() if a.get("pi") else None
         can = lambda f: any(lo <= f <= hi for lo, hi in self.rx.caps.ranges)
@@ -669,9 +681,10 @@ class Worker:
                 try: play.stdin.write(b); play.stdin.flush()
                 except (BrokenPipeError, OSError): play = None
         def on_call(k):
-            done.append(k); st["calls"] += 1; st["last_call"] = dict(k, name=channels.who(box["rows"], k["mhz"], k["tone"]))
+            done.append(k); st["calls"] += 1; st["last_call"] = dict(k, name=channels.who(box["rows"], k["mhz"], k["tone"], k.get("info")),
+                                                          text=digital.describe(k["kind"], k["info"]) if k.get("info") else None)
         def on_state(**k):
-            if k.get("mhz") and k.get("tone"): k["name"] = channels.who(box["rows"], k["mhz"], k["tone"])
+            if k.get("mhz") and (k.get("tone") or k.get("info")): k["name"] = channels.who(box["rows"], k["mhz"], k["tone"], k.get("info"))
             st.update(k, ts=time.time())
         watch = SessionWatch(self, a, st, tick=tick)
         self.state("listening", info="following police & fire channels"); log.info("follow: started on %s", self.dev)
@@ -687,6 +700,36 @@ class Worker:
                 except Exception: play.kill()
             st.update(state="stopped", ts=time.time()); meta_set(self.db, "audio_state", st)
             log.info("follow: stopped, %d calls", st["calls"])
+
+    def run_aircraft(self, a):
+        """Stay on 1090 MHz while someone watches the aircraft: what's heard is stored every few seconds, with no gaps."""
+        from receivers import adsb
+        code = adsb.rate(self.rx)
+        if code is None: raise RuntimeError("this receiver has no 2.4 MS/s rate (needed for aircraft)")
+        fs = self.rx.caps.rates[code]; g0 = getattr(self.rx, "gain", None); lg = self.settings.get("listen_gain", 49.6)
+        st = dict(id=a["id"], rx=self.dev, mode="aircraft", mhz=a.get("mhz"), state="playing", started=time.time(), aircraft=0, messages=0)
+        box = dict(due=None)                                 # stored on the watch's thread: a busy database must not hold up the radio
+        def tick(c):
+            items, box["due"] = box["due"], None
+            if items: rtl433.store(c, self.dev, "adsb", items, source="ADS-B")
+        self.state("listening", info="watching aircraft"); log.info("aircraft: started on %s", self.dev)
+        watch = SessionWatch(self, a, st, tick=tick); mark = dict(m=time.monotonic(), t=time.time())
+        class Over(Exception): pass
+        def on_block():
+            if self.stop or watch.ended: raise Over
+            if time.monotonic() - mark["m"] < AIR_LIVE_S: return
+            items = adsb.TRACK.report(mark["t"]); mark.update(m=time.monotonic(), t=time.time()); adsb.TRACK.forget(mark["t"])
+            box["due"] = items; st.update(aircraft=len(items), ts=time.time())
+        try:
+            if g0 is not None and lg not in (None, ""): self.rx.set_gain(float(lg))
+            self.rx.tune(float(a["mhz"])); adsb.TRACK.home = home_of(self.db)
+            adsb.receive(self.rx.stream(None, code, SESSION_MAX_S), fs, adsb.TRACK, on_block=on_block)
+        except Over: pass
+        finally:
+            watch.close()
+            if g0 is not None: self.rx.set_gain(g0)
+            st.update(state="stopped", ts=time.time()); meta_set(self.db, "audio_state", st)
+            log.info("aircraft: stopped")
 
     def _same_session(self, a):
         """Still the session we started? The browser's keep-alive moves 'until'; a new station or mode restarts."""
@@ -782,7 +825,7 @@ class Worker:
             if q.get("case"): screenctl.irregular(max_s + 1)
             t_look = time.monotonic()
             t_end = time.monotonic() + max_s          # monotonic: the Pi's clock jumps when NTP syncs after boot
-            drawn = lambda: screenctl.redraws(looks[0][0] - 1, looks[-1][1])
+            drawn = lambda: screenctl.redraws(looks[0][0] - 1, time.time())
             # a case gets its whole time, so signals that come every second or two are caught; the page's captures end sooner
             while time.monotonic() < t_end and (q.get("case") or tried < want * 8) and \
                     (len(caps_) < want or (q.get("case") and unknowns.screen_undecided(looks, drawn()))):
@@ -794,12 +837,12 @@ class Worker:
                 x = x.astype(np.complex64); ts = time.time()
                 y = x * np.exp(-2j * np.pi * off * np.arange(len(x)) / fs).astype(np.complex64)
                 if span < fs * 0.9: y = iqanalyse._lowpass(y, fs, span)
-                # a case's capture is decoded without anyone picking the bursts, so it averages longer: noise peaks must not pass for them
-                ps = iqanalyse._movavg(np.abs(y) ** 2, max(4, int(fs * 2e-6), int(8 * fs / span) if q.get("case") else 0))
+                # filtered to a narrow span, neighbouring samples are alike: average over several independent ones, or noise peaks pass for bursts
+                ps = iqanalyse._movavg(np.abs(y) ** 2, max(4, int(fs * 2e-6), int(8 * fs / span)))
                 med = float(np.median(ps))
                 if q.get("case") and med > 0: floor = min(floor, med); med = floor      # the quietest look so far: a burst can fill a whole look
                 on = np.flatnonzero(ps > 6 * med); burst = len(on) > 0; t0 = ts - len(x) / fs
-                looks.append((t0, ts, *((t0 + on[0] / fs, t0 + on[-1] / fs) if len(on) else (None, None))))
+                looks.append(unknowns.levels(y, fs, t0))
                 if len(caps_) >= want: continue                              # only still comparing it with the screen
                 if q.get("steady") or burst: caps_.append(dict(x=x, ts=ts))
                 elif len(idle) < 2: idle.append(dict(x=x, ts=ts))      # a couple of quiet ones as a noise reference
@@ -809,7 +852,9 @@ class Worker:
                 data = datarx.identify(self.rx, fc, code)            # packets longer than one look
         finally:
             self.rx.set_bandwidth(caps.bw_max)
-        if q.get("auto") and not caps_: return False
+        if q.get("auto") and not caps_:                             # nothing that stands out, unless it's the screen: that can be too weak to
+            m = unknowns.screen_match(looks, drawn()) if looks else None
+            if not (m and m["ok"]): return False
         allc = caps_ + idle
         meta = dict(hw=f"{caps.chip} ({self.drv.title})", lo=lo, hi=hi, gain=getattr(self.rx, "gain", None), bw=bw, tried=tried,
                     active=len(caps_), device=self.dev)

@@ -177,11 +177,11 @@ function toneRow(r){
     return `<button class="stone" data-stone="${r.id}" data-t="${on ? "" : t[0]}" aria-pressed="${!!on}">${t[0].toFixed(1)}${t[1] ? ` · ${t[1]}×` : ""}</button>`; }).join(" ")}</div>` : "";
 }
 function renderFollow(){
-  const F = SAF.following, el = $("#s-fol"), n = SAF.selected.filter(r => r.playable && !r.mute && !r.steady).length;
+  const F = SAF.following, el = $("#s-fol"), n = SAF.selected.filter(r => r.followable && !r.mute && !r.steady).length;
   el.hidden = !SAF.selected.length;
   if (!F) {
     if (el.dataset.m === "off" + n) return; el.dataset.m = "off" + n; el.classList.remove("talk");
-    el.innerHTML = `<div class="big">Follow your channels<small>Stops on whichever is talking, like a scanner radio. ${n ? `${n} channel${n === 1 ? "" : "s"}.` : "None of these can be followed: it needs analog channels a receiver here can tune."} The dongle's other bands, meters and sensors included, pause meanwhile.</small></div>
+    el.innerHTML = `<div class="big">Follow your channels<small>Stops on whichever is talking, like a scanner radio. ${n ? `${n} channel${n === 1 ? "" : "s"}.` : "None of these can be followed: it needs analog, P25 or DMR channels a receiver here can tune."} The dongle's other bands, meters and sensors included, pause meanwhile.</small></div>
       <button class="btn go" id="s-go"${n ? "" : " disabled"}>▶ Follow</button>
       <select id="s-out" aria-label="Where to play"><option value="here">Play here</option><option value="pi">Play on the Pi, 1 hour</option><option value="log1">Only log calls, 1 hour</option><option value="log8">Only log calls, 8 hours</option></select>
       <span class="sfmsg" id="s-folmsg"></span>`;
@@ -191,13 +191,13 @@ function renderFollow(){
   const where = F.request.quiet ? "only logging" : F.request.pi ? "on the Pi" : P.sess && P.sess.id === F.request.id ? "playing here" : "playing in another browser";
   const last = S.last_call;
   const err = S.state === "error" ? S.error : "";
-  el.innerHTML = `<div class="big">${err ? "Couldn't follow" : on ? esc(S.name) : "Listening for a call…"}<small>${err ? esc(err) : on ? `${sfreq(S.mhz)}${S.tone ? " · tone " + S.tone.toFixed(1) : ""}${talk ? "" : " · waiting for a reply"}` :
-      `${S.channels != null ? `${S.channels} channels, each checked every ${Math.max(0.1, S.round_s || 0).toFixed(1)} s` : "starting"}${S.resting ? ` · ${S.resting} resting` : ""}`}${last && !on ? `<br>Last: ${esc(last.name)}, ${agoT(last.start + last.secs)}` : ""}<br>${where}${F.request.pi || F.request.quiet ? " until " + new Date(F.request.until * 1000).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"}) : ""}</small></div>
+  el.innerHTML = `<div class="big">${err ? "Couldn't follow" : on ? esc(S.name) : "Listening for a call…"}<small>${err ? esc(err) : on ? `${sfreq(S.mhz)}${S.text ? " · " + esc(S.text) : S.tone ? " · tone " + S.tone.toFixed(1) : ""}${talk ? "" : " · waiting for a reply"}` :
+      `${S.channels != null ? `${S.channels} channels, each checked every ${Math.max(0.1, S.round_s || 0).toFixed(1)} s` : "starting"}${S.resting ? ` · ${S.resting} resting` : ""}`}${last && !on ? `<br>Last: ${esc(last.name)}, ${agoT(last.start + last.secs)}${last.text ? " · " + esc(last.text) : ""}` : ""}<br>${where}${F.request.pi || F.request.quiet ? " until " + new Date(F.request.until * 1000).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"}) : ""}</small></div>
     ${on ? `<button class="btn" id="s-skip">Skip</button>` : ""}<button class="btn" id="s-end">■ Stop</button>`;
 }
 function renderCalls(){
   const C = SAF.calls || []; $("#s-callbox").hidden = !C.length;
-  $("#s-calls").innerHTML = C.map(c => `<div class="scall"><span><b>${esc(c.name)}</b> ${sfreq(c.mhz)}${c.tone ? " · " + c.tone.toFixed(1) : ""}${c.kind !== "analog" ? ` · ${esc(c.kind)}, not playable` : ""}</span><span>${Math.max(1, Math.round(c.secs))} s · ${agoT(c.start)}</span></div>`).join("");
+  $("#s-calls").innerHTML = C.map(c => `<div class="scall"><span><b>${esc(c.name)}</b> ${sfreq(c.mhz)}${c.tone ? " · " + c.tone.toFixed(1) : ""}${c.text ? `<br><span class="sub">${esc(c.text)}</span>` : c.kind !== "analog" ? ` · ${esc(c.kind)}` : ""}${c.kind === "DMR" ? `<span class="sub"> · no sound for DMR</span>` : ""}</span><span>${Math.max(1, Math.round(c.secs))} s · ${agoT(c.start)}</span></div>`).join("");
 }
 function renderSafety(){
   const d = SAF.data, L = SAF.location; renderFollow(); renderCalls();
@@ -217,8 +217,8 @@ function renderSafety(){
   put($("#s-sel"), S.map(r => {
     const mode = [...r.modes].map(m => SAF.modes[m]).join(" or "), sh = same[r.mhz].filter(a => a !== r.agency);
     const st = r.live ? `<span class="mst on">on now</span>` : r.last ? `heard ${agoT(r.last)} · ${r.n}×` : r.steady ? "always on: data or interference" : r.band ? "not heard yet" : r.receiver ? "not swept" : "no receiver here tunes it";
-    return `<div class="srow${r.live ? " live" : ""}${r.mute ? " muted" : ""}"><div><b>${esc(r.agency)}</b> ${SCAT(r.cat)}<div class="sub">${sfreq(r.mhz)} · ${esc(mode)}${r.tone ? " · tone " + esc(r.tone) : ""}${sh.length ? " · shared with " + esc(sh.join(", ")) : ""}</div><div class="sub">${st}${r.mute ? " · skipped when following" : ""}</div>${toneRow(r)}</div>
-      <div class="act">${r.playable ? playBtn({type: "audio", mode: "nfm", mhz: r.mhz, label: r.agency, what: "Listen to this channel", playable: true}) : r.receiver ? `<span class="sfmsg">can't play ${esc(mode)}</span>` : ""}${r.playable ? `<button class="rm" data-smute="${r.id}" aria-pressed="${!!r.mute}" title="${r.mute ? "Following skips this channel: tap to include it" : "Skip this channel when following"}" aria-label="${r.mute ? "Include" : "Skip"} ${esc(r.agency)} ${sfreq(r.mhz)} when following">${icon(r.mute ? "mute" : "vol")}</button>` : ""}<button class="rm" data-srm="${r.id}" aria-label="Remove ${esc(r.agency)} ${sfreq(r.mhz)}">${icon("x")}</button></div></div>`;
+    return `<div class="srow${r.live ? " live" : ""}${r.mute ? " muted" : ""}"><div><b>${esc(r.agency)}</b> ${SCAT(r.cat)}<div class="sub">${sfreq(r.mhz)} · ${esc(mode)}${r.tone ? (/NAC/i.test(r.tone) ? " · " : " · tone ") + esc(r.tone) : ""}${sh.length ? " · shared with " + esc(sh.join(", ")) : ""}</div><div class="sub">${st}${r.mute ? " · skipped when following" : ""}</div>${toneRow(r)}</div>
+      <div class="act">${r.playable ? playBtn({type: "audio", mode: "nfm", mhz: r.mhz, label: r.agency, what: "Listen to this channel", playable: true}) : r.receiver ? `<span class="sfmsg">can't play ${esc(mode)}</span>` : ""}${r.followable ? `<button class="rm" data-smute="${r.id}" aria-pressed="${!!r.mute}" title="${r.mute ? "Following skips this channel: tap to include it" : "Skip this channel when following"}" aria-label="${r.mute ? "Include" : "Skip"} ${esc(r.agency)} ${sfreq(r.mhz)} when following">${icon(r.mute ? "mute" : "vol")}</button>` : ""}<button class="rm" data-srm="${r.id}" aria-label="Remove ${esc(r.agency)} ${sfreq(r.mhz)}">${icon("x")}</button></div></div>`;
   }).join("") || `<span class="mutedc">None yet. ${d.ready ? (L ? "Add agencies from the list below." : "Set your location to see the agencies near you.") : ""} The scanner then watches their channels, and the ones it hears move to the top.</span>`);
 }
 function renderNear(){

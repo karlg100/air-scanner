@@ -5,6 +5,7 @@
   same.py    weather radio alerts (SAME headers)
   sonde.py   weather balloons (Vaisala RS41)
   pager.py   POCSAG and FLEX pagers: which transmitter, speed and pager numbers, never the messages
+  acars.py   text messages between airliners and the ground
   ais.py     ships and coast stations (AIS)
 
 Every decoder is a function decode(x, fs, fc_mhz) -> [dict], one dict per message whose checksum is right: `model`, `id`,
@@ -12,9 +13,9 @@ Every decoder is a function decode(x, fs, fc_mhz) -> [dict], one dict per messag
 receivers/datarx.py listens on their channels, and an unknown signal at
 their frequencies is tried on all of them.
 """
-from . import aprs, same, sonde, pager, ais
+from . import aprs, same, sonde, pager, ais, acars
 
-ALL = (aprs, same, sonde, pager, ais)
+ALL = (aprs, same, sonde, pager, ais, acars)
 
 
 def covers(mhz):

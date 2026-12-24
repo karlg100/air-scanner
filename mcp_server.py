@@ -427,7 +427,7 @@ HOW_TO = """1. Read `captures[].features`: each entry is one demodulated capture
    get_iq_samples for your own analysis. capture_unknown_signal takes a fresh, longer capture.
 3. Compare packets: fixed bits are the preamble, sync and device ID; changing ones are counters, readings and checksums. An electrical
    source (switching supply, motor, display) has a regular pattern and no packet structure: say so rather than force a decode.
-   `result.screen` compares the bursts with the redraws of the Pi's own touchscreen, a known source; `ok` means they match.
+   `result.screen` compares the level during redraws of the Pi's own touchscreen, a known source, with all other moments; `ok` means it's the screen.
 4. test_classifier with a rule for this signal, until it fits here and leaves other cases alone. Then save_classifier.
    If it isn't worth naming, resolve_unknown_signal with state dismissed. Report what is measured and what is inferred."""
 
@@ -592,19 +592,21 @@ def t_read_radio(a):
 
 @tool("list_safety_channels", "Police, fire and EMS channels being watched", "The channels picked on the Police & Fire page, most recently "
       "heard first: agency, frequency, analog or digital, when a signal was last seen there and how often, and which band sweeps it. "
-      "Analog ones can be played with play_on_pi_speaker (mode nfm). A signal means the frequency was busy, not who was talking.")
+      "Analog and P25 ones can be played with play_on_pi_speaker (mode nfm). A signal means the frequency was busy, not who was talking. "
+      "recent_calls are calls caught by following: analog ones with their tone, P25 and DMR ones with talkgroup (tg), radio number (unit), "
+      "network code (nac, cc), whether they were encrypted (enc), and system and site for a trunked system's control channel.")
 def t_list_safety(a):
     r = api("GET", "/api/channels")
     return dict(location_set=bool(r["location"]), list_downloaded=r["data"]["ready"], channels=[
-        dict({k: x[k] for k in ("id", "mhz", "agency", "state", "cat", "tone", "receiver", "band", "live", "playable")},
+        dict({k: x[k] for k in ("id", "mhz", "agency", "state", "cat", "tone", "receiver", "band", "live", "playable", "followable")},
              modes=[r["modes"][m] for m in x["modes"]], times_heard=x["n"], last_heard=iso(x["last"]) if x["last"] else None,
              always_on=bool(x["steady"]), tones_heard=x["tones"], skipped_when_following=bool(x["mute"])) for x in r["selected"]],
-        following=r["following"], recent_calls=[dict({k: x[k] for k in ("mhz", "name", "secs", "tone", "kind", "played")}, at=iso(x["start"])) for x in r["calls"]])
+        following=r["following"], recent_calls=[dict({k: x[k] for k in ("mhz", "name", "secs", "tone", "kind", "played", "info")}, at=iso(x["start"])) for x in r["calls"]])
 
 
 @tool("follow_safety_channels", "Follow police and fire channels", "Keep the dongle on the channels picked on the Police & Fire page and stop on "
-      "whichever talks, like a scanner radio. output 'log' records only which channel was used, when, for how long and with which "
-      "tone (see recent_calls in list_safety_channels); 'pi_speaker' also plays it at the Pi. The receiver's other bands pause "
+      "whichever talks, like a scanner radio. output 'log' records only which channel was used, when, for how long, with which "
+      "tone, and for P25 and DMR who was talking (see recent_calls in list_safety_channels); 'pi_speaker' also plays it at the Pi. The receiver's other bands pause "
       "until it ends or stop_audio is called.",
       dict(minutes=dict(type="number", description="1-1440, default 60"), output=dict(type="string", enum=["log", "pi_speaker"])), [],
       read_only=False, idempotent=False)

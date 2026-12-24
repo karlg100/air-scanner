@@ -124,6 +124,26 @@ Meteor-M) or video (TV channels, which are digital and can't be shown here).
 - What's heard is updated every minute from the bands being swept (stored in the `media_seen` table). The page also
   opens at `…:8080/#media`.
 
+### Aircraft
+
+With 1090 MHz assigned to a streaming receiver such as an RTL-SDR, the scanner decodes what aircraft transponders send: callsign,
+position, altitude, speed, direction, climb, squawk and emergencies. The Decoded page lists them, with a map.
+
+- **The map** is an outline map that comes with the scanner, so nothing about you or the aircraft leaves it. Scroll or pinch to zoom,
+  drag to move, click an aircraft for its details; **Fit** shows all of them again. Colour is altitude; a line is where it has been;
+  faded ones haven't been heard for 3 minutes. Red is an emergency.
+- **Distances** need the scanner's position: set it under Recordings, Weather satellites, or pick a place on the Police & Fire page.
+- **Watch live** keeps the receiver on 1090 MHz while you look, with a new position every 5 seconds. Its other bands wait. Otherwise it
+  listens 4 s every 30 s (**Aircraft listen time** and **every** in the receiver's settings; 0 turns it off). Positions and speeds are
+  sent twice a second, callsigns every 5 s, so a callsign can take a few turns to appear.
+- **978 MHz (US):** many small aircraft use it instead of 1090 MHz, so the receiver also listens there, 3 s every 2 minutes. Ground
+  stations send weather for pilots on it: airport weather, forecasts, winds, pilot reports. A station must be in line of sight.
+- **Text messages (ACARS):** with the Airband range assigned, the receiver also reads what airliners and the ground write to each other
+  near 131 MHz: departures and arrivals, weather requests, engine reports. It needs an antenna for 131 MHz (a quarter wave is 54 cm).
+- **Not every aircraft has a position:** some small ones only answer radars. Tail numbers are worked out from
+  the address for US and Canadian aircraft.
+- **Antenna:** 1090 MHz travels in straight lines, so height and a view of the sky matter most. A quarter wave is 6.9 cm.
+
 ### Police & Fire page
 **Police & Fire** finds the public-safety channels near you and watches them.
 
@@ -133,8 +153,8 @@ Meteor-M) or video (TV channels, which are digital and can't be shown here).
    town shows only "Local government", its police or fire channels are probably among those: tick them and see what is heard.
 4. The scan ranges are made, merged and removed for you. Each one adds a fraction of a second to the dongle's sweep.
 
-**Your channels** lists what was heard last at the top. ▶ **Listen** plays analog channels. Digital, trunked and encrypted
-systems show activity at most. "Heard" means a signal was on that frequency during a sweep: the dongle visits each range for a
+**Your channels** lists what was heard last at the top. ▶ **Listen** plays analog and P25 channels. DMR calls
+show who is talking, without sound; encrypted calls are only labelled ([digital-voice.md](digital-voice.md)). "Heard" means a signal was on that frequency during a sweep: the dongle visits each range for a
 moment, so short calls are missed, and another agency sharing the frequency counts too.
 
 **▶ Follow** turns the dongle into a scanner radio: it checks every picked channel several times a second, stops on one that
@@ -145,7 +165,8 @@ comes on the air, waits 2.5 s for a reply, and moves on. Play it in this browser
 - The speaker on a channel leaves it out. **Skip** leaves the current one for a minute.
 - **Tones:** many agencies send a steady low tone (CTCSS, "PL") under the speech, and neighbours sharing a frequency use
   different ones. The tones heard are shown on each channel; tap one to play only calls carrying it (they start about a second late).
-- P25 and DMR are recognised, logged and skipped. Other digital modes may buzz for a moment.
+- P25 calls play like analog ones, with talkgroup and radio number. DMR and encrypted calls are logged with what they say about
+  themselves, then left. Other digital modes may buzz for a moment.
 - The first instant of a call is lost, and only one channel plays at a time.
 
 Outside the US, or for anything missing, use **Add your own**: a frequency and a name, or a CSV file with a frequency column
