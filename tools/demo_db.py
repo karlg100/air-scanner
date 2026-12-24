@@ -5,12 +5,13 @@
   AIRSCAN_DB=/tmp/demo/airscan.db AIRSCAN_HTTP_PORT=8099 python3 web.py
 
 Three receivers (two ESP32s and an RTL-SDR) with plausible sweeps of nine bands, networks with invented names, Bluetooth
-devices, sensors, event tags and an I/Q capture. --live keeps adding sweeps so the page behaves as it does on a running scanner.
+devices, sensors, aircraft, station names with songs, a thunderstorm, event tags and an I/Q capture. --live keeps adding sweeps so the page behaves as it does on a running scanner.
 """
 import argparse, json, os, sys, time
 import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.dirname(HERE))
+import decoded
 RNG = np.random.default_rng(7)
 APS = [("Lighthouse", "02:00:5e:10:00:01", 6, 36, -47, "Office"), ("Lighthouse", "02:00:5e:77:20:11", 11, 149, -58, "Garden"), ("Harbor Cafe", "06:31:c0:20:00:01", 1, 44, -71, None),
        ("Maple 12", "0a:52:7d:30:00:01", 6, 157, -77, None), ("Birdhouse", "0e:73:19:40:00:01", 1, 100, -80, None), ("printer-setup", "12:94:e4:50:00:01", 11, None, -66, None)]
@@ -104,6 +105,28 @@ def survey(ch, five, ts):
     return dict(totals=dict(frames=300, bad_fcs=12, data=140, noise_floor=-96, formats={}), bss=bss, addrs=addrs, dwell_ms=250)
 
 
+PLANES = [("a00001", "DEMO101", 35000, 451, 268, 0), ("a00002", "DEMO22", 11200, 288, 41, -1300), ("a00003", "", 24000, 402, 182, 0), ("a00004", "DEMO7", 3400, 160, 310, -700), ("a00005", "NDEMO5", 2300, 98, 95, 0)]
+SONGS = ["The Placeholders, Example Song", "Lorem Quartet, Dolor Sit", "Sample Rate, Nyquist Nights", "The Test Patterns, Colour Bars"]
+STATIONS = [(92.9, "WDEMO", "Public radio", False), (98.5, "WXAMP", "Rock", True), (105.7, "WTEST", "Country", True)]
+
+
+def decoded_rows(db, t, prev):
+    """Aircraft, station names with songs, and a thunderstorm: made up, for the Decoded page."""
+    due = lambda s: int(t / s) != int(prev / s)
+    if due(30):
+        up = [(a, k) for k, a in enumerate(PLANES) if (t / 900 + k * .37) % 1 < .6]
+        decoded.store(db, "rtl", "adsb", "aircraft", [dict(ts=t, freq_mhz=1090.0, id=i, title=c or i.upper(), line=f"{alt:,} ft, {kt} kt, heading {hd}°", rssi=-8.0 - 3 * k,
+                      fields={"Callsign": c, "Address": i.upper(), "Altitude": f"{alt:,} ft", "Speed": f"{kt} kt", "Heading": f"{hd}°", "Climb": f"{cl} ft/min" if cl else ""},
+                      data=dict(altitude_ft=alt, speed_kt=kt, track=hd, climb_fpm=cl), lat=round(10 + k * .1 + (t % 900) / 9000, 4), lon=round(-150 + k * .15, 4)) for (i, c, alt, kt, hd, cl), k in up])
+    if due(200):
+        for k, (f, name, genre, song) in enumerate(STATIONS):
+            s = SONGS[(int(t / 200) + k) % len(SONGS)]
+            decoded.store(db, "rtl", "fm", "station", [dict(ts=t, freq_mhz=f, id=str(f), title=name, line=s if song else "Morning News",
+                          fields=dict({"Artist": s.split(", ")[0], "Song": s.split(", ")[1]} if song else {"Programme": "Morning News"}, Genre=genre))], source="RDS")
+    if due(45) and t % 3600 < 1500:
+        decoded.store(db, "rtl", "fm", "lightning", [dict(ts=t, freq_mhz=88.0, id=f"storm {int(t / 3600)}", title="Lightning", line="Strikes about every 45 s", confidence="likely", fields={"Strength": "moderate"})])
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("db"); ap.add_argument("--hours", type=float, default=6); ap.add_argument("--live", action="store_true")
@@ -131,6 +154,7 @@ def main():
             scanner.meta_set(db, BD.meta_keys(r)[0], st, commit=False)
 
     def step(t, prev):
+        decoded_rows(Quiet, t, prev)
         for b, s in SWEEP_S.items():
             if int(t / s) != int(prev / s): scanner.store_band(Quiet, b, t + .01 * len(b), *sweep(b, BD.BANDS[b]["freq"], t))
         if int(t / 120) != int(prev / 120):

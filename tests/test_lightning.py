@@ -59,6 +59,15 @@ def test_a_weak_flash_is_found_between_the_computers_own_noise():
     s = noisy(); s.flash(1.1, 14); assert len(s.result()["flashes"]) == 1
 
 
+def test_usb_transfers_that_come_and_go_are_not_lightning():
+    s = Scene()
+    for a, ms in ((0.0, 8), (0.02, 20), (0.06, 30), (0.1, 25), (0.15, 40), (0.2, 12), (0.24, 28)):       # as recorded beside a Pi 5
+        at = s.r.random() * 8e-4
+        for k in range(ms):
+            for u in s.r.random(8) * 1e-4: s.imp(1 + a + k * 1e-3 + at + u, 30)
+    r = s.result(); assert not r["flashes"], r
+
+
 def _switch(s): [s.imp(1 + u, 80) for u in s.r.random(150) * 0.006]
 def _dimmer(s): [s.imp(k / 120 + j * 2e-5, 80) for k in range(360) for j in range(5)]
 def _dimmer_briefly(s): [s.imp(1 + k / 120 + j * 2e-5, 80) for k in range(60) for j in range(5)]

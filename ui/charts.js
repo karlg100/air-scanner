@@ -192,7 +192,7 @@ let YS = null;                                               // {lo, hi} of the 
 function drawBase(){
   const g = gB, B = bandOf(BAND); g.clearRect(0, 0, G.w, G.h);
   const {x0, x1, sy0, sy1, wy0, wy1} = G;
-  g.fillStyle = css("--well"); g.fillRect(x0, sy0, x1 - x0, sy1 - sy0); g.fillRect(x0, wy0, x1 - x0, wy1 - wy0);
+  g.fillStyle = css("--well"); g.fillRect(x0, sy0, x1 - x0, sy1 - sy0); g.fillStyle = css("--gap"); g.fillRect(x0, wy0, x1 - x0, wy1 - wy0);
   if (!B) return;
   const S = specNow(); YS = null;
   if (S && S.max) {
@@ -277,6 +277,7 @@ function drawOverlay(){
   for (const [a, b] of QUIET) for (const t of [a, b]) if (t > ta && t < tb) { g.strokeStyle = css("--accent"); g.setLineDash([6, 4]); g.lineWidth = 1; g.beginPath(); g.moveTo(x0, Yt(t)); g.lineTo(x1, Yt(t)); g.stroke(); g.setLineDash([]); }
   if (BAND === "wifi") drawPiEvents(g, ta, tb);
   drawEvents(g, ta, tb);
+  drawStrikes(g, ta, tb);
   g.restore();
   for (const [a, b] of QUIET) if (b > ta && a < tb) { g.fillStyle = css("--accent"); const y = Yt(Math.min(b, tb)); g.fillRect(x0 - 3, y, 3, Math.max(2, Yt(Math.max(a, ta)) - y)); }
   drawTags(g);
@@ -311,6 +312,8 @@ function gridUnii(g, y0, y1, labels){                        // 5 GHz: 20 MHz ch
   g.textAlign = "center"; g.fillStyle = css("--muted"); g.font = "10px system-ui"; if (px >= 17) for (const c of CH5) g.fillText(c, X(FC5(c)), y1 - 17);
   g.font = "600 10px system-ui"; for (const [n, a, b] of UNII5) { const xa = Math.max(G.x0, X(FC5(a) - 10)), xb = Math.min(G.x1, X(FC5(b) + 10)); if (xb - xa > 60) { const t = n + (DFS5.has(a) ? " · DFS" : ""), x = (xa + xb) / 2; g.strokeStyle = css("--panel"); g.lineWidth = 4; g.lineJoin = "round"; g.strokeText(t, x, y1 - 5); g.fillText(t, x, y1 - 5); } }
 }
+// a signal that told us its name is tagged with it (a station's call sign), not with what kind of signal it is
+const saysName = d => { const e = Array.isArray(d.decoded) && d.confidence === "decoded" && d.decoded[0]; if (!e) return ""; const s = d.label; return s.length > 16 ? s.slice(0, 15) + "…" : s; };
 function drawBoxes(g, ta, tb){
   const L = TL[BAND], tags = []; if (!L) return;                                    // tags: where names are, so none covers another
   for (const d of L.boxes || []) {
@@ -321,7 +324,7 @@ function drawBoxes(g, ta, tb){
     if (on) { g.fillStyle = d.color + "33"; g.fillRect(xa, ya, xb - xa, yb - ya); }
     g.strokeRect(xa + .5, ya + .5, Math.max(2, xb - xa - 1), Math.max(2, yb - ya - 1)); g.setLineDash([]);
     if (yb - ya >= 14 && xb - xa >= 24) {
-      const s = d.kind === "wifi" && d.channel ? "Wi-Fi " + d.channel : KIND_TAG[d.kind] || ""; const ly = Math.max(ya, G.wy0);
+      const s = saysName(d) || (d.kind === "wifi" && d.channel ? "Wi-Fi " + d.channel : KIND_TAG[d.kind] || ""); const ly = Math.max(ya, G.wy0);
       if (s && yb - ly > 14) { g.font = "600 10px system-ui"; g.textAlign = "left"; const w = g.measureText(s).width + 8;
         if (!tags.some(([x, y, tw]) => xa < x + tw && x < xa + w && Math.abs(y - ly) < 14)) { tags.push([xa, ly, w]); g.fillStyle = d.color; g.fillRect(xa + 1, ly + 1, w, 14); g.fillStyle = inkOn(d.color); g.fillText(s, xa + 5, ly + 11.5); }
       }
@@ -335,7 +338,7 @@ function drawTags(g){                                        // narrow signals h
   for (const d of [...C.detections].sort((a, b) => a.center - b.center)) {
     if (d.hi - d.lo > 3 || d.kind === "spur") continue;
     const x = X(d.center); if (x < G.x0 || x > G.x1) continue;
-    const s = d.media ? {audio: "♪", pictures: "IMG", video: "TV"}[d.media.type] : KIND_TAG[d.kind] || "•", w = Math.max(16, g.measureText(s).width + 9);
+    const s = saysName(d) || (d.media ? {audio: "♪", pictures: "IMG", video: "TV"}[d.media.type] : KIND_TAG[d.kind] || "•"), w = Math.max(16, g.measureText(s).width + 9);
     let r = ends.findIndex(e => x - w / 2 > e + 2); if (r < 0) { if (ends.length >= 2) continue; r = ends.length; ends.push(0); } ends[r] = x + w / 2;
     const y = G.sy1 - 18 - r * 17 - (BAND === "dect" || BAND === "wifi5" ? 20 : 0); if (y < G.sy0 + 20) continue;
     pill(g, x - w / 2, y, w, 14, d.color); g.fillStyle = inkOn(d.color); g.fillText(s, x, y + 10.5);
@@ -354,6 +357,11 @@ function drawPiEvents(g, ta, tb){                            // the Pi's own Wi-
     const y = Yt(e.ts), s = "Pi → " + piDesc(e), w = g.measureText(s).width + 12; if (Math.abs(y - last) < 40) continue; last = y;
     pill(g, G.x1 - w - 4, y - 8, w, 16, "#e7eaee"); g.fillStyle = "#111"; g.fillText(s, G.x1 - w + 2, y + 4);
   }
+}
+function drawStrikes(g, ta, tb){                             // lightning is heard on every low band at once: a mark at both edges, not across the signals
+  if (!STRIKES.length || !bandOf(BAND) || bandOf(BAND).f_lo > 300) return; let last = -9; g.fillStyle = "#facc15"; g.strokeStyle = "rgba(0,0,0,.55)"; g.lineWidth = 1;
+  for (const t of STRIKES) { if (t < ta || t > tb) continue; const y = Yt(t); if (Math.abs(y - last) < 4) continue; last = y;
+    for (const x of [G.x0, G.x1 - 9]) { g.beginPath(); g.moveTo(x + 6, y - 7); g.lineTo(x + 1, y + 1); g.lineTo(x + 4, y + 1); g.lineTo(x + 3, y + 7); g.lineTo(x + 8, y - 1); g.lineTo(x + 5, y - 1); g.closePath(); g.stroke(); g.fill(); } }
 }
 const EV_C = "#7c3aed";
 function drawEvents(g, ta, tb){

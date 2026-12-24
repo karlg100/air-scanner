@@ -19,12 +19,12 @@ _MODS = []
 def modules():
     """The classifier files in this folder, in running order."""
     if not _MODS:
-        here = os.path.dirname(os.path.abspath(__file__))
+        here = os.path.dirname(os.path.abspath(__file__)); found = []       # filled in one go: web requests ask at the same time
         for f in glob.glob(os.path.join(here, "*.py")):
             name = os.path.splitext(os.path.basename(f))[0]
             if name.startswith("_") or name == "bandplan": continue
-            _MODS.append(importlib.import_module("classifiers." + name))
-        _MODS.sort(key=lambda m: (getattr(m, "ORDER", 50), m.__name__))
+            found.append(importlib.import_module("classifiers." + name))
+        _MODS[:] = sorted(found, key=lambda m: (getattr(m, "ORDER", 50), m.__name__))
     return _MODS
 
 

@@ -57,6 +57,18 @@ def between_ticks(rise, k):
     return np.where(ok[ph], rise / usual[ph], 1e-3).astype(np.float32)
 
 
+def in_step(hit):
+    """Which milliseconds only repeat their neighbours: impulses at the same moment of one millisecond after another are
+    USB transfers too, ones that come and go. Lightning keeps no such time. hit: milliseconds x looks, True where one stands out."""
+    m, k = hit.shape; n = hit.sum(1); a = (n > 0).astype(float)
+    v = (hit @ np.exp(2j * np.pi * np.arange(k) / k)) / np.maximum(n, 1)           # each millisecond weighs the same, however busy
+    V, A = np.r_[0, np.cumsum(v)], np.r_[0, np.cumsum(a)]; out = np.zeros(m, bool); i = np.arange(m)
+    for lo, hi in ((-4, 1), (-2, 3), (0, 5)):                                     # a run's first and last ones count as well
+        x, y = np.clip(i + lo, 0, m), np.clip(i + hi, 0, m); c = A[y] - A[x]
+        out |= (c >= 4) & (np.abs(V[y] - V[x]) > 0.85 * np.maximum(c, 1))
+    return out & (n > 0)
+
+
 class Detector:
     """Feed it I/Q as it arrives; result() then says what the impulses were."""
 
@@ -82,7 +94,7 @@ class Detector:
         lift = np.median(U / quiet, axis=1)
         r = np.concatenate([a * max(1.0, l) for a, l in zip(self.rise, lift)])
         k = max(1, int(round(SLOT_S / self.hop))); m = len(r) // k
-        r = r[:m * k].reshape(m, k); db = 10 * np.log10(r.max(1) + 1e-9)
+        r = r[:m * k].reshape(m, k); r[in_step(r > 10 ** (THR_DB / 10))] = 1e-3; db = 10 * np.log10(r.max(1) + 1e-9)
         b = max(1, m // 100)                                                   # 0.1 s and up
         tail = np.array([np.percentile(q, 99) for q in np.array_split(db, max(1, m // b))])
         self.thr = max(THR_DB, float(np.percentile(tail, 25)) + OVER_DB)
