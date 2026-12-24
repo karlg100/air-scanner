@@ -410,7 +410,7 @@ HOW_TO = """1. Read `captures[].features`: each entry is one demodulated capture
    get_iq_samples for your own analysis. capture_unknown_signal takes a fresh, longer capture.
 3. Compare packets: fixed bits are the preamble, sync and device ID; changing ones are counters, readings and checksums. An electrical
    source (switching supply, motor, display) has a regular pattern and no packet structure: say so rather than force a decode.
-   `result.screen` compares the bursts with the redraws of the Pi's own touchscreen, a known source; `ok` means they match.
+   `result.screen` compares the level during redraws of the Pi's own touchscreen, a known source, with all other moments; `ok` means it's the screen.
 4. test_classifier with a rule for this signal, until it fits here and leaves other cases alone. Then save_classifier.
    If it isn't worth naming, resolve_unknown_signal with state dismissed. Report what is measured and what is inferred."""
 

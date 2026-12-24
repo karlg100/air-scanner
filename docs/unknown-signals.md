@@ -31,11 +31,11 @@ as `rtl_433_unproven`.
 
 **The Pi's own touchscreen:** every redraw of a PiTFT is a 0.1 s burst of radio noise that a receiver beside it hears, on several
 frequencies. The touchscreen app notes when it redraws, and does so at irregular moments during a capture, so that nothing else can
-keep in step with it. If a capture has at least four bursts and they come with the redraws,
-the signal is named *This Pi's touchscreen (interference)* and isn't captured again. A real device on the same frequency would
+keep in step with it. A capture compares the signal level while the picture is sent to the display with the level at all other
+times. If at least three redraws, and most of them, are louder, and hardly anything else is, the signal is named *This Pi's touchscreen (interference)* and isn't captured again. A real device on the same frequency would
 carry that name too in the detections; its decoded packets still show up. The noise repeats every 1.5625 MHz (the display's pixel
 clock), so once one signal turns out to be the screen, bursts on that pattern with another name, such as pagers or trunked radio,
-get a capture too. They keep their name unless their bursts come with the redraws as well. Signals captured before this check existed need a new
+get a capture too. They keep their name unless they are louder during the redraws as well. Signals captured before this check existed need a new
 capture (`capture_unknown_signal`).
 
 **Turning it off:** *Capture unknown signals* in each receiver's settings (`unknown_iq`). `AIRSCAN_UNKNOWN_EVERY_S` changes the
