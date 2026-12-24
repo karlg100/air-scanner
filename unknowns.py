@@ -16,6 +16,8 @@ import json, math, os, re, subprocess, time
 from collections import Counter
 import numpy as np
 
+import screenctl
+
 EVERY_S = float(os.environ.get("AIRSCAN_UNKNOWN_EVERY_S", "180"))      # at most one automatic capture this often per receiver
 KEEP = int(os.environ.get("AIRSCAN_UNKNOWN_KEEP", "40"))              # automatic captures kept on disk (up to ~3 MB each)
 SECONDS = (8, 12, 20)                                                  # sweeping pauses at most this long: 1st, 2nd, later tries
@@ -262,7 +264,8 @@ PIXEL_MHZ = 25 / 16                      # the display's pixel clock on a Pi 5 (
 def screen_match(looks, redraws):
     """Is it the Pi's own touchscreen? Each redraw sends the whole picture to the display, and a receiver beside it hears
     that. looks: every moment the receiver looked, (start, end, burst start, burst end), the last two None when it was quiet.
-    -> what was compared, with ok when the bursts come with the redraws, far more often than bursts at random moments would."""
+    -> what was compared, with ok when the bursts come with the redraws, far more often than others would. That takes
+    irregular redraws (screenctl.irregular): something that transmits every 1.5 s could keep in step with regular ones."""
     drawn = lambda t: next((r for r in redraws if r - 0.02 <= t <= r + REDRAW_S), None)
     bursts = []
     for _, _, s, e in looks:
@@ -275,9 +278,12 @@ def screen_match(looks, redraws):
     during = {r for r in redraws if any(a <= r + 0.05 and b >= r + 0.05 for a, b, _, _ in looks)}
     heard = {r for r in during if any(s <= r + REDRAW_S and e >= r for s, e in bursts)}
     n, hit, p = len(bursts), len({drawn(s) for s, _ in bursts} - {None}), float(near.mean())
+    t = np.sort([r for r in redraws if looks[0][0] - 0.5 <= r <= looks[-1][1] + 0.5]); i = np.arange(len(t))
+    uneven = len(t) >= 4 and float(np.std(t - np.polyval(np.polyfit(i, t, 1), i))) > 0.1
+    p = max(p, (REDRAW_S + 0.02) / screenctl.IRREGULAR_S)                    # the odds for a transmitter as frequent as the redraws
     chance = sum(math.comb(n, i) * p ** i * (1 - p) ** (n - i) for i in range(hit, n + 1))
     return dict(bursts=n, with_a_redraw=hit, redraws=len(during), redraws_heard=len(heard), chance=float(f"{chance:.2g}"),
-                ok=hit >= 3 and hit >= 0.8 * n and len(heard) >= 0.7 * len(during) and chance < 0.005)
+                ok=uneven and hit >= 3 and hit >= 0.8 * n and len(heard) >= 0.7 * len(during) and chance < 0.005)
 
 
 def screen_lines(cs):
@@ -321,6 +327,10 @@ def finish(c, q, res, iq_dir):
         elif hit: kw.update(state="solved", rule_id=hit["id"])
         elif not S["usable"]: kw["next_try"] = time.time() + BACKOFF[min(k["tries"], len(BACKOFF) - 1)]
         else: kw["state"] = "needs_ai"
+    if not S["usable"] and not v and not hit:
+        old = k["result"] or {}
+        if old.get("usable") or old.get("label"): out = old                          # an earlier capture showed more
+        elif k["state"] == "needs_ai": kw["state"] = "waiting"
     _set(c, k["id"], result=json.dumps(out, default=str), **kw); c.commit()
     if decs:                                                       # known devices show up as decoded, like the listener's finds
         from receivers import rtl433

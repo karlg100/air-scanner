@@ -10,8 +10,10 @@ the screen off drives both low; turning it on puts GPIO 18 back as an input. AIR
 "" to leave the Pi's pins alone (for a board where that jumper is cut).
 """
 import os
+import random
 import shutil
 import subprocess
+import time
 
 FB_NAMES = ("hx8357", "ili9341", "ili9486", "ili9488", "st7789", "st7735", "pitft", "panel", "mipi")
 BL_GPIO = os.environ.get("AIRSCAN_TFT_BL_GPIO", "18")
@@ -112,3 +114,24 @@ def redraws(t0, t1):
     except (OSError, ValueError):
         return []
     return [x for x in v if t0 <= x <= t1]
+
+
+IRREGULAR_S = 0.9
+
+
+def irregular(seconds):
+    """Ask the touchscreen app to redraw at irregular moments for a while. It normally redraws every 1.5 s, and a device that
+    transmits as regularly could keep in step with that by chance; with nothing irregular can it."""
+    try:
+        with open(REDRAWS + ".irregular", "w") as f: f.write(f"{time.monotonic() + seconds:.2f}")
+    except OSError:
+        pass
+
+
+def redraw_delay():
+    """How long tft.py should put off a redraw that is due: 0, or a random time while irregular() holds."""
+    try:
+        with open(REDRAWS + ".irregular") as f: left = float(f.read()) - time.monotonic()
+    except (OSError, ValueError):
+        return 0.0
+    return random.uniform(0, IRREGULAR_S) if 0 < left < 120 else 0.0

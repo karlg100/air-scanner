@@ -30,7 +30,8 @@ An rtl_433 match without a checksum doesn't count as proof, because a stray patt
 as `rtl_433_unproven`.
 
 **The Pi's own touchscreen:** every redraw of a PiTFT is a 0.1 s burst of radio noise that a receiver beside it hears, on several
-frequencies. The touchscreen app notes when it redraws. If a capture has at least three bursts and they come with the redraws,
+frequencies. The touchscreen app notes when it redraws, and does so at irregular moments during a capture, so that nothing else can
+keep in step with it. If a capture has at least four bursts and they come with the redraws,
 the signal is named *This Pi's touchscreen (interference)* and isn't captured again. A real device on the same frequency would
 carry that name too in the detections; its decoded packets still show up. The noise repeats every 1.5625 MHz (the display's pixel
 clock), so once one signal turns out to be the screen, bursts on that pattern with another name, such as pagers or trunked radio,

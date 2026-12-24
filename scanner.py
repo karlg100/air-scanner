@@ -698,6 +698,7 @@ class Worker:
             log.info("I/Q dwell %.3f-%.3f MHz: LO %.3f MHz, %.3g MS/s, filter %.3g MHz, up to %d active captures in %.0f s", lo, hi, fc, fs / 1e6, bw, want, max_s)
             caps_, idle, looks, tried = [], [], [], 0; floor = np.inf
             off = ((lo + hi) / 2 - fc) * 1e6; span = max((hi - lo) * 1e6, 50e3)
+            if q.get("case"): screenctl.irregular(max_s + 1)
             t_look = time.monotonic()
             t_end = time.monotonic() + max_s          # monotonic: the Pi's clock jumps when NTP syncs after boot
             drawn = lambda: screenctl.redraws(looks[0][0] - 1, looks[-1][1])

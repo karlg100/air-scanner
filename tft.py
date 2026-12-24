@@ -942,7 +942,7 @@ class App:
         except Exception as e: print(f"tft: backlight: {e}", flush=True)
 
     def loop(self):
-        last = 0
+        last = 0; not_before = None
         while True:
             for kind, rx, ry in self.touch.events():
                 self.last_raw = (rx, ry)
@@ -950,7 +950,8 @@ class App:
                 (self.on_down if kind == "down" else self.on_move if kind == "move" else self.on_up)(x, y)
             now = time.time()
             if self.dirty and now - last > (0.08 if self.press else 0.25) or now - last > (1 if self.quiet_left() > 0 else 5):
-                self.dirty = False; last = now; self.render()
+                if not_before is None: not_before = now + (0 if self.press else screenctl.redraw_delay())
+                if now >= not_before or self.press: self.dirty = False; last = now; not_before = None; self.render()
             time.sleep(0.02)
 
 def main():
