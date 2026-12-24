@@ -6,14 +6,14 @@ HOST="${1:?usage: deploy.sh user@host [--no-restart]}"; RESTART=1; [ "${2:-}" = 
 SRC="$(cd "$(dirname "$0")/.." && pwd)"
 CHANGED=$(rsync -ai --checksum \
   --include='/*.py' --include='/index.html' --include='/radio.sh' --include='/ap_*.example.json' \
-  --include='/tools/***' --include='/firmware/***' --include='/ui/***' --include='/receivers/***' --include='/plugins/***' --include='/classifiers/***' --exclude='*' \
+  --include='/tools/***' --include='/firmware/***' --include='/ui/***' --include='/receivers/***' --include='/plugins/***' --include='/classifiers/***' --include='/datamodes/***' --exclude='*' \
   "$SRC/" "$HOST:air-scanner/" | awk '$1 ~ /^[<>]f/ {print $2}')     # a push lists sent files as <f
 [ -z "$CHANGED" ] && { echo "nothing changed"; exit 0; }
 echo "$CHANGED"
 [ "$RESTART" = 1 ] || exit 0
 svc=""
-echo "$CHANGED" | grep -qE '^(web|antennas|apitokens|audio|bands|ble_scan|burstclass|channels|classify|espflash|espsdr|follow|imaging|iqanalyse|iqdemod|mcp_server|media|modem|netlabels|phy[a-z0-9]*|rawiq|rawjobs|recorder|satpass|scanner|screenctl|unknowns)\.py$|^index\.html$|^(receivers|plugins|classifiers|ui)/' && svc="$svc airscan-web"
-echo "$CHANGED" | grep -qE '^(scanner|screenctl|rxd|rawjobs|espsdr|bands|modem|iqanalyse|rawiq|phy[a-z0-9]*|burstclass|channels|espflash|classify|audio|follow|imaging|iqdemod|recorder|satpass|unknowns)\.py$|^(receivers|plugins)/' && svc="$svc airscan-rx"
+echo "$CHANGED" | grep -qE '^(web|antennas|apitokens|audio|bands|ble_scan|burstclass|channels|classify|espflash|espsdr|follow|imaging|iqanalyse|iqdemod|mcp_server|media|modem|netlabels|phy[a-z0-9]*|rawiq|rawjobs|recorder|satpass|scanner|screenctl|unknowns)\.py$|^index\.html$|^(receivers|plugins|classifiers|datamodes|ui)/' && svc="$svc airscan-web"
+echo "$CHANGED" | grep -qE '^(scanner|screenctl|rxd|rawjobs|espsdr|bands|modem|iqanalyse|rawiq|phy[a-z0-9]*|burstclass|channels|espflash|classify|audio|follow|imaging|iqdemod|recorder|satpass|unknowns)\.py$|^(receivers|plugins|datamodes)/' && svc="$svc airscan-rx"
 echo "$CHANGED" | grep -qE '^(tft|screenctl)\.py$' && svc="$svc airscan-tft"
 echo "$CHANGED" | grep -qE '^ble_scan\.py$' && svc="$svc airscan-ble"
 [ -n "$svc" ] && ssh "$HOST" "for s in $svc; do systemctl is-active --quiet \$s && sudo systemctl restart \$s && echo restarted \$s; done; true"

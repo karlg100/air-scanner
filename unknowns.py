@@ -242,6 +242,13 @@ def solid(d):
     return str(d.get("mic") or "").upper() in ("CRC", "CHECKSUM", "DIGEST")
 
 
+def data_verdict(data):
+    """What the scanner's own data decoders (datamodes/) read; they only report messages whose checksum is right."""
+    if not data: return None
+    m, n = Counter(d["model"] for d in data).most_common(1)[0]; d = next(d for d in data if d["model"] == m)
+    return m, f"decoded {n} message(s) with a valid checksum: {d['summary']}"[:300]
+
+
 def verdict(res, lo, hi, decs, slugs=()):
     """(label, how) if a decoder recognised the capture, else None. A resemblance (a guess from the shape) isn't enough."""
     own = [d for d in decs if solid(d) and d.get("model") not in slugs]
@@ -314,7 +321,7 @@ def finish(c, q, res, iq_dir):
     out = dict(S, sid=q["id"], ts=q["ts"], shape=(res.get("verdict") or {}).get("label"),
                rtl_433_unproven=sorted({str(d.get("model")) for d in decs if not solid(d) and d.get("model") not in slugs}) or None)
     hit = next((r for r in R if covers(r["rule"], k["center"]) and (r["rule"].get("iq") or r["rule"].get("flex")) and judge(r["rule"], feats, decs)["ok"]), None)
-    v = verdict(res, lo, hi, decs, slugs); kw = dict(tries=k["tries"] + 1)
+    v = data_verdict(q.get("data")) or verdict(res, lo, hi, decs, slugs); kw = dict(tries=k["tries"] + 1)
     scr = screen_match(q["looks"], q["redraws"]) if q.get("looks") else None
     if scr: out["screen"] = scr
     if scr and scr["ok"] and not v: v = SCREEN, f"{scr['with_a_redraw']} of {scr['bursts']} bursts came with a redraw of the screen"
