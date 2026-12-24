@@ -35,8 +35,10 @@ its way down, then a few return strokes. `receivers/lightning.py` cuts the I/Q i
 | One solid block of even strength, or during a redraw | the Pi's touchscreen, which also stands still while the dongle listens |
 
 Beside a Pi 5 the recorded noise at 53 MHz repeated every millisecond, filling nearly half of it, probably the computer's own
-USB. The detector listens in the quiet part of each millisecond, and passes over impulses that keep to the same moment of
-one millisecond after another.
+USB. The detector listens in the quiet part of each millisecond, and passes over impulses that keep to one part of every
+millisecond. On 70 s of that noise (rms 10 steps) it took nothing for a flash; without this it took 25. It was tuned on the same
+70 s, so that is a start, not a false alarm rate. Of simulated flashes added to it, it found 7 of 7 with impulses of 16 steps or
+more, 4 of 7 at 10 and 1 of 7 at 6.
 
 The threshold follows the house's own impulse noise, and the gain is turned down where strong stations would clip the
 converter. The scanner's log says what each turn heard and rejected (`journalctl -u airscan-rx | grep lightning`).
