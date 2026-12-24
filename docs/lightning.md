@@ -34,6 +34,10 @@ its way down, then a few return strokes. `receivers/lightning.py` cuts the I/Q i
 | Longer than 2 s | a motor, a bad contact |
 | One solid block of even strength, or during a redraw | the Pi's touchscreen, which also stands still while the dongle listens |
 
+Beside a Pi 5 the recorded noise at 53 MHz repeated every millisecond, filling nearly half of it, probably the computer's own
+USB. The detector listens in the quiet part of each millisecond, and passes over impulses that keep to the same moment of
+one millisecond after another.
+
 The threshold follows the house's own impulse noise, and the gain is turned down where strong stations would clip the
 converter. The scanner's log says what each turn heard and rejected (`journalctl -u airscan-rx | grep lightning`).
 
@@ -43,8 +47,8 @@ converter. The scanner's log says what each turn heard and rejected (`journalctl
   storm. It can notice a storm, not count strikes. **Lightning listen time** and **Listen for lightning every** on the
   dongle's card change that, at the cost of slower sweeps.
 - **No distance or direction.** Strength depends on the flash as much as on how far it is.
-- **Range is about line of sight** at 53 MHz: tens of kilometres at most, less with a small antenna indoors. A 433 MHz whip
-  hears little at 53 MHz. A telescopic dipole with each arm at its longest, or a few metres of wire, hears much more.
+- **Range is about line of sight** at 53 MHz: tens of kilometres at most, less with a small antenna indoors. Small antennas made
+  for much higher frequencies (433 MHz, cellular) hear little at 53 MHz. A telescopic dipole with each arm at its longest, or a few metres of wire, hears much more.
 - **The ESP32 receivers can't help:** they work above 1.8 GHz, where lightning is far weaker.
 
 ## If you want to rely on it
