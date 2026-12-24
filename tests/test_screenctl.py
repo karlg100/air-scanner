@@ -53,11 +53,18 @@ def test_hold_ends_by_itself_and_ignores_leftovers(tmp_path, monkeypatch):
     import screenctl as S
     now = [1000.0]; monkeypatch.setattr(S.time, "monotonic", lambda: now[0]); d = str(tmp_path)
     assert not S.held(d)
-    S.hold(d, 15); assert S.held(d)
+    S.hold(d, "rtl0", 15); assert S.held(d)
     now[0] += 16; assert not S.held(d)                          # the scanner died: the screen comes back
-    S.hold(d, 15); S.release(d); assert not S.held(d); S.release(d)
-    S.hold(d, 15); now[0] = 5.0; assert not S.held(d)           # rebooted since: monotonic time started again
-    (tmp_path / "screen_hold").write_text("rubbish"); assert not S.held(d)
+    S.hold(d, "rtl0", 15); S.release(d, "rtl0"); assert not S.held(d); S.release(d, "rtl0")
+    S.hold(d, "rtl0", 15); now[0] = 5.0; assert not S.held(d)           # rebooted since: monotonic time started again
+    (tmp_path / "screen_hold.rtl0").write_text("rubbish"); assert not S.held(d)
+
+
+def test_each_receiver_has_its_own_hold(tmp_path):
+    import screenctl as S
+    d = str(tmp_path); S.hold(d, "rtl0", 15); S.hold(d, "rtl1", 15)
+    S.release(d, "rtl0"); assert S.held(d)                      # the other one is still listening
+    S.release(d, "rtl1"); assert not S.held(d)
 
 
 def test_listening_holds_the_screen_only_where_it_disturbs(tmp_path, monkeypatch):

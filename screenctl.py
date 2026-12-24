@@ -13,7 +13,9 @@ Radio noise: each redraw sends the whole picture to the display over SPI, about 
 hears (strongest found: 434.35 MHz). hold() asks the touchscreen app to stop redrawing while a receiver listens to
 sensors; the app also stops while the screen is dark.
 """
+import glob
 import os
+import re
 import shutil
 import subprocess
 import time
@@ -90,34 +92,38 @@ def dark():
     return any(x != "0" for x in v) if v else None
 
 
-# ---- "don't redraw now": a file in the data folder that says until when (monotonic time, which all processes share) ----
+# ---- "don't redraw now": a file per receiver in the data folder, saying until when (monotonic time, which all processes share) ----
 HOLD_MAX_S = 90.0          # a longer one is left over from before a reboot, or a mistake: ignored
 
 
-def _hold_file(data_dir): return os.path.join(data_dir, "screen_hold")
+def _hold_file(data_dir, who): return os.path.join(data_dir, "screen_hold." + re.sub(r"\W", "_", who))
 
 
-def hold(data_dir, seconds):
-    """Ask the touchscreen app not to redraw for this long. It ends by itself, also if the caller dies."""
+def hold(data_dir, who, seconds):
+    """Ask the touchscreen app not to redraw while receiver `who` listens. It ends by itself, also if the caller dies."""
+    p = _hold_file(data_dir, who)
     try:
-        tmp = _hold_file(data_dir) + ".tmp"
-        with open(tmp, "w") as f: f.write(f"{time.monotonic() + min(seconds, HOLD_MAX_S):.2f}")
-        os.replace(tmp, _hold_file(data_dir))
+        with open(p + ".tmp", "w") as f: f.write(f"{time.monotonic() + min(seconds, HOLD_MAX_S):.2f}")
+        os.replace(p + ".tmp", p)
     except OSError:
         pass
 
 
-def release(data_dir):
-    try: os.remove(_hold_file(data_dir))
+def release(data_dir, who):
+    try: os.remove(_hold_file(data_dir, who))
     except OSError: pass
 
 
 def held(data_dir):
-    try:
-        with open(_hold_file(data_dir)) as f: left = float(f.read()) - time.monotonic()
-    except (OSError, ValueError):
-        return False
-    return 0 < left <= HOLD_MAX_S
+    """Does any receiver want the screen to stand still?"""
+    for p in glob.glob(os.path.join(glob.escape(data_dir), "screen_hold.*")):
+        if p.endswith(".tmp"): continue
+        try:
+            with open(p) as f: left = float(f.read()) - time.monotonic()
+        except (OSError, ValueError):
+            continue
+        if 0 < left <= HOLD_MAX_S: return True
+    return False
 
 
 def set_screen(on):

@@ -493,11 +493,11 @@ class Worker:
         rtl433.learn(unknowns.rules(self.db))
         hush = BD.BANDS[b]["f_lo"] < SCREEN_NOISE_MHZ
         try:
-            if hush: screenctl.hold(os.path.dirname(DB_PATH), secs + 5); time.sleep(HUSH_LEAD_S)     # let a redraw finish
+            if hush: screenctl.hold(os.path.dirname(DB_PATH), self.dev, secs + 5); time.sleep(HUSH_LEAD_S)     # let a redraw finish
             if g0 is not None and lg not in (None, ""): self.rx.set_gain(float(lg))
             decs = fn(self.rx, b, secs)
         finally:
-            if hush: screenctl.release(os.path.dirname(DB_PATH))
+            if hush: screenctl.release(os.path.dirname(DB_PATH), self.dev)
             if g0 is not None: self.rx.set_gain(g0)
             self.rx.set_bandwidth(self.rx.caps.bw_max)
         rtl433.store(self.db, self.dev, b, decs, source=name)
