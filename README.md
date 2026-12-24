@@ -109,6 +109,7 @@ The server runs two ways:
 | What's on the air | `whats_on_the_air`, `detection_timeline`, `get_spectrum`, `get_channel_metrics` |
 | Networks and devices | `list_wifi_networks` (yours vs neighbours'), `list_zigbee_networks`, `list_bluetooth_devices`, `get_decoded_packets` (802.11, BLE, 802.15.4, DECT, rtl_433 sensors), `get_pi_wifi_link` |
 | Signal forensics | `set_scan_mode` (focus on a range), `capture_iq`, `list_iq_captures`, `get_iq_capture`, `demodulate` (pulses, symbols and bits), `get_iq_samples` (raw I/Q) |
+| Unknown signals | `list_unknown_signals`, `get_unknown_signal`, `get_iq_picture`, `capture_unknown_signal`, `resolve_unknown_signal`; `list_classifiers`, `test_classifier`, `save_classifier`, `delete_classifier` |
 | Listening and pictures | `list_media`, `play_on_pi_speaker`, `stop_audio`, `list_pictures`, `get_picture`, `list_recordings`, `schedule_recording`, `delete_recording` |
 | Police & Fire | `find_safety_agencies`, `watch_safety_agency`, `list_safety_channels`, `follow_safety_channels` |
 | Notes | `list_events`, `add_event`, `delete_event` |
@@ -304,6 +305,7 @@ The full tool reference, transport details and security notes are in [docs/mcp.m
 | [docs/architecture.md](docs/architecture.md) | Processes, file map, data flow, database tables, configuration keys, environment variables |
 | [docs/identification.md](docs/identification.md) | Classifier, packet decoders, modem layer (Wi-Fi + 802.15.4 surveys), dBm calibration, I/Q analysis, confidence tiers |
 | [docs/mcp.md](docs/mcp.md) | AI assistants: the MCP server (Claude Desktop, Claude Code), its tools, security |
+| [docs/unknown-signals.md](docs/unknown-signals.md) | Signals the scanner can't name: automatic captures, working them out with an AI, learned classifiers |
 | [docs/api.md](docs/api.md) | HTTP API reference |
 | [docs/channel-list.md](docs/channel-list.md) | The US police, fire and EMS channel list: source, contents, limits |
 | [docs/tools.md](docs/tools.md) | Developer and bench-test scripts in `tools/` |

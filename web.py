@@ -7,6 +7,7 @@ import numpy as np
 import classify as clf
 import antennas
 import channels
+import unknowns
 
 DB_PATH = os.environ.get("AIRSCAN_DB", os.path.expanduser("~/air-scanner/data/airscan.db"))
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -168,7 +169,9 @@ def classify_context(m, band):
         try: names = [(r["mhz"], f"{r['agency']} {r['mhz']:.4f} MHz") for r in channels.selected(c)]
         finally: c.close()
     except Exception: names = []
-    return dict(region=region, xtals=xt, names=names)
+    try: learned = _unknown_db(unknowns.rules)
+    except Exception: learned = []
+    return dict(region=region, xtals=xt, names=names, learned=learned)
 
 
 _CLS_CACHE = {}
@@ -213,6 +216,7 @@ def classify_band(band, seconds):
         if band not in BUILTIN_BANDS and band != "focus":
             try: res["detections"] = cross_check_decoded(res["detections"], band, res["t0"], res["t1"])
             except Exception: pass
+        annotate_cases(res["detections"])
         if band in ("wifi", "wifi5"):
             try: res["detections"] = cross_check_radio(res["detections"], band, res["t0"], res["t1"])
             except Exception: pass
@@ -1451,6 +1455,58 @@ def dbm_cal():
     _CAL.update(t=time.time(), v=out)
     return out
 
+# ---- signals nothing could name: cases, their captures, and the classifiers added for them (unknowns.py) ----
+def _unknown_db(fn, *a, **kw):
+    c = db_rw()
+    try: unknowns.ensure(c); return fn(c, *a, **kw)
+    finally: c.close()
+
+def annotate_cases(dets):
+    try: return _unknown_db(lambda c: unknowns.annotate(dets, unknowns.cases(c)))
+    except Exception: return dets                                     # the detections matter more than their notes
+
+def unknown_watch(band, boxes):
+    if band not in SURVEYS and band != "focus": _unknown_db(unknowns.observe, band, boxes)     # a survey's bins are too coarse; focus is someone looking
+
+def _case_brief(k):
+    R = k["result"] or {}
+    return dict({a: k[a] for a in ("id", "band", "lo", "hi", "center", "label", "state", "level", "steady", "first", "last", "seen", "tries", "note", "rule_id")},
+                found=R.get("label"), how=R.get("how"), summary=R.get("summary"), captured=R.get("ts"), capture=R.get("sid"))
+
+def unknown_list(state=None, band=None):
+    if state and state not in unknowns.STATES: raise ValueError("state: " + ", ".join(unknowns.STATES))
+    ks = _unknown_db(unknowns.cases); counts = {s: sum(k["state"] == s for k in ks) for s in unknowns.STATES}
+    return dict(counts=counts, signals=[_case_brief(k) for k in ks if (not state or k["state"] == state) and (not band or k["band"] == band)])
+
+def unknown_get(cid):
+    def go(c):
+        k = unknowns.case(c, cid)
+        return dict(_case_brief(k), result=k["result"], captures=unknowns.captures(c, IQ_DIR, k["id"]),
+                    classifier=next((r for r in unknowns.rules(c) if r["id"] == k["rule_id"]), None))
+    return _unknown_db(go)
+
+def unknown_capture(body):
+    """Capture a case's range now, on request (an automatic one waits for the signal to show in a sweep)."""
+    m = dict(dbq("SELECT key, value FROM meta")); _load_rx(m)
+    k = _unknown_db(unknowns.case, body.get("id"))
+    dev = iq_pick_device(k["lo"], k["hi"], m)
+    if not dev: raise ValueError(f"no switched-on receiver tunes {k['center']:g} MHz")
+    lo, hi = unknowns.selection(k, BD.RECEIVERS[dev]["bw_max"])
+    return iq_request(dict(lo=lo, hi=hi, n=body.get("n") or 24, seconds=body.get("seconds") or 20), case=k["id"])
+
+def classifiers_post(what, body):
+    if what == "test":
+        from classifiers import learned
+        out = _unknown_db(unknowns.test_rule, IQ_DIR, body.get("rule"), body.get("case"))
+        s = out["rule"]["sweep"]; on = BD.read_assign(dict(dbq("SELECT key, value FROM meta")))
+        near = [b for b, B in BD.BANDS.items() if on.get(b) and b not in SURVEYS and B["f_lo"] < s["hi"] and B["f_hi"] > s["lo"]][:4]
+        out["would_name_now"] = [dict(band=b, center=d["center"], width_khz=round((d["hi"] - d["lo"]) * 1e3, 1), duty=d.get("duty"), label=d["label"])
+                                 for b in near for d in classify_band(b, 900)["detections"] if learned.fits(s, d) and (d.get("case") or unknowns.is_unknown(d))]
+        return out
+    res = _unknown_db(unknowns.delete_rule, body.get("id")) if what == "delete" else _unknown_db(unknowns.save_rule, IQ_DIR, body.get("rule"), body.get("case"))
+    _TL_CACHE.clear(); _CLS_CACHE.clear(); _OV.clear()                # past detections get the new names too
+    return res
+
 # ---- "Capture I/Q" sessions (the scanner does the capture; see scanner.run_iq / iqanalyse.py) ----
 IQ_DIR = os.path.join(os.path.dirname(DB_PATH), "iqdwell")     # data/iq holds older bench captures
 
@@ -1470,12 +1526,13 @@ def iq_pick_device(lo, hi, m):
         if on(d) and covers(d): return d
     return None
 
-def iq_request(q):
+def iq_request(q, case=None):
     lo, hi = sorted((float(q["lo"]), float(q["hi"])))
     if hi - lo < 0.05: lo, hi = (lo + hi) / 2 - 0.5, (lo + hi) / 2 + 0.5        # a click: 1 MHz around it
     n = min(max(int(q.get("n", 24)), 2), 60); secs = min(max(float(q.get("seconds", 20)), 3), 120)
     c = db_rw()
     try:
+        unknowns.ensure(c); c.commit(); c.execute("BEGIN IMMEDIATE")         # held until the request is stored (unknowns.free_id)
         m = dict(c.execute("SELECT key, value FROM meta"))
         cur = json.loads(m["iq_req"]) if m.get("iq_req") else {}
         if cur.get("state") in ("queued", "capturing") and time.time() - cur.get("ts", 0) < 300:
@@ -1483,7 +1540,7 @@ def iq_request(q):
         dev = iq_pick_device(lo, hi, m)
         if not dev: raise ValueError(f"no switched-on receiver can tune {lo:.1f}-{hi:.1f} MHz")
         if hi - lo > BD.RECEIVERS[dev]["bw_max"] * 0.85: raise ValueError(f"too wide for one capture with the {BD.RECEIVERS[dev]['name']} (max about {BD.RECEIVERS[dev]['bw_max'] * 0.85:.3g} MHz)")
-        req = dict(id=time.strftime("%Y%m%d-%H%M%S"), ts=time.time(), lo=round(lo, 4), hi=round(hi, 4), n=n, seconds=secs, device=dev, state="queued")
+        req = dict(id=unknowns.free_id(c, IQ_DIR, time.time()), ts=time.time(), lo=round(lo, 4), hi=round(hi, 4), n=n, seconds=secs, device=dev, state="queued", **(dict(case=case) if case else {}))
         c.execute("INSERT OR REPLACE INTO meta VALUES ('iq_req', ?)", (json.dumps(req),)); c.commit()
         return req
     finally:
@@ -1500,7 +1557,7 @@ def iq_list():
             if not f.endswith(".json"): continue
             try: j = json.load(open(os.path.join(IQ_DIR, f)))
             except Exception: continue
-            out.append({k: j.get(k) for k in ("id", "ts", "lo", "hi", "fc", "fs", "device", "captures", "active_captures", "verdict", "error")})
+            out.append({k: j.get(k) for k in ("id", "ts", "lo", "hi", "fc", "fs", "device", "captures", "active_captures", "verdict", "error", "case")})
     return dict(request=req, sessions=out)
 
 def iq_result(i):
@@ -1791,6 +1848,7 @@ def classify_timeline(band, t0, t1):
     if band in ("wifi", "wifi5"):
         try: boxes = cross_check_radio(boxes, band, t0, t1)
         except Exception: pass
+    annotate_cases(boxes)
     if band in SURVEYS:                       # the survey also lists what the bands inside its range found
         for k, B in survey_parts(band, m):
             try: sub = classify_timeline(k, t0, t1)["boxes"]
@@ -2661,6 +2719,18 @@ class H(BaseHTTPRequestHandler):
                     res = iq_list()
                 elif u.path == "/api/iq/result":
                     res = iq_result(q.get("id", ""))
+                elif u.path == "/api/unknowns":
+                    res = unknown_list(q.get("state"), q.get("band"))
+                elif u.path == "/api/unknowns/one":
+                    res = unknown_get(q.get("id", 0))
+                elif u.path == "/api/classifiers":
+                    res = dict(classifiers=_unknown_db(unknowns.rules))
+                elif u.path == "/api/iq/picture":
+                    import iqdemod, imaging
+                    rows, notes = iqdemod.picture(iqdemod.load(IQ_DIR, q.get("id", "")), **iq_selection(q))
+                    b = imaging.png(rows)
+                    if q.get("json") != "1": return self.send(200, b, "image/png")
+                    res = dict(notes, png=base64.b64encode(b).decode())
                 elif u.path in ("/api/iq/samples", "/api/iq/demod"):
                     import iqdemod
                     try:
@@ -2821,6 +2891,13 @@ class H(BaseHTTPRequestHandler):
                 return self.send(200, json.dumps(res), "application/json")
             if u.path == "/api/iq":
                 return self.send(200, json.dumps(iq_request(q)), "application/json")
+            if u.path in ("/api/unknowns/capture", "/api/unknowns/state"):
+                body = self._json_body()
+                res = unknown_capture(body) if u.path == "/api/unknowns/capture" else \
+                    _case_brief(_unknown_db(unknowns.set_state, body.get("id"), body.get("state"), body.get("note")))
+                return self.send(200, json.dumps(res), "application/json")
+            if u.path in ("/api/classifiers", "/api/classifiers/test", "/api/classifiers/delete"):
+                return self.send(200, json.dumps(classifiers_post(u.path.rsplit("/", 1)[1], self._json_body()), default=str), "application/json")
             if u.path == "/api/sdr/recover":
                 return self.send(200, json.dumps(sdr_recover()), "application/json")
             self.send(404, "not found", "text/plain")
@@ -2846,6 +2923,7 @@ def _warm_timelines():
                 c = db()
                 try: m = dict(c.execute("SELECT key, value FROM meta"))
                 finally: c.close()
+                _load_rx(m)                                # the receivers found so far, also when nobody has opened the page
                 live = [b for b in BD.BAND_ORDER if BD.read_assign(m).get(b)] + (["focus"] if m.get("focus_grid") else [])
             except Exception:
                 live = list(VALID_BANDS)
@@ -2855,8 +2933,11 @@ def _warm_timelines():
                 for band in live:
                     try:
                         tl = classify_timeline(band, time.time() - secs, time.time())
-                        if secs == 900 and band != "focus": media_record(band, tl.get("boxes") or [])
-                    except Exception: pass
+                    except Exception: continue
+                    if secs != 900: continue
+                    for watch in ([media_record] if band != "focus" else []) + [unknown_watch]:
+                        try: watch(band, tl.get("boxes") or [])
+                        except Exception as e: print(f"{watch.__name__} {band}:", e, flush=True)
             try: channels_watch()
             except Exception as e: print("channels:", e, flush=True)
             trim()

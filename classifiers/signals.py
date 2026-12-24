@@ -7,6 +7,8 @@ ORDER = 90
 MAX = 60
 NOT_STEADY = ("remote", "Remote", "TPMS", "sensor", "Sensor", "Z-Wave", "ADS-B", "LoRa")          # these only ever send bursts
 
+SOME_DEVICE = ("remote", "Remote", "sensor", "Sensor", "device")       # what kind of thing uses the frequency, not what this one is
+
 
 def applies(c):
     return c.band not in ("wifi", "wifi5")
@@ -56,7 +58,8 @@ def find(c):
             label, kind, conf, note = d
             seen = "always on" if always else f"bursts, in {on * 100:.0f}% of sweeps" if on * n >= 1.5 else "one burst"
             out.append(c.det(kind, label, lo, hi, conf, f"{note}{lev:.0f} dB over its surroundings at {fpk:.3f} MHz, {_w(w)} wide, {seen}",
-                             peak_db=round(lev, 1), duty=round(on, 2), claims=False))
+                             peak_db=round(lev, 1), duty=round(on, 2), claims=False,
+                             **(dict(guess=True) if kind == "known" and not always and any(t in label for t in SOME_DEVICE) else {})))
     if own:
         lev, fpk = max(own)
         out.append(c.det("spur", f"{len(own)} steady line{'s' if len(own) > 1 else ''}, probably the receiver's own", min(f for _, f in own) - 0.5, max(f for _, f in own) + 0.5,

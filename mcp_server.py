@@ -21,7 +21,9 @@ INSTRUCTIONS = """ESP Air Scanner: a Raspberry Pi watching the radio spectrum wi
 RTL-SDR dongles). Bands: Wi-Fi 2.4 GHz (wifi), Wi-Fi 5 GHz (wifi5), DECT, cellular n41, 433/868/915 MHz ISM, 1090 MHz ADS-B,
 plus a focus range. Levels are relative dB at fixed gain unless a band shows a dBm calibration.
 Start with get_status, then whats_on_the_air for a band. To identify an unknown signal: focus on it (set_scan_mode), capture_iq,
-then demodulate its bursts (and get_iq_samples for custom analysis). Detections carry a confidence: decoded / radio (confirmed from
+then demodulate its bursts (and get_iq_samples for custom analysis). The scanner also does this by itself: signals it can't
+name are captured and tried on every decoder, and those nothing decodes wait for you in list_unknown_signals (state needs_ai).
+Work one out from get_unknown_signal, then test_classifier and save_classifier so the scanner knows it from then on. Detections carry a confidence: decoded / radio (confirmed from
 packets) > high > likely > possible (spectral shape only). Times are Unix seconds; most tools take `seconds` (a window
 ending now) or `t0`/`t1`. Actions change the live system: ask the user before flashing firmware, power-cycling USB,
 turning radios off or relabelling their networks."""
@@ -120,7 +122,7 @@ WIN = dict(seconds=SECONDS, t0=T0, t1=T1)
 
 
 @tool("get_status", "Scanner status", "Overview: receivers and their health, which receiver sweeps which band, last sweep, scan mode, "
-      "dBm calibration, Pi power warnings, your APs' 5 GHz channels.")
+      "dBm calibration, Pi power warnings, your APs' 5 GHz channels, and how many unknown signals wait for analysis (needs_ai).")
 def t_status(a):
     m = api("GET", "/api/meta")
     rx = {"sdr24": m.get("sdr"), "sdr5": m.get("sdr5"), **(m.get("rx") or {})}
@@ -129,7 +131,9 @@ def t_status(a):
         st = rx.get(k) or {}
         recv[k] = dict(name=v.get("name"), chip=v.get("chip"), driver=v.get("driver"), tunes_mhz=v.get("rx"), state=st.get("state"),
                        last_ok=iso(st.get("last_ok")), error=st.get("err"), bands=[b for b, d in (m.get("assign") or {}).items() if d == k])
-    return dict(now=iso(m.get("now")), last_sweep=iso(m.get("last_ts")), seconds_since_sweep=round(m["now"] - m["last_ts"]) if m.get("last_ts") else None,
+    try: unknown = api("GET", "/api/unknowns")["counts"]
+    except ToolError: unknown = None
+    return dict(now=iso(m.get("now")), unknown_signals=unknown, last_sweep=iso(m.get("last_ts")), seconds_since_sweep=round(m["now"] - m["last_ts"]) if m.get("last_ts") else None,
                 scan=m.get("scan"), band_assignment=m.get("assign"), receivers=recv, dbm_calibration=m.get("dbm_cal"),
                 power=m.get("power") or (m.get("sdr") or {}).get("power"), your_ap_5ghz_blocks=m.get("my_ap5"), units=m.get("units"))
 
@@ -185,7 +189,7 @@ def t_air(a):
                  evidence=d.get("evidence"), first_seen=iso(d.get("t0")), last_seen=iso(d.get("t1")),
                  **({"decoded": [dict(model=e.get("model"), id=e.get("id"), readings=e.get("brief"), packets=e.get("n")) for e in d["decoded"]]}
                     if isinstance(d.get("decoded"), list) else {"packet_confirmed": d["decoded"]} if isinstance(d.get("decoded"), bool) else {}),
-                 **({"media": d["media"]} if d.get("media") else {}))
+                 **({"media": d["media"]} if d.get("media") else {}), **({"unknown_signal": d["case"]} if d.get("case") else {}))
             for d in r.get("detections", [])]
     return dict(band=a["band"], floor_db=r.get("floor"), sweeps=r.get("sweeps"), window=[iso(r.get("t0")), iso(r.get("t1"))], detections=dets)
 
@@ -315,15 +319,20 @@ def t_scan_set(a):
            n=dict(type="integer", description="Active captures wanted (2-60, default 24)"), seconds=dict(type="number", description="Capture time limit (3-120, default 20)"),
            wait=dict(type="boolean", description="Wait for the analysis (default true)")), ["lo", "hi"], read_only=False, idempotent=False)
 def t_iq(a):
-    req = api("POST", "/api/iq", {k: a[k] for k in ("lo", "hi", "n", "seconds") if a.get(k) is not None})
-    if a.get("wait") is False: return dict(request=req, note="poll list_iq_captures, then get_iq_capture with this id")
+    return _wait_iq(api("POST", "/api/iq", {k: a[k] for k in ("lo", "hi", "n", "seconds") if a.get(k) is not None}), a.get("wait"),
+                    lambda i: t_iq_get(dict(id=i)))
+
+
+def _wait_iq(req, wait, result):
+    """Wait for a capture to be taken and analysed, then return result(id)."""
+    if wait is False: return dict(request=req, note="poll list_iq_captures, then get_iq_capture with this id")
     end = time.time() + float(req.get("seconds", 20)) + 90
     while time.time() < end:
         time.sleep(2)
         st = (api("GET", "/api/iq").get("request") or {})
         if st.get("id") == req["id"] and st.get("state") in ("done", "failed"):
             if st["state"] == "failed": raise ToolError("capture failed: " + str(st.get("error")))
-            return t_iq_get(dict(id=req["id"]))
+            return result(req["id"])
     return dict(request=req, note="still running; call get_iq_capture later")
 
 
@@ -383,6 +392,108 @@ def t_demod(a):
 def t_samples(a):
     return api("GET", "/api/iq/samples", dict(_sel(a), format=a.get("format"), max_samples=a.get("max_samples"),
                                               raw="1" if a.get("raw") else None), timeout=60)
+
+
+@tool("get_iq_picture", "Look at a capture", "A picture of a burst from an I/Q capture, to see what kind of signal it is: spectrogram on top, "
+      "signal strength in the middle, frequency at the bottom, on one time axis. Shows keying, FSK levels, chirps, preambles and frame "
+      "structure at a glance. Without start and n it shows the whole capture segment; zoom in with cap, start and n.", dict(SEL), ["id"])
+def t_iq_picture(a):
+    r = api("GET", "/api/iq/picture", dict(_sel(a), json="1"), timeout=60)
+    return dict({k: v for k, v in r.items() if k != "png"}, _image=dict(data=r["png"], mimeType="image/png"))
+
+
+# ---- unknown signals: what the scanner captured by itself and couldn't decode ----
+HOW_TO = """1. Read `captures[].features`: each entry is one demodulated capture segment (pulse and gap widths, line code, packets; or FSK rate,
+   deviation, preamble, sync). A first or last packet may be cut off by the segment's edge; trust what repeats.
+2. Look at it: get_iq_picture (id = the capture's sid, cap = a segment). Then demodulate with another mode, centre or bandwidth, or
+   get_iq_samples for your own analysis. capture_unknown_signal takes a fresh, longer capture.
+3. Compare packets: fixed bits are the preamble, sync and device ID; changing ones are counters, readings and checksums. An electrical
+   source (switching supply, motor, display) has a regular pattern and no packet structure: say so rather than force a decode.
+4. test_classifier with a rule for this signal, until it fits here and leaves other cases alone. Then save_classifier.
+   If it isn't worth naming, resolve_unknown_signal with state dismissed. Report what is measured and what is inferred."""
+
+RULE = dict(type="object", description="The classifier, as data. name: what to call the signal (say \"unidentified 434.35 MHz remote\" if that's all you know). "
+            "about: your evidence. sweep: where it's found, and optionally how wide it looks and how often it's on (as whats_on_the_air shows it). "
+            "iq: what its captures have to look like; every value you give has to fit. flex: an rtl_433 -X decoder spec without the name, e.g. "
+            "m=OOK_PWM,s=225,l=415,r=4000,bits>=40,get=@0:{8}:id,get=@8:{12}:temperature_raw . With flex, rtl_433 also listens for it on the ISM bands "
+            "and its fields show up as decoded readings. Without iq or flex the name stays a guess, marked with a question mark.",
+            required=["name", "sweep"], additionalProperties=False, properties=dict(
+    name=dict(type="string"), about=dict(type="string"),
+    sweep=dict(type="object", required=["lo", "hi"], additionalProperties=False, properties=dict(
+        lo=dict(type="number", description="MHz"), hi=dict(type="number", description="MHz"), min_width_khz=dict(type="number"), max_width_khz=dict(type="number"),
+        min_duty=dict(type="number", description="Share of sweeps it shows in, 0-1"), max_duty=dict(type="number"))),
+    iq=dict(type="object", required=["modulation"], additionalProperties=False, properties=dict(
+        modulation=dict(type="string", enum=["ook", "fsk"]), coding=dict(type="string", enum=["PWM", "PPM", "NRZ"]),
+        pulse_us=dict(type="array", items=dict(type="number"), description="Pulse widths it must have (OOK)"),
+        gap_us=dict(type="array", items=dict(type="number")), symbol_rate_kbaud=dict(type="number"), deviation_khz=dict(type="number"),
+        bits_contain=dict(type="string", description="Bits every packet holds, e.g. the sync word, as 0s and 1s"),
+        min_bits=dict(type="integer"), max_bits=dict(type="integer"), tolerance=dict(type="number", description="Default 0.15 (15%)"))),
+    flex=dict(type="string")))
+CASE = dict(type="integer", description="The unknown signal's id")
+
+
+@tool("list_unknown_signals", "Unknown signals", "Signals the scanner couldn't name. It captures their I/Q by itself and tries every decoder it has. "
+      "States: waiting (not captured yet), identified (a decoder recognised the capture), needs_ai (captured, nothing decoded it: these are for you), "
+      "solved (a learned classifier names it), dismissed.",
+      dict(state=dict(type="string", enum=["waiting", "identified", "needs_ai", "solved", "dismissed"]), band=BAND))
+def t_unknowns(a):
+    r = api("GET", "/api/unknowns", dict(state=a.get("state"), band=a.get("band")))
+    for k in r["signals"]: k.update(first=iso(k["first"]), last=iso(k["last"]), captured=iso(k["captured"]))
+    r["total"] = len(r["signals"]); r["signals"] = r["signals"][:60]
+    return r
+
+
+@tool("get_unknown_signal", "One unknown signal", "Everything measured about an unknown signal: its captures, how each demodulated (pulses, line code, "
+      "symbol rate, bits), what the segments agree on, and how to take it further. The capture ids work with get_iq_picture, demodulate, "
+      "get_iq_samples and get_iq_capture.", dict(id=CASE), ["id"])
+def t_unknown(a):
+    r = api("GET", "/api/unknowns/one", dict(id=a["id"]))
+    for i, p in enumerate(r["captures"]):
+        p["time"] = iso(p.pop("ts"))
+        if i: p["features"] = f"{len(p['features'])} segments; use demodulate with id {p['sid']}"      # the newest is enough to start from
+    return dict(r, first=iso(r["first"]), last=iso(r["last"]), captured=iso(r["captured"]), how_to=HOW_TO)
+
+
+@tool("capture_unknown_signal", "Capture an unknown signal again", "Take a new I/Q capture of an unknown signal and run every decoder and learned "
+      "classifier on it. Sweeping pauses meanwhile. Use more seconds for a signal that comes rarely.",
+      dict(id=CASE, seconds=dict(type="number", description="3-120, default 20"), n=dict(type="integer", description="Active captures wanted, 2-60, default 24"),
+           wait=dict(type="boolean", description="Wait for the result (default true)")), ["id"], read_only=False, idempotent=False)
+def t_unknown_capture(a):
+    return _wait_iq(api("POST", "/api/unknowns/capture", body={k: a[k] for k in ("id", "seconds", "n") if a.get(k) is not None}), a.get("wait"),
+                    lambda _: t_unknown(dict(id=a["id"])))
+
+
+@tool("resolve_unknown_signal", "Dismiss or requeue an unknown signal", "dismissed: not worth more work; it won't be captured again. waiting: have the "
+      "scanner capture it again when it next shows. note: why, for whoever looks next.",
+      dict(id=CASE, state=dict(type="string", enum=["dismissed", "waiting"]), note=dict(type="string")), ["id", "state"], read_only=False, idempotent=True)
+def t_unknown_state(a):
+    return api("POST", "/api/unknowns/state", body={k: a[k] for k in ("id", "state", "note") if a.get(k) is not None})
+
+
+@tool("list_classifiers", "Learned classifiers", "The classifiers added for unknown signals: their rules, and where captures confirmed them.")
+def t_classifiers(a):
+    r = api("GET", "/api/classifiers")
+    for k in r["classifiers"]: k["created"] = iso(k["created"])
+    return r
+
+
+@tool("test_classifier", "Test a classifier", "Try a classifier without saving it: does it fit the unknown signal's captures (and if not, why), which other "
+      "unknown signals would it also match, and which signals in the current sweeps would it name.", dict(rule=RULE, case=CASE), ["rule"])
+def t_rule_test(a):
+    return api("POST", "/api/classifiers/test", body=dict(rule=a["rule"], case=a.get("case")), timeout=180)
+
+
+@tool("save_classifier", "Add a classifier", "Add a classifier to the scanner. With case, it's refused unless it fits that signal's captures; other "
+      "open cases that fit are solved with it. From then on, signals that match carry its name.",
+      dict(rule=RULE, case=CASE), ["rule"], read_only=False, idempotent=False)
+def t_rule_save(a):
+    return api("POST", "/api/classifiers", body=dict(rule=a["rule"], case=a.get("case")), timeout=180)
+
+
+@tool("delete_classifier", "Delete a learned classifier", "Remove a learned classifier. The signals it named are unknown again.",
+      dict(id=dict(type="integer")), ["id"], read_only=False, destructive=True, idempotent=True)
+def t_rule_delete(a):
+    return api("POST", "/api/classifiers/delete", body=dict(id=a["id"]))
 
 
 @tool("configure_receiver", "Configure a receiver or device", "Change a setting shown on a hardware card: key 'enabled' (true/false), "

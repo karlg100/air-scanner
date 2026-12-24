@@ -23,8 +23,9 @@ if HERE not in sys.path: sys.path.insert(0, HERE)
 import bands as BD
 import rawjobs
 import receivers
-from receivers import hostdsp
-from receivers.base import DeviceGone, NotAnswering
+import unknowns
+from receivers import hostdsp, rtl433
+from receivers.base import DeviceGone, NotAnswering, COMMON_SETTINGS
 
 DB_PATH = os.environ.get("AIRSCAN_DB", os.path.expanduser("~/air-scanner/data/airscan.db"))
 EXTRA_DWELL_MS = int(os.environ.get("AIRSCAN_EXTRA_DWELL_MS", "300"))
@@ -81,6 +82,7 @@ def _open_db():
                      units="dB (relative, fixed gain)").items():
         db.execute("INSERT OR IGNORE INTO meta VALUES (?,?)", (k, str(v)))
     db.execute("INSERT OR REPLACE INTO meta VALUES (?,?)", ("bands", json.dumps(BD.bands_meta())))
+    unknowns.ensure(db)
     db.commit()
     return db
 
@@ -275,6 +277,10 @@ class Ctx:
 
 
 # ---- the worker ----
+class Interrupted(Exception):
+    """An automatic capture gave way to someone who wants the receiver."""
+
+
 class Worker:
     def __init__(self, dev, driver, key, address=None, profile=""):
         self.dev, self.drv, self.key, self.address, self.profile = dev, driver, key, address, profile
@@ -289,6 +295,7 @@ class Worker:
         self.listen_state = dict(last=float("-inf"), i=0)   # monotonic clock
         self.band_last = {}                                   # band -> monotonic time of its last sweep
         self.times, self.cyc = {}, None                       # smoothed seconds per band sweep / per cycle
+        self.unknown_at = float("-inf")                       # monotonic time of the last automatic capture
         self.stop = False
         self.ctx = Ctx(self)
 
@@ -343,7 +350,7 @@ class Worker:
 
     # -- settings from the hardware panel (meta[cfg_key]) --
     def read_settings(self):
-        schema = {s["key"]: s for s in self.drv.settings(self.cand)} if self.cand else {}
+        schema = {s["key"]: s for s in self.drv.settings(self.cand) + COMMON_SETTINGS} if self.cand else {}
         out = {k: s.get("default") for k, s in schema.items()}
         cfg = meta_get(self.db, self.cfg_key, {}) or {}
         for k, v in cfg.items():
@@ -480,13 +487,13 @@ class Worker:
         if not jobs: return
         b, name, fn = jobs[L["i"] % len(jobs)]; L["i"] += 1; L["last"] = time.monotonic()
         g0 = getattr(self.rx, "gain", None); lg = self.settings.get("listen_gain", 49.6)
+        rtl433.learn(unknowns.rules(self.db))
         try:
             if g0 is not None and lg not in (None, ""): self.rx.set_gain(float(lg))
             decs = fn(self.rx, b, secs)
         finally:
             if g0 is not None: self.rx.set_gain(g0)
             self.rx.set_bandwidth(self.rx.caps.bw_max)
-        from receivers import rtl433
         rtl433.store(self.db, self.dev, b, decs, source=name)
         # per band: how long it has been listened to and what came of it (the hardware card shows this)
         st = meta_get(self.db, "listen_stats", {}) or {}
@@ -649,9 +656,33 @@ class Worker:
         return q if q and q.get("device") == self.dev and q.get("state") == "queued" else None
 
     def _iq_set(self, q, **kw):
-        q.update(kw); meta_set(self.db, "iq_req", q)
+        q.update(kw)
+        if not q.get("auto"): meta_set(self.db, "iq_req", q)          # that slot is the page's
+
+    def wanted(self):
+        """Does someone want this receiver now: to listen, follow, record, or capture I/Q themselves?"""
+        meta = self._meta()
+        return bool(self.stop or self.audio_request(meta) or self.iq_request(meta))
+
+    def capture_unknown(self, band, x):
+        """If the sweep just made shows a signal nothing could name, record it while it's there (unknowns.py)."""
+        if not self.settings.get("unknown_iq", True) or time.monotonic() - self.unknown_at < unknowns.EVERY_S or self.ctx.pending() >= 3: return
+        k = unknowns.due(self.db, band, BD.BANDS[band]["freq"], x)
+        if not k or self.wanted(): return
+        self.unknown_at = time.monotonic()
+        q = unknowns.request(self.db, k, self.rx.caps.bw_max, IQ_DIR, self.dev)
+        log.info("unknown signal %d at %.3f MHz on %s: capturing it", k["id"], k["center"], band)
+        try:
+            if not self.run_iq(q): unknowns.release(self.db, q); unknowns.missed(self.db, k["id"])
+        except Interrupted:
+            unknowns.release(self.db, q, retry=True); self.unknown_at = float("-inf")
+            log.info("unknown signal %d: gave way; will try again", k["id"])
+        except (DeviceGone, NotAnswering): unknowns.release(self.db, q); raise
+        except Exception as e:
+            log.warning("unknown signal %d: %s", k["id"], e); unknowns.release(self.db, q); unknowns.missed(self.db, k["id"])
 
     def run_iq(self, q):
+        """Capture and hand over to the decoder process. False if an automatic capture caught nothing."""
         import iqanalyse
         os.makedirs(IQ_DIR, exist_ok=True)
         lo, hi = float(q["lo"]), float(q["hi"])
@@ -664,19 +695,25 @@ class Worker:
             log.info("I/Q dwell %.3f-%.3f MHz: LO %.3f MHz, %.3g MS/s, filter %.3g MHz, up to %d active captures in %.0f s", lo, hi, fc, fs / 1e6, bw, want, max_s)
             caps_, idle, tried = [], [], 0
             off = ((lo + hi) / 2 - fc) * 1e6; span = max((hi - lo) * 1e6, 50e3)
+            t_look = time.monotonic()
             t_end = time.monotonic() + max_s          # monotonic: the Pi's clock jumps when NTP syncs after boot
             while time.monotonic() < t_end and len(caps_) < want and tried < want * 8:
+                if q.get("auto") and time.monotonic() - t_look >= 0.5:
+                    t_look = time.monotonic()
+                    if self.wanted(): raise Interrupted
                 x, fs, _ = self.rx.capture_iq(None, code, n); tried += 1
                 if x is None: continue
                 x = x.astype(np.complex64); ts = time.time()
                 y = x * np.exp(-2j * np.pi * off * np.arange(len(x)) / fs).astype(np.complex64)
                 if span < fs * 0.9: y = iqanalyse._lowpass(y, fs, span)
-                ps = iqanalyse._movavg(np.abs(y) ** 2, max(4, int(fs * 2e-6)))
-                if ps.max() > 6 * np.median(ps): caps_.append(dict(x=x, ts=ts))
+                # nobody looks at an automatic capture first, so it averages longer: single noise peaks must not pass for bursts
+                ps = iqanalyse._movavg(np.abs(y) ** 2, max(4, int(fs * 2e-6), int(8 * fs / span) if q.get("auto") else 0))
+                if q.get("steady") or ps.max() > 6 * np.median(ps): caps_.append(dict(x=x, ts=ts))
                 elif len(idle) < 2: idle.append(dict(x=x, ts=ts))      # a couple of quiet ones as a noise reference
                 if tried % 5 == 0: self._iq_set(q, got=len(caps_), tried=tried)
         finally:
             self.rx.set_bandwidth(caps.bw_max)
+        if q.get("auto") and not caps_: return False
         allc = caps_ + idle
         meta = dict(hw=f"{caps.chip} ({self.drv.title})", lo=lo, hi=hi, gain=getattr(self.rx, "gain", None), bw=bw, tried=tried,
                     active=len(caps_), device=self.dev)
@@ -684,6 +721,7 @@ class Worker:
         self._iq_set(q, state="analysing", got=len(caps_), tried=tried)
         log.info("I/Q dwell: %d of %d captures had activity; analysing", len(caps_), tried)
         pool(); _POOL["pending"].append(_POOL["ex"].submit(iq_store, dict(q), allc, fs, fc, meta, self.dev, DB_PATH))
+        return True
 
     # -- the loop --
     def wait(self, s=5):
@@ -748,6 +786,7 @@ class Worker:
             store_band(self.db, band, ts, m, x, nf if band == "wifi" else 0)
             times[band] = round(time.monotonic() - t_b, 2)
             if band == "wifi5": self.sched.update_busy5(x)
+            self.capture_unknown(band, x)
         self.ctx.bands = mine
         replaced = False
         for job in self.rx.jobs():
@@ -815,6 +854,7 @@ def iq_store(q, caps, fs, fc, meta, device, db_path):
     base = os.path.join(IQ_DIR, q["id"])
     try: res = iqanalyse.analyse(caps, fs, fc, q["lo"], q["hi"], meta)
     except Exception as e: res = {"error": f"analysis failed: {e}", "lo": q["lo"], "hi": q["hi"], "fc": fc, "fs": fs, "captures": len(caps)}
+    if q.get("case"): res["case"] = q["case"]
     res.update(id=q["id"], ts=q["ts"], device=device, files=[q["id"] + ".sigmf-meta", q["id"] + ".sigmf-data"])
     with open(base + ".json", "w") as f: json.dump(res, f, default=rawjobs._jsonable)
     try:                                       # SigMF annotations for the bursts the analysis found
@@ -831,11 +871,15 @@ def iq_store(q, caps, fs, fc, meta, device, db_path):
     c = sqlite3.connect(db_path, timeout=30)
     try:
         r = c.execute("SELECT value FROM meta WHERE key = 'iq_req'").fetchone(); cur = json.loads(r[0]) if r else {}
+        if q.get("case"):                       # a capture of an unknown signal: work it out before saying it's done
+            try: unknowns.finish(c, q, res, IQ_DIR)
+            except Exception as e: c.rollback(); log.exception("unknown signal %s: %s", q["case"], e); unknowns.missed(c, q["case"])
         if cur.get("id") == q["id"]:
             cur.update(state="done", done_ts=time.time()); c.execute("INSERT OR REPLACE INTO meta VALUES ('iq_req', ?)", (json.dumps(cur),)); c.commit()
+        auto = {r[0] for r in c.execute("SELECT sid FROM unknown_caps")}      # those have a limit of their own (unknowns.evict)
     finally:
         c.close()
-    ids = sorted({f.split(".")[0] for f in os.listdir(IQ_DIR) if re.match(r"^\d{8}-\d{6}\.", f)})
+    ids = sorted({f.split(".")[0] for f in os.listdir(IQ_DIR) if re.match(r"^\d{8}-\d{6}\.", f)} - auto)
     for old in ids[:-IQ_KEEP]:                 # keep the newest IQ_KEEP sessions
         for ext in (".json", ".sigmf-meta", ".sigmf-data"):
             try: os.remove(os.path.join(IQ_DIR, old + ext))

@@ -52,6 +52,7 @@ The worker knows nothing about the hardware; everything goes through the `Receiv
    - Each LO gives a mean and a peak-hold spectrum (`receiver.spectrum()`: on-chip FFT for ESP-SDR, computed from I/Q
      for an RTL-SDR). Crystal spurs are patched and the tunings stitched onto the band's grid.
    - Stored in `sweeps` (2.4 GHz) or `band_sweeps` (other bands), with per-region `metrics`.
+   - If the sweep shows an unknown signal that's due a capture, it's captured there and then ([unknown-signals.md](unknown-signals.md)).
 6. **On-device extras** (`receiver.jobs()`): for the ESP32-C5 with the modem-layer firmware, a Wi-Fi survey every
    `survey_every_s`, an 802.15.4 survey every `zsurvey_every_s` while 2.4 GHz is assigned, otherwise a labelled
    CAPSNIFF run every `label_every` cycles (which replaces that cycle's plain raw captures).
@@ -88,6 +89,7 @@ The worker knows nothing about the hardware; everything goes through the `Receiv
 | `iqanalyse.py` | "Capture I/Q" analysis: burst measurement, modulation features, guesses, decoders, spectrogram images, SigMF writer. |
 | `classify.py` | Spectral classifier for stored sweeps (2.4 GHz, 5 GHz, DECT, n41, focus). |
 | `classifiers/` | One file per kind of signal, run by `classify.py`: spurs, combs, cell carriers, sparse networks, everything else. |
+| `unknowns.py` | Signals nothing could name: cases, automatic captures, decoding attempts, learned classifiers. See [unknown-signals.md](unknown-signals.md). |
 | `rawiq.py` | OFDM presence check (cyclic prefix and STF) and the BLE advertising decoder. |
 | `phy80211.py` | 802.11 decoder: OFDM L-SIG, HT-SIG, VHT-SIG-A, HE-SIG-A, legacy MAC; 802.11b DSSS. |
 | `phy154.py` | IEEE 802.15.4 O-QPSK decoder and MAC parser. |
@@ -122,6 +124,8 @@ The worker knows nothing about the hardware; everything goes through the `Receiv
 | `pi_link(ts, state, freq, channel, …)` | supervisor | Changes in the Pi's own Wi-Fi link |
 | `net_labels(kind, key, owner, name, updated)` | web | Your labels: kind `bssid` or `ssid`; owner `mine` / `neighbour` / NULL (automatic); a name |
 | `decodes(ts, device, band, source, freq, model, dev_id, rssi, snr, data)` | scanner | Devices a listener decoded (rtl_433: sensors, remotes, meters) with their readings |
+| `unknown_signals`, `unknown_caps` | web, scanner, decoder worker | Unknown signals with their state and result; their captures and what each segment demodulated to |
+| `learned_classifiers(id, name, rule, case_id, created)` | web | Classifiers added for unknown signals (JSON rules) |
 | `rx_cmd(id, ts, target, action, args, state, result)` | web → supervisor | Hardware job queue: identify, flash, reset, restart, power_cycle, ignore, plugin actions |
 | `events(id, ts, text, created, source)` | web | Event tags |
 | `quiet(start, end)` | web | "Quiet Pi radio" periods |

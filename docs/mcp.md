@@ -111,6 +111,12 @@ can see when each was last used and revoke one without touching the others.
 | `list_iq_captures`, `get_iq_capture` | Saved I/Q captures and their analysis | |
 | `demodulate` | A burst from a capture to pulses, symbols and bits: OOK (pulse/gap widths, PWM/PPM/NRZ/Manchester, bits per packet with repeats) or FSK (levels, deviation, symbol rate, bits, preamble, sync word); rtl_433 tried on narrow bursts | |
 | `get_iq_samples` | Raw I/Q of a burst, tuned, filtered and decimated (or as captured): up to 1024 `[I, Q]` pairs or 16384 samples in base64 | |
+| `get_iq_picture` | A capture as an image: spectrogram, strength and frequency on one time axis | |
+| `list_unknown_signals`, `get_unknown_signal` | Signals nothing could name, and what their automatic captures showed ([unknown-signals.md](unknown-signals.md)) | |
+| `capture_unknown_signal` | Capture one again, now | yes |
+| `resolve_unknown_signal` | Dismiss one, or have it captured again | yes |
+| `list_classifiers`, `test_classifier` | Learned classifiers; try one without saving it | |
+| `save_classifier`, `delete_classifier` | Add or remove a learned classifier | yes |
 | `get_scan_mode` | Full scan or focus | |
 | `add_event`, `delete_event` | Add, edit or delete an event tag | yes |
 | `set_scan_mode` | Focus on a range, or back to full scan | yes |
@@ -122,6 +128,9 @@ can see when each was last used and revoke one without touching the others.
 | `label_network` | Mark an AP or SSID as yours or a neighbour's, name it | yes |
 
 ### Identifying an unknown signal
+
+The scanner captures unknown signals by itself and keeps those it can't decode: start with `list_unknown_signals`
+([unknown-signals.md](unknown-signals.md)). To go after a particular one yourself:
 
 The tools chain together: `whats_on_the_air` (anything only "possible" or unnamed) → `detection_timeline` (when it
 appears) → `set_scan_mode` focus on it → `capture_iq` → `demodulate` its bursts → `get_iq_samples` if the AI wants to

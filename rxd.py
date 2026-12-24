@@ -23,7 +23,7 @@ if HERE not in sys.path: sys.path.insert(0, HERE)
 
 import bands as BD
 import receivers
-from receivers.base import Job
+from receivers.base import Job, COMMON_SETTINGS
 from receivers import usbutil
 from scanner import open_db, meta_get, meta_set
 
@@ -207,7 +207,7 @@ class Supervisor:
             except Exception: acts = []
             devs.append(dict(uid=c.uid, id=rid, driver=c.driver, title=drv.title, cand=c.to_json(), running=run,
                              pid=w["proc"].pid if run else None, restarts=(w or {}).get("restarts", 0),
-                             last_exit=(w or {}).get("last_exit"), settings=drv.settings(c) if rid else [],
+                             last_exit=(w or {}).get("last_exit"), settings=drv.settings(c) + COMMON_SETTINGS if rid else [],
                              actions=acts, firmware=fw, ignored=c.uid in ignored, locked=c.uid in self.locked))
         gone = [dict(id=rid, uid=uid, missing_since=self.missing.get(rid), running=self.running(rid))
                 for uid, rid in ids.items() if uid not in self.cands]
@@ -363,7 +363,10 @@ class Supervisor:
                 time.sleep(0.05)
         self.db.execute("DELETE FROM rx_cmd WHERE ts < ?", (time.time() - 86400,))
         self.db.commit()
-        from scanner import IMG_DIR                       # pictures: kept longer than the scan data
+        import unknowns
+        from scanner import IMG_DIR, IQ_DIR
+        unknowns.prune(self.db, IQ_DIR, cut)
+        # pictures: kept longer than the scan data
         cut_img = time.time() - float(os.environ.get("AIRSCAN_IMAGES_KEEP_DAYS", "90")) * 86400
         try:
             for f in os.listdir(IMG_DIR):
