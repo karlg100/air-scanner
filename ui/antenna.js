@@ -22,6 +22,7 @@ const ANT_SVG = {
   vhf: `<path d="M32 60V6"/><path d="M32 60L16 68M32 60l16 8"/>`,
   dualband: `<path d="M32 62V38M32 30V8"/><path d="M28 38c0-2 8-2 8-4s-8-2-8-4"/><path d="M25 62h14v5H25z"/>`,
   uhf433: `<path d="M32 56V26" stroke-width="4"/><path d="M27 56h10v8H27z"/>`,
+  cellular: `<path d="M27 8h10v34H27z"/><path d="M32 42v8" stroke-width="5"/><path d="M22 58h20v-6H22z"/>`,
   uhf915: `<path d="M32 56V38" stroke-width="5"/><path d="M27 56h10v8H27z"/>`,
   adsb: `<rect x="28" y="8" width="8" height="46" rx="4"/><path d="M32 14v6M32 25v6M32 36v6M32 54v12"/>`,
   gps: `<rect x="14" y="26" width="36" height="24" rx="5"/><rect x="22" y="32" width="20" height="12" rx="2"/><path d="M50 40h8"/>`,

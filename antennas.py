@@ -25,6 +25,8 @@ PRESETS = {
     "dualband": ("Dual-band 2 m / 70 cm", [(140, 150), (420, 450)], [(100, 175), (380, 480)], ""),
     "uhf433": ("433 MHz whip", [(400, 470)], [(300, 400), (470, 900)], ""),
     "uhf915": ("915 MHz whip", [(860, 960)], [(700, 860), (960, 1300)], ""),
+    "cellular": ("Cellular antenna (4G / 5G)", [(698, 960), (1710, 2700)], [(600, 698), (960, 1710)],
+                 "ranges are typical of this kind, not measured"),
     "adsb": ("1090 MHz collinear (ADS-B)", [(1050, 1130)], [(900, 1050), (1130, 1250)], ""),
     "gps": ("Active GPS patch (needs the bias tee)", [(1560, 1610)], [], "power it with the bias tee"),
     "hfloop": ("Active HF loop (MLA-30+ style)", [(0.5, 30)], [(0.1, 0.5), (30, 50)], "an active loop needs power (its own injector or the bias tee)"),
