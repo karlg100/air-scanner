@@ -151,6 +151,10 @@ The scanner's auto-recovery therefore never power-cycles while another receiver 
 **Mitigations that work today:** touchscreen backlight off (MORE → Screen off) and the original ESP32 switched off (its
 ON/OFF pill).
 
+**Radio noise from the PiTFT:** an SDR beside the display hears it. On a Pi 5 with an RTL-SDR, each redraw was a 0.1 s burst
+from below 433 to above 434.7 MHz, and the lit backlight raised the noise near 434.3 MHz by about 5 dB. The scanner stops
+redraws while rtl_433 listens below 450 MHz. For the best reception there, switch the screen off: that ends both.
+
 ## Flashing ESP-SDR
 
 Plug a board into the Pi. It appears in the web hardware bar (and on the touchscreen) as **New ESP32?**. Choose

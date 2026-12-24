@@ -38,3 +38,64 @@ def test_screen_switch(tmp_path, monkeypatch):
     assert S.set_screen(False) == {"soc:backlight": True} and bl.read_text() == "1" and S.screen_on() is False
     assert S.set_screen(True) == {"soc:backlight": True} and bl.read_text() == "0" and S.screen_on() is True
     monkeypatch.setenv("AIRSCAN_SYSFS_ROOT", "")
+
+
+def test_dark_follows_the_backlight(tmp_path, monkeypatch):
+    fake_tree(tmp_path, ["fb_hx8357d"])
+    S = load(monkeypatch, tmp_path)
+    assert S.dark() is False
+    S.set_screen(False); assert S.dark() is True
+    S = load(monkeypatch, tmp_path / "nothing"); assert S.dark() is None
+    monkeypatch.setenv("AIRSCAN_SYSFS_ROOT", "")
+
+
+def test_hold_ends_by_itself_and_ignores_leftovers(tmp_path, monkeypatch):
+    import screenctl as S
+    now = [1000.0]; monkeypatch.setattr(S.time, "monotonic", lambda: now[0]); d = str(tmp_path)
+    assert not S.held(d)
+    S.hold(d, "rtl0", 15); assert S.held(d)
+    now[0] += 16; assert not S.held(d)                          # the scanner died: the screen comes back
+    S.hold(d, "rtl0", 15); S.release(d, "rtl0"); assert not S.held(d); S.release(d, "rtl0")
+    S.hold(d, "rtl0", 15); now[0] = 5.0; assert not S.held(d)           # rebooted since: monotonic time started again
+    (tmp_path / "screen_hold.rtl0").write_text("rubbish"); assert not S.held(d)
+
+
+def test_each_receiver_has_its_own_hold(tmp_path):
+    import screenctl as S
+    d = str(tmp_path); S.hold(d, "rtl0", 15); S.hold(d, "rtl1", 15)
+    S.release(d, "rtl0"); assert S.held(d)                      # the other one is still listening
+    S.release(d, "rtl1"); assert not S.held(d)
+
+
+def test_listening_holds_the_screen_only_where_it_disturbs(tmp_path, monkeypatch):
+    import types
+    import scanner
+    monkeypatch.setattr(scanner, "DB_PATH", str(tmp_path / "a.db")); monkeypatch.setattr(scanner, "HUSH_LEAD_S", 0)
+    seen = {}
+    for band, want in (("ism433", True), ("ism315", True), ("sec345", True), ("ism915", False)):
+        db = scanner.open_db()
+        w = types.SimpleNamespace(settings=dict(listen_s=1, listen_every_s=0), listen_state=dict(i=0, last=-1e9), db=db, dev="rtl0",
+                                  rx=types.SimpleNamespace(gain=None, caps=types.SimpleNamespace(bw_max=2), set_bandwidth=lambda b: None))
+        def fn(rx, b, secs): seen[b] = scanner.screenctl.held(str(tmp_path)); return []
+        monkeypatch.setitem(scanner.receivers.LISTENERS, band, [("x", fn)])
+        scanner.Worker.listen(w, [band])
+        assert seen[band] is want and not scanner.screenctl.held(str(tmp_path))
+
+
+def test_touchscreen_app_keeps_quiet(tmp_path, monkeypatch):
+    import types
+    import pytest
+    pytest.importorskip("pygame")
+    import tft
+    monkeypatch.setattr(tft, "DATA_DIR", str(tmp_path)); now = [1000.0]
+    monkeypatch.setattr(tft, "time", types.SimpleNamespace(monotonic=lambda: now[0], time=lambda: now[0]))
+    held, dark = [False], [False]
+    monkeypatch.setattr(tft.screenctl, "held", lambda d: held[0]); monkeypatch.setattr(tft.screenctl, "dark", lambda: dark[0])
+    a = types.SimpleNamespace(press=None, t_touch=-1e9, t_quiet=-1e9, quiet=False)
+    def quiet(): now[0] += 1; return tft.App.keep_quiet(a)
+    assert not quiet()
+    held[0] = True; assert quiet()
+    a.t_touch = now[0]; assert not quiet()                      # a touch wins
+    now[0] += 20; assert quiet()
+    held[0] = False; dark[0] = True; assert quiet()
+    dark[0] = False; assert not quiet()
