@@ -6,7 +6,7 @@ receiver's raw I/Q into `rtl_433 -r cu8:- -F json` and stores every decode in th
 marks the matching detections "decoded ✓" and lists the devices.
 
 rtl_433 runs as a separate program (GPL-2.0), so nothing of it is linked in. The one scripts/build-rtl433.sh built is used
-first: the packaged one (sudo apt install rtl-433) is years behind and knows fewer devices. AIRSCAN_RTL433 points at
+first: the packaged one (sudo apt install rtl-433) is older and knows fewer devices. AIRSCAN_RTL433 points at
 another binary. Any receiver that covers the band works, not only an RTL-SDR: the I/Q is converted to 8-bit unsigned (cu8)
 on the way in.
 """
