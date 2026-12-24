@@ -231,7 +231,7 @@ def decoded_devices(band, t0, t1, kind=None):
     c = db()
     try: L = decoded.items(c, t0, t1, [band], kind) if band != "focus" else []
     finally: c.close()
-    return [dict(kind=e["kind"], model=e["model"] or e["title"], id=e["id"] if e["kind"] == "sensor" else "", title=e["title"], source=e["source"], n=e["n"],
+    return [dict(kind=e["kind"], model=e["model"] or e["title"], id=e["id"] if e["model"] else "", title=e["title"], source=e["source"], n=e["n"],
                  first=e["first"], last=e["last"], freq=e["freq"], rssi=e["rssi"], snr=e["snr"], brief=e["line"] or "") for e in L]
 
 def decoded_page(t0, t1, band=None, kind=None, trail=False):
@@ -265,7 +265,7 @@ def cross_check_decoded(dets, band, t0, t1):
     if len(air) > 1:                                          # one entry for the channel, not one per piece
         air[0].update(lo=min(d["lo"] for d in air), hi=max(d["hi"] for d in air), center=air[0]["decoded"][0]["freq"])
         dets[:] = [d for d in dets if not any(d is x for x in air[1:])]
-    devs = [e for e in decoded_devices(band, t0 - 120, t1 + 60) if e["kind"] in ("sensor", "other")]
+    devs = [e for e in decoded_devices(band, t0 - 120, t1 + 60) if e["kind"] not in ("station", "aircraft", "lightning")]
     if not devs: return _dets_sorted(dets)
     used = set()
     for d in dets:
@@ -310,7 +310,8 @@ def name_boxes(boxes, band, t0, t1):
         boxes.append(dict(clf._det("decoded", "", air[0]["freq"] - 0.5, air[0]["freq"] + 0.5, "decoded", ""), t0=min(e["first"] for e in air),
                           t1=max(e["last"] for e in air) + 1, chunks=1, wide=False))
     name_by_data(boxes, band, t0, t1)
-    for e in decoded_devices(band, t0, t1, "sensor"):
+    for e in decoded_devices(band, t0, t1):
+        if e["kind"] in ("station", "aircraft", "lightning"): continue
         for b in boxes:
             if b.get("decoded") or b["hi"] - b["lo"] > 1.0 or b["kind"] in ("comb", "spur", "cell"): continue
             if b["lo"] - 0.03 <= e["freq"] <= b["hi"] + 0.03 and b["t0"] - 60 <= e["last"] and e["first"] <= b["t1"] + 60:

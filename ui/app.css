@@ -176,7 +176,7 @@ summary{cursor:pointer}details>summary{padding:8px 0;font-weight:600}
 .dgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(270px,100%),1fr));gap:10px;align-items:start}
 .pane .dgrid{gap:8px}
 .dcard{border:1px solid var(--line);border-left:3px solid var(--dk,var(--muted));border-radius:var(--r);background:var(--panel);overflow:hidden}
-.dcard.aircraft{--dk:#3b82f6}.dcard.station{--dk:#0e93b0}.dcard.lightning{--dk:#eab308}.dcard.sensor{--dk:#16a34a}
+.dcard.aircraft{--dk:#3b82f6}.dcard.station{--dk:#0e93b0}.dcard.lightning{--dk:#eab308}.dcard.sensor{--dk:#16a34a}.dcard.alert{--dk:var(--bad)}.dcard.ship{--dk:#6366f1}.dcard.balloon{--dk:#db2777}.dcard.ham{--dk:#9333ea}
 .dcard.old:not(.open){opacity:.72}
 .dhead{display:grid;grid-template-columns:1fr auto;gap:1px 10px;width:100%;border:0;background:none;text-align:left;padding:9px 12px}
 .dhead:hover{background:var(--hover)}.dhead b{font-weight:640;overflow-wrap:anywhere}.dago{color:var(--muted);font-size:12px;white-space:nowrap}

@@ -27,6 +27,17 @@ The full narrative, with measurements and dead ends, is in [docs/history.md](doc
   434.35 MHz, every 1.5 s. The screen now stands still while rtl_433 listens on 315, 345 and 433 MHz (a touch wakes it), and
   isn't redrawn at all while it's switched off, on the web page too. In a simulation the redraws cost about one in ten messages
   from sensors 8-10 dB over the noise.
+- **More sensors, meters and car remotes:** the installer builds rtl_433 25.12 (`scripts/build-rtl433.sh`, about a minute), which knows
+  about 15 more devices than the 25.02 that Raspberry Pi OS ships, Orion water meters among them. On a Pi 5,
+  listening now covers all of 902-928 MHz, with half of the time still on the 911-919 MHz most meters use.
+- **Decodes more kinds of signal by itself** (`datamodes/`, [docs/identification.md](docs/identification.md#data-signals)):
+  - ham position reports and weather stations (APRS, 144.39 MHz);
+  - Vaisala RS41 weather balloons: position, height, speed (400-406 MHz, in the hours after the launches);
+  - weather radio alerts (SAME), whenever a NOAA station is played or recorded;
+  - pager transmitters: system, speed and the pager numbers called, never the messages;
+  - ships and small boats (AIS, 161.975 and 162.025 MHz).
+
+  Unknown signals at these frequencies are tried on all of them.
 - **Less to download:** `/api/waterfall` can send only the frequencies and columns a screen shows (`f0`, `f1`, `cols`).
 - **`tools/demo_db.py`** makes a database of made-up signals, for working on the page without a Pi. It replaces `api_snapshot.py` and
   `snapshot_server.py`.

@@ -26,9 +26,10 @@ mkdir -p "$DEST/data" "$DEST/logs" "$DEST/tools"
 cp "$SRC"/*.py "$SRC"/index.html "$SRC"/radio.sh "$SRC"/ap_*.example.json "$DEST/"
 # ap_names.json / ap_radios.json are optional (your APs are found automatically and named on the web page); an existing
 # one is kept, and never overwritten
-mkdir -p "$DEST/receivers" "$DEST/plugins" "$DEST/ui" "$DEST/classifiers"
+mkdir -p "$DEST/receivers" "$DEST/plugins" "$DEST/ui" "$DEST/classifiers" "$DEST/datamodes"
 cp "$SRC"/ui/*.css "$SRC"/ui/*.js "$DEST/ui/"
 cp "$SRC"/classifiers/*.py "$DEST/classifiers/"
+cp "$SRC"/datamodes/*.py "$DEST/datamodes/"
 cp "$SRC"/receivers/*.py "$DEST/receivers/"
 [ -d "$SRC/plugins" ] && cp "$SRC"/plugins/*.py "$DEST/plugins/" 2>/dev/null || true
 chmod +x "$DEST/radio.sh"
@@ -39,6 +40,8 @@ if command -v apt-get >/dev/null && ! { dpkg -s librtlsdr0 && dpkg -s rtl-433; }
   echo "packages for RTL-SDR dongles: librtlsdr0, rtl-433"
   sudo apt-get install -y -q librtlsdr0 rtl-433 >/dev/null || echo "  (couldn't install them; RTL-SDR support stays off until they're there)"
 fi
+echo "current rtl_433 (built here once; the packaged one knows fewer devices)"
+"$SRC/scripts/build-rtl433.sh" "$DEST/tools/rtl_433" || echo "  (couldn't build it; using the packaged one)"
 [ -x "$HOME/venv/bin/python" ] || { echo "creating ~/venv"; python3 -m venv "$HOME/venv"; }
 "$HOME/venv/bin/pip" install -q -r "$SRC/requirements.txt"
 

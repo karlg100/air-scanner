@@ -14,7 +14,7 @@ const decKey = e => e.kind + "|" + (e.model || "") + "|" + e.id;
 const decVal = v => typeof v === "number" ? String(+v.toFixed(3)) : String(v);
 function decCard(e){
   const k = decKey(e), open = DOPEN.has(k), now = nowS(), old = e.line_ts && now - e.line_ts > DEC_STALE_S, H = DHIST[k];
-  const F = Object.entries(e.fields || {}), what = e.kind === "station" ? "Earlier" : e.kind === "aircraft" ? "Seen" : "Said before";
+  const F = Object.entries(e.fields || {}), what = e.kind === "station" ? "Earlier" : e.lat != null ? "Seen" : "Said before";
   return `<div class="dcard ${e.kind}${open ? " open" : ""}${now - e.last > DEC_STALE_S ? " old" : ""}" data-k="${esc(k)}">
     <button class="dhead" aria-expanded="${open}"><b>${esc(e.title)}${e.confidence !== "decoded" ? ` ${confTag(e.confidence)}` : ""}</b><span class="dago">${agoT(e.last)}</span>
       <span class="dline">${e.line ? (old && e.kind === "station" ? `<i>earlier</i> ` : "") + esc(e.line) : `<span class="mutedc">no details yet</span>`}</span>
@@ -61,7 +61,7 @@ function decNone(k){                                         // nothing of this 
 function renderDecoded(){
   if (!DEC) return; const q = DQ.q.trim().toLowerCase();
   const hit = e => !q || [e.title, e.line, e.id, e.freq, e.band, bandOf(e.band)?.label, ...Object.values(e.fields || {})].join(" ").toLowerCase().includes(q);
-  const K = DEC.kinds.filter(k => k.id !== "other" || k.n);
+  const K = DEC.kinds.filter(k => DEC_NEED[k.id] || k.n);
   if (DQ.k && !K.some(k => k.id === DQ.k)) DQ.k = "";
   put($("#d-kind"), `<button data-k="" aria-pressed="${!DQ.k}">All</button>` + K.map(k => `<button data-k="${k.id}" aria-pressed="${DQ.k === k.id}">${esc(k.label)}${k.n ? ` <em>${k.n}</em>` : ""}</button>`).join(""));
   $$("#d-span button").forEach(b => b.setAttribute("aria-pressed", +b.dataset.s === DSPAN));

@@ -46,6 +46,20 @@ def test_confidence_is_the_newest_rows_and_decoded_unless_said(db):
     assert {e["kind"]: e["confidence"] for e in decoded.items(db, 0, 9)} == {"lightning": "likely", "station": "decoded"}
 
 
+def test_the_scanners_own_decoders_get_their_kind_from_the_model(db):
+    from receivers import rtl433
+    rows = [dict(ts=t, freq_mhz=144.39, model="APRS", id="N0CALL-9", lat=10 + t, lon=-150, summary=f"at {t}", speed_km_h=40) for t in (1, 2)] + \
+        [dict(ts=1, freq_mhz=162.55, model="Weather alert", id="WXDEMO", event="Tornado Warning", summary="Tornado Warning for Demo County"),
+         dict(ts=1, freq_mhz=433.92, model="Acurite-Tower", id=1)]
+    rtl433.store(db, "rtl0", "ham2m", rows)
+    E = {e["kind"]: e for e in decoded.items(db, 0, 9)}
+    assert set(E) == {"ham", "alert", "sensor"} and (E["ham"]["title"], E["ham"]["line"], E["ham"]["lat"]) == ("N0CALL-9", "at 2", 12)
+    assert "Summary" not in E["ham"]["fields"] and E["alert"]["line"].startswith("Tornado")
+    assert [e["kind"] for e in decoded.items(db, 0, 9, kind="ham")] == ["ham"] and [e["kind"] for e in decoded.items(db, 0, 9, kind="sensor")] == ["sensor"]
+    assert [p[1] for p in decoded.trails(db, "ham", 0, 9)["N0CALL-9"]] == [11, 12]
+    assert [r["line"] for r in decoded.history(db, "ham", "N0CALL-9", 0, 9, "APRS")] == ["at 2", "at 1"]
+
+
 def test_history_lists_changes_not_repeats(db):
     decoded.store(db, "rtl0", "fm", "station", [dict(ts=t, freq_mhz=98.5, id="98.5", line="A" if t < 30 else "B") for t in (10, 20, 30, 40)])
     assert [(r["line"], r["ts"]) for r in decoded.history(db, "station", "98.5", 0, 99)] == [("B", 30), ("A", 10)]

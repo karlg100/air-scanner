@@ -40,6 +40,8 @@ git clone https://github.com/karlg100/air-scanner.git ~/air-scanner-src
 - copies the application files and `firmware/` to `~/air-scanner` (data and logs are left alone);
 - leaves any existing `ap_names.json` / `ap_radios.json` alone. Neither is needed: your access points are found
   automatically and you name them on the web page ([user-guide.md](user-guide.md#your-networks));
+- builds a current rtl_433 into `~/air-scanner/tools` (`scripts/build-rtl433.sh`, about a minute, once per version). `deploy.sh`
+  doesn't; run that script on the Pi yourself after an update that changes it;
 - installs `systemd/*.service` into `/etc/systemd/system` and rewrites `/home/pi` and `User=pi` to the current user;
   replaces the two capture services from before plugins (`airscan-capture`, `airscan-capture5`) with `airscan-rx`;
 - installs the files under `system/`: the touch-driver module, persistent journald, the hardware watchdog, udev rules
