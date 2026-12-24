@@ -11,6 +11,7 @@ import json, sqlite3, time
 KINDS = {                         # what a kind is called on the page, in the order the page shows them
     "alert": dict(label="Weather alerts", one="alert", many="alerts"),
     "aircraft": dict(label="Aircraft", one="aircraft", many="aircraft"),
+    "flight weather": dict(label="Flight weather", one="report", many="reports"),
     "station": dict(label="Radio stations", one="station", many="stations"),
     "lightning": dict(label="Lightning", one="storm", many="storms"),
     "sensor": dict(label="Sensors and meters", one="device", many="devices"),

@@ -177,7 +177,7 @@ def test_watching_live_stores_as_it_goes(tmp_path, monkeypatch):
 
 def test_many_aircraft_are_one_signal(monkeypatch):
     import web
-    devs = [dict(model="Aircraft", id=f.icao, source="ADS-B", n=3, first=0, last=1, freq=1090.0, rssi=None, snr=None, brief="") for f in FLIGHTS]
-    monkeypatch.setattr(web, "decoded_devices", lambda *a: devs)
+    devs = [dict(kind="aircraft", title=f.icao, model=f.icao, id="", source="ADS-B", n=3, first=0, last=1, freq=1090.0, rssi=None, snr=None, brief="") for f in FLIGHTS]
+    monkeypatch.setattr(web, "decoded_devices", lambda b, t0, t1, kind="aircraft": devs * (kind == "aircraft"))
     d = web.cross_check_decoded([], "adsb", 0, 1)
-    assert len(d) == 1 and d[0]["label"] == "Aircraft (3)" and len(d[0]["decoded"]) == 3
+    assert len(d) == 1 and d[0]["label"] == "3 aircraft" and len(d[0]["decoded"]) == 3

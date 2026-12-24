@@ -266,7 +266,7 @@ def cross_check_decoded(dets, band, t0, t1):
     if len(air) > 1:                                          # one entry for the channel, not one per piece
         air[0].update(lo=min(d["lo"] for d in air), hi=max(d["hi"] for d in air), center=air[0]["decoded"][0]["freq"])
         dets[:] = [d for d in dets if not any(d is x for x in air[1:])]
-    devs = [e for e in decoded_devices(band, t0 - 120, t1 + 60) if e["kind"] not in ("station", "aircraft", "lightning")]
+    devs = [e for e in decoded_devices(band, t0 - 120, t1 + 60) if e["kind"] not in OWN_NAMES]
     if not devs: return _dets_sorted(dets)
     used = set()
     for d in dets:
@@ -293,6 +293,8 @@ def cross_check_decoded(dets, band, t0, t1):
                              f"{e['source']} decoded {e['n']} packet(s) at {e['freq']:.3f} MHz" + (f": {e['brief']}" if e["brief"] else "") +
                              (f", RSSI {e['rssi']:.1f} dB" if e.get("rssi") is not None else "") + "; too brief to show in the sweeps", decoded=[e]))
     return _dets_sorted(dets)
+
+OWN_NAMES = ("station", "aircraft", "flight weather", "lightning")          # kinds that don't name a signal the way a sensor does
 
 def on_aircraft_channel(d, f):
     """A detection that aircraft can be the source of: their pulses are 1-2 MHz wide and often found in pieces."""
@@ -326,7 +328,7 @@ def name_boxes(boxes, band, t0, t1):
         air[0].update(lo=min(b["lo"] for b in air), hi=max(b["hi"] for b in air), center=air[0]["decoded"][0]["freq"], t0=min(b["t0"] for b in air), t1=max(b["t1"] for b in air))
         boxes[:] = [b for b in boxes if not any(b is x for x in air[1:])]
     for e in decoded_devices(band, t0, t1):
-        if e["kind"] in ("station", "aircraft", "lightning"): continue
+        if e["kind"] in OWN_NAMES: continue
         for b in boxes:
             if b.get("decoded") or b["hi"] - b["lo"] > 1.0 or b["kind"] in ("comb", "spur", "cell"): continue
             if b["lo"] - 0.03 <= e["freq"] <= b["hi"] + 0.03 and b["t0"] - 60 <= e["last"] and e["first"] <= b["t1"] + 60:

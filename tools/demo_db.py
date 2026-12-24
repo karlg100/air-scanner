@@ -121,7 +121,7 @@ def decoded_rows(db, t, prev):
         decoded.store(db, "rtl", "fm", "lightning", [dict(ts=t, freq_mhz=88.0, id=f"storm {int(t / 3600)}", title="Lightning", line="Strikes about every 45 s", confidence="likely", fields={"Strength": "moderate"})])
 
 
-FLIGHTS = [("A0B1C2", "UAL1482", .2, 1.1, 34000, 455, 95, 0), ("A3D4E5", "SWA2210", -.5, -.7, 11000, 300, 40, 1500), ("A835AF", "N628TS", .7, -.4, 41000, 480, 250, 0),
+FLIGHTS = [("A0B1C2", "UAL1482", .2, 1.1, 34000, 455, 95, 0), ("A3D4E5", "SWA2210", -.5, -.7, 11000, 300, 40, 1500), ("A00001", "NDEMO1", .7, -.4, 41000, 480, 250, 0),
            ("A91B07", "SKW5521", -.25, .35, 7000, 230, 310, -900), ("AC0F33", "N9172K", .1, -.2, 6500, 105, 180, 0), ("4840D6", "KLM685", -.9, .6, 36000, 470, 220, 0)]
 
 
