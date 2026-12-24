@@ -21,7 +21,11 @@ US = os.environ.get("AIRSCAN_RADIO_REGION", "us").lower() != "eu"
 FS_RDS, FS_HD = 240e3, 1488375 / 2
 MIN_S = 12.0                     # a 64-character text takes about 5 s to send, and it has to come twice
 SPAN = 2.0                       # MHz of stations taken from one tuning at 2.4 MS/s
-PILOT_MIN = 12.0                 # dB: weaker than this isn't worth decoding
+PILOT_MIN = 8.0                  # dB: weaker than this, not even the call sign comes through
+PILOT_HD = 15.0                  # dB: HD Radio needs a stronger signal
+WEAK_HALF = 65e3                 # Hz: half the width a weak station is received with (less noise, a little distortion)
+WEAK_KEEP_S = 12 * 3600          # what recordings of a weak station say is added up for this long
+_weak = {}                       # channel -> (rds.Weak, when it was started), in the decoder process
 EMPTY_EVERY = 6                  # a part of the band with no stations is looked at again every so many rounds
 
 
@@ -143,7 +147,7 @@ def now_line(d):
     return ", ".join(x for x in (d.get("artist"), d.get("title")) if x) or None
 
 
-def item(mhz, r, hd=None, snr=None, ts=None):
+def item(mhz, r, hd=None, snr=None, ts=None, weak=False):
     """One station as a decoded item (see decoded.py): what it is, what's on, and every field it sent."""
     f = f"{mhz:.1f}"; r = r or {}; h1 = (hd or {}).get("programs", {}).get(1, {})
     m = CALL.search((hd or {}).get("name") or ""); call = m.group(1) if m else r.get("call")
@@ -156,6 +160,7 @@ def item(mhz, r, hd=None, snr=None, ts=None):
         F["HD Radio"] = ", ".join(f"HD{n}" + (f" {p['type']}" if p.get("type") else "") for n, p in sorted(hd["programs"].items()))
         F.update({f"HD{n} now": now_line(p) for n, p in sorted(hd["programs"].items()) if n > 1})
         F["Alert"] = hd.get("alert")
+    if weak and not hd: F["Reception"] = "Too weak for its name and song"
     title = call or name or f"FM {f}"
     if call and name and call not in name.upper(): title = f"{call} {name}"
     return dict(kind="station", ts=ts or time.time(), freq_mhz=round(mhz, 3), id=f, model=title, title=title, line=now_line(song) or r.get("text") or (hd or {}).get("message"),
@@ -168,25 +173,39 @@ def decode(cap, state):
     to_iq = lambda p: rds_iq(p) if p.dtype == np.uint8 else p
     # a second first: which channels hold a station
     x = np.concatenate([to_iq(p) for p in cap["parts"][:max(1, int(np.ceil(1.2 * fs / len(cap["parts"][0]))))]])
-    look = rds.Channelizer(fs, {c: (o, FS_RDS, 95e3, 20e3) for c, o in off.items()}).feed(x)
-    on = {c: q for c, q in ((c, rds.pilot_db(rds.Discriminator(FS_RDS)(z), FS_RDS)) for c, z in look.items()) if q >= PILOT_MIN}
-    out = []; hd_on = bool(nrsc5()) and US
+    look = rds.Channelizer(fs, {c: (o, FS_RDS, WEAK_HALF, 20e3) for c, o in off.items()}).feed(x)
+    db = {c: rds.pilot_db(rds.Discriminator(FS_RDS)(z), FS_RDS) for c, z in look.items()}; on = {c: q for c, q in db.items() if q >= PILOT_MIN}
+    out = []; hd_on = {c for c, q in on.items() if q >= PILOT_HD} if nrsc5() and US else set()
     if on:
         want = {c: (off[c], FS_RDS, 95e3, 20e3) for c in on}
-        if hd_on: want.update({("hd", c): (off[c], FS_HD, 205e3, 40e3) for c in on})
-        ch = rds.Channelizer(fs, want); R = {c: rds.Receiver(FS_RDS, US) for c in on}; H = {c: [] for c in on}
+        want.update({("weak", c): (off[c], FS_RDS, WEAK_HALF, 20e3) for c in on})
+        want.update({("hd", c): (off[c], FS_HD, 205e3, 40e3) for c in hd_on})
+        ch = rds.Channelizer(fs, want); R = {c: rds.Receiver(FS_RDS, US) for c in on}; H = {c: [] for c in hd_on}; M = {c: [] for c in on}; E = {c: rds.Discriminator(FS_RDS) for c in on}
         for p in cap["parts"]:
             y = ch.feed(to_iq(p))
             for c in on:
-                if len(y[c]): R[c].feed(y[c], cap["ts"])
-                if hd_on: H[c].append(y[("hd", c)])
+                if len(y[c]): R[c].feed(y[c], cap["ts"]); M[c].append(E[c](y[("weak", c)]))
+                if c in H: H[c].append(y[("hd", c)])
         for c in on:
-            f = R[c].station.fields(); hd = hd_decode(np.concatenate(H.pop(c))) if hd_on else None
-            if f.get("pi") or hd: out.append(item(c, f, hd, on[c], cap["ts"]))
+            f = R[c].station.fields(); m = np.concatenate(M.pop(c)) if M[c] else np.zeros(0, np.float32); weak = False
+            if not f.get("pi"): f = weak_fields(c, m, cap["ts"]); weak = bool(f)
+            hd = hd_decode(np.concatenate(H.pop(c))) if c in H else None
+            if f.get("pi") or hd: out.append(item(c, f, hd, on[c], cap["ts"], weak))
+        out = [o for o in out if not any(o is not q and o["fields"].get("PI code") and o["fields"]["PI code"] == q["fields"].get("PI code")      # a strong station also
+                                         and o["snr"] < q["snr"] and abs(o["freq_mhz"] - q["freq_mhz"]) < 0.25 for q in out)]                    # comes through next door
     state.setdefault("windows", {}).setdefault(cap["key"], {}).update(ts=cap["ts"], n=len(on), decoded=len(out))
-    state.setdefault("pilots", {}).update({f"{c:.1f}": round(q, 1) for c, q in on.items()})
-    log.info("radio %.1f MHz: %d station(s) heard, %d identified: %s", fc, len(on), len(out), ", ".join(f"{o['id']} {o['title']}" for o in out))
+    state.setdefault("pilots", {}).update({f"{c:.1f}": round(q, 1) for c, q in db.items()})
+    best = ", ".join(f"{c:.1f} {q:.0f} dB" for c, q in sorted(db.items(), key=lambda kv: -kv[1])[:3])
+    log.info("radio %.1f MHz: %d station(s) heard, %d identified: %s (strongest pilots: %s)", fc, len(on), len(out), ", ".join(f"{o['id']} {o['title']}" for o in out) or "-", best)
     return out
+
+
+def weak_fields(c, mpx, ts):
+    """The call sign of a station too weak for the rest, from this recording and the earlier ones."""
+    w, t0 = _weak.get(c, (None, 0))
+    if w is None or not 0 <= ts - t0 < WEAK_KEEP_S: w = rds.Weak(); _weak[c] = (w, ts)
+    pi = w.feed(mpx, FS_RDS).pi
+    return dict(pi=f"{pi:04X}", **({"call": rds.callsign(pi)} if US and rds.callsign(pi) else {})) if pi is not None else {}
 
 
 def rds_iq(p):

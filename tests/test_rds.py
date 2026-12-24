@@ -66,6 +66,28 @@ def test_noise_is_not_a_station():
     assert rds.pilot_db(rds.Discriminator(240e3)(z), 240e3) < radio.PILOT_MIN and not rds.Receiver(240e3).feed(z).station.fields()
 
 
+def test_call_sign_of_a_weak_station():
+    """Far too noisy for a single good block, and still the right code: within a few recordings, never a wrong one."""
+    bits = station_bits(repeat=9); got = []; w = rds.Weak()
+    for i in range(6):
+        z = fm_station(bits, ppm=40, noise=0.72, seed=i); z = rds.Channelizer(240e3, {0: (0, 240e3, radio.WEAK_HALF, 20e3)}).feed(z)[0]
+        assert not rds.Receiver(240e3).feed(z).station.fields().get("call")
+        got.append(w.feed(rds.Discriminator(240e3)(z), 240e3).pi)
+    assert got[-1] == PI and set(got) <= {None, PI}
+
+
+def test_weak_reader_stays_silent_on_noise():
+    r = np.random.default_rng(5); w = rds.Weak()
+    for _ in range(5): assert w.feed(r.standard_normal(240000 * 6).astype(np.float32), 240e3).pi is None
+    assert w.feed(np.zeros(100, np.float32), 240e3).n == 5 and rds.Weak().pi is None
+
+
+def test_weak_station_is_shown_by_its_call_sign(monkeypatch):
+    monkeypatch.setattr(radio, "nrsc5", lambda: None); monkeypatch.setattr(rds.Station, "fields", lambda self: {}); monkeypatch.setattr(radio, "_weak", {})
+    out = {o["id"]: o for o in radio.decode(recording(), {})}
+    assert out["88.3"]["title"] == "WABC" and out["88.3"]["line"] is None and "weak" in out["88.3"]["fields"]["Reception"]
+
+
 def test_new_text_replaces_the_old():
     s = rds.Station(); g = rds.Groups(); s.feed(g.feed(station_bits("First song here", repeat=3))); assert s.text == "First song here"
     s.feed(g.feed(station_bits("Another one now, longer", repeat=3))); assert s.text == "Another one now, longer"
