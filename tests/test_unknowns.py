@@ -211,3 +211,22 @@ def test_captures_have_their_own_limit_and_old_cases_go(db):
 def test_picture(db):
     k, q = capture(db, a_case(db), fsk()); rows, notes = iqdemod.picture(iqdemod.load(scanner.IQ_DIR, q["id"]), cap=0)
     assert rows.dtype == np.uint8 and rows.shape[1] == 1000 and rows.std() > 10 and notes["width_us"] > 1e5
+
+
+def test_manual_and_automatic_captures_never_share_an_id(db, monkeypatch):
+    import web
+    monkeypatch.setattr(web, "DB_PATH", scanner.DB_PATH); monkeypatch.setattr(web, "IQ_DIR", scanner.IQ_DIR)
+    monkeypatch.setattr(web, "iq_pick_device", lambda lo, hi, m: "rtl0"); monkeypatch.setitem(web.BD.RECEIVERS, "rtl0", dict(name="RTL", bw_max=1.92))
+    t = time.time(); monkeypatch.setattr(U.time, "time", lambda: t)                      # all in the same second
+    k = a_case(db)
+    a = U.request(db, k, 1.92, scanner.IQ_DIR, "sim0")["id"]; m = web.iq_request(dict(lo=434.2, hi=434.5))["id"]
+    b = U.request(db, k, 1.92, scanner.IQ_DIR, "sim0")["id"]
+    assert len({a, m, b}) == 3
+
+
+def test_packet_length_is_the_real_one_not_the_stored_previews():
+    p = dict(bits="10" * 400, hex="aa" * 100, n_bits=800)
+    f = U._features(0, dict(mode="ook", packets=[p], **p))
+    assert len(f["packets"][0]["bits"]) == 512 and U.summarise([f])["packets"][0]["n_bits"] == 800
+    q = dict(modulation="ook")
+    assert U.segment_misfit(dict(q, min_bits=700), f) is None and U.segment_misfit(dict(q, max_bits=600), f)

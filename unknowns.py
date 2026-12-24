@@ -127,16 +127,24 @@ def selection(k, bw_max):
     return round(k["center"] - half, 4), round(k["center"] + half, 4)
 
 
-def request(c, k, bw_max, iq_dir, device):
-    """An I/Q request like the page's (scanner.run_iq), marked as automatic. Its id is reserved in unknown_caps, and the case
-    rests for 10 minutes: long enough for the analysis, and it comes round again if that never finishes."""
-    now = time.time(); t = now; lo, hi = selection(k, bw_max)
+def free_id(c, iq_dir, t):
+    """A capture id nothing uses: not the page's request, an automatic one or a file. Call it with the write lock held
+    (BEGIN IMMEDIATE) and keep that until the id is stored, because the page and every receiver's worker pick ids."""
     row = c.execute("SELECT value FROM meta WHERE key = 'iq_req'").fetchone(); taken = (json.loads(row[0]) or {}).get("id") if row else None
     while True:
         sid = time.strftime("%Y%m%d-%H%M%S", time.localtime(t))
-        if sid != taken and not os.path.exists(os.path.join(iq_dir, sid + ".sigmf-data")) and \
-           c.execute("INSERT OR IGNORE INTO unknown_caps (sid, case_id, ts, device) VALUES (?,?,?,?)", (sid, k["id"], now, device)).rowcount: break
+        if sid != taken and not c.execute("SELECT 1 FROM unknown_caps WHERE sid = ?", (sid,)).fetchone() and \
+           not any(os.path.exists(os.path.join(iq_dir, sid + e)) for e in (".sigmf-data", ".json")): return sid
         t += 1
+
+
+def request(c, k, bw_max, iq_dir, device):
+    """An I/Q request like the page's (scanner.run_iq), marked as automatic. Its id is reserved in unknown_caps, and the case
+    rests for 10 minutes: long enough for the analysis, and it comes round again if that never finishes."""
+    now = time.time(); lo, hi = selection(k, bw_max)
+    if not c.in_transaction: c.execute("BEGIN IMMEDIATE")
+    sid = free_id(c, iq_dir, now)
+    c.execute("INSERT INTO unknown_caps (sid, case_id, ts, device) VALUES (?,?,?,?)", (sid, k["id"], now, device))
     _set(c, k["id"], next_try=now + 600); c.commit()
     return dict(id=sid, ts=now, lo=lo, hi=hi, n=12, seconds=SECONDS[min(k["tries"], len(SECONDS) - 1)], device=device, state="queued", case=k["id"], auto=True,
                 steady=k["steady"] or k["tries"] >= 2)
@@ -199,8 +207,8 @@ def summarise(feats):
     seen = Counter()
     for f in same:
         for p in f.get("packets") or []:
-            if p["n_bits"] >= 8: seen[(p["bits"], p["hex"])] += p.get("repeats", 1)
-    out = dict(mode=mode, segments=len(feats), usable=len(good), packets=[dict(bits=b, hex=h, n_bits=len(b), times=n) for (b, h), n in seen.most_common(8)])
+            if p["n_bits"] >= 8: seen[(p["bits"], p["hex"], p["n_bits"])] += p.get("repeats", 1)
+    out = dict(mode=mode, segments=len(feats), usable=len(good), packets=[dict(bits=b, hex=h, n_bits=nb, times=n) for (b, h, nb), n in seen.most_common(8)])
     if mode == "ook":
         import iqdemod
         coding = Counter(f["coding"] for f in same if f.get("coding")).most_common(1)
@@ -352,9 +360,9 @@ def segment_misfit(q, f):
             if not any(near(h["us"], w) for h in f.get(have) or []): return f"no {w:g} us {k[:-3]} (it has {', '.join(str(h['us']) for h in f.get(have) or []) or 'none'})"
     for k in ("symbol_rate_kbaud", "deviation_khz"):
         if q.get(k) and not (f.get(k) and near(f[k], q[k])): return f"{k} {f.get(k)}"
-    bits = [p["bits"] for p in f.get("packets") or []] + ([f["bits"]] if f.get("bits") else [])
+    bits = [(p["bits"], p["n_bits"]) for p in (f.get("packets") or []) + ([f] if f.get("bits") else [])]      # bits is cut short, n_bits isn't
     if any(q.get(k) is not None for k in ("bits_contain", "min_bits", "max_bits")) and \
-       not any(q.get("bits_contain", "") in b and q.get("min_bits", 0) <= len(b) <= q.get("max_bits", 1e9) for b in bits): return "no packet with those bits"
+       not any(q.get("bits_contain", "") in b and q.get("min_bits", 0) <= n <= q.get("max_bits", 1e9) for b, n in bits): return "no packet with those bits"
     return None
 
 

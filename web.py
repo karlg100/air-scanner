@@ -1532,6 +1532,7 @@ def iq_request(q, case=None):
     n = min(max(int(q.get("n", 24)), 2), 60); secs = min(max(float(q.get("seconds", 20)), 3), 120)
     c = db_rw()
     try:
+        unknowns.ensure(c); c.commit(); c.execute("BEGIN IMMEDIATE")         # held until the request is stored (unknowns.free_id)
         m = dict(c.execute("SELECT key, value FROM meta"))
         cur = json.loads(m["iq_req"]) if m.get("iq_req") else {}
         if cur.get("state") in ("queued", "capturing") and time.time() - cur.get("ts", 0) < 300:
@@ -1539,7 +1540,7 @@ def iq_request(q, case=None):
         dev = iq_pick_device(lo, hi, m)
         if not dev: raise ValueError(f"no switched-on receiver can tune {lo:.1f}-{hi:.1f} MHz")
         if hi - lo > BD.RECEIVERS[dev]["bw_max"] * 0.85: raise ValueError(f"too wide for one capture with the {BD.RECEIVERS[dev]['name']} (max about {BD.RECEIVERS[dev]['bw_max'] * 0.85:.3g} MHz)")
-        req = dict(id=time.strftime("%Y%m%d-%H%M%S"), ts=time.time(), lo=round(lo, 4), hi=round(hi, 4), n=n, seconds=secs, device=dev, state="queued", **(dict(case=case) if case else {}))
+        req = dict(id=unknowns.free_id(c, IQ_DIR, time.time()), ts=time.time(), lo=round(lo, 4), hi=round(hi, 4), n=n, seconds=secs, device=dev, state="queued", **(dict(case=case) if case else {}))
         c.execute("INSERT OR REPLACE INTO meta VALUES ('iq_req', ?)", (json.dumps(req),)); c.commit()
         return req
     finally:
