@@ -7,6 +7,8 @@ satellites, weather balloons) need the right antenna. Fit is judged from the ove
 and usable ranges.
 """
 
+import math
+
 # key: (label, good ranges, usable ranges, note). MHz.
 PRESETS = {
     "unknown": ("Not set", None, None, ""),
@@ -32,6 +34,29 @@ PRESETS = {
 DEFAULT_BY_DRIVER = {"esp_sdr": "wifi"}
 
 
+DETUNE_3DB = 0.12          # a thin dipole or whip loses about 3 dB this far (as a fraction) off its resonance, 10 dB at three times that
+
+
+def profiles():
+    """The presets as data for the web page, which draws where each antenna hears well (ui/antmodel.js)."""
+    out = []
+    for k, (label, good, usable, note) in PRESETS.items():
+        p = dict(value=k, label=label, note=note)
+        if good is None: p["kind"] = "unknown"
+        elif isinstance(good, tuple): p.update(kind="adjustable", min_cm=good[1], max_cm=good[2], part=good[3])
+        else: p.update(kind="fixed", good=[list(r) for r in good], usable=[list(r) for r in usable or []])
+        out.append(p)
+    return out
+
+
+def tuned_db(cm, mhz):
+    """About how far below its best a rod or dipole set to `cm` is at `mhz` (0 = best). Mismatch loss around each odd
+    multiple of a quarter wave, where such an antenna resonates. An estimate for comparing bands, not a measurement."""
+    f0 = quarter_wave_cm(1) / float(cm)
+    k0 = 2 * int(float(mhz) / f0 / 2) + 1         # the nearest odd multiple; its neighbours can win where two meet
+    return max(-10 * math.log10(1 + ((float(mhz) / (k * f0) - 1) / DETUNE_3DB) ** 2) - (k - 1) / 2 for k in (max(1, k0 - 2), k0, k0 + 2))
+
+
 def options():
     return [dict(value=k, label=v[0]) for k, v in PRESETS.items()]
 
@@ -45,14 +70,20 @@ def _overlap(lo, hi, ranges):
     return sum(max(0.0, min(hi, b) - max(lo, a)) for a, b in ranges or [])
 
 
-def fit(preset, lo, hi):
-    """-> dict(fit=good|usable|poor, note) for a band lo..hi MHz, or None when the antenna isn't set."""
+def fit(preset, lo, hi, cm=None):
+    """-> dict(fit=good|usable|poor, note) for a band lo..hi MHz, or None when the antenna isn't set. cm: the length a
+    telescopic antenna is set to now; without it, the best length for the band is assumed."""
     P = PRESETS.get(preset or "unknown") or PRESETS["unknown"]
     label, good, usable, note = P
     if good is None: return None
     mid = (lo + hi) / 2
     if isinstance(good, tuple) and good[0] == "adjustable":
         _, cmin, cmax, part = good
+        if cm:
+            best = fit(preset, lo, hi); db = tuned_db(cm, mid)
+            f = "good" if db >= -3 else "usable" if db >= -10 else "poor"
+            if f == "good": return dict(fit=f, note=f"{part} at {cm:g} cm suits this band", set_cm=float(cm))
+            return dict(best, fit=f, set_cm=float(cm), note=f"{part} is at {cm:g} cm; for this band: {best['note']}")
         cm = quarter_wave_cm(mid)
         if cm > cmax * 1.5: return dict(fit="poor", note=f"too low for it: a quarter wave is {cm / 100:.1f} m, {part} reaches {cmax:g} cm")
         if cm > cmax: return dict(fit="usable", note=f"{part} fully out ({cmax:g} cm; a quarter wave is {cm:.0f} cm)", arm_cm=float(cmax))

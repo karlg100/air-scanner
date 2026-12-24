@@ -79,35 +79,27 @@ variables), and `tests/fake_librtlsdr.c` a fake RTL-SDR.
 
 ## Running the page without a Pi
 
-`tools/api_snapshot.py` saves every API response the page needs into one JSON file. `tools/snapshot_server.py` serves
-`index.html` against that file, so you can work on the UI on a laptop:
+`tools/demo_db.py` makes a database of made-up sweeps, networks, sensors and events from three receivers. With `--live` it
+keeps adding sweeps, so the page behaves as on a running scanner:
 
 ```sh
-# on the Pi
-~/venv/bin/python ~/air-scanner/tools/api_snapshot.py /tmp/snap.json
-# on the laptop
-scp pi@air-scanner.local:/tmp/snap.json tools/snap.json
-python tools/snapshot_server.py tools/snap.json --port 8099    # then open http://localhost:8099
+python tools/demo_db.py /tmp/demo/airscan.db --live &          # takes a few seconds before it's ready
+AIRSCAN_DB=/tmp/demo/airscan.db AIRSCAN_HTTP_PORT=8099 python web.py     # then open http://localhost:8099
 ```
 
-`tools/snap.json` is in `.gitignore`: a snapshot contains your neighbours' network names.
+The page is `index.html` and the files in `ui/`: edit one and reload.
 
 ## Screenshots
 
-The images in `docs/images/` are made by `tools/screenshots.py`, from a snapshot:
+`tools/screenshots.py` makes the page's images in `docs/images/` from that demo database, so nobody's real networks are in them:
 
 ```sh
-pip install playwright pygame && playwright install chromium
-python tools/screenshots.py tools/snap.json --out docs/images
+pip install playwright && playwright install chromium
+python tools/screenshots.py --out docs/images
 ```
 
-- **Clock:** it freezes the browser clock at the snapshot's time, so "last 1 h" windows match the data.
-- **Privacy:** it replaces every SSID with Network-A, -B… and every MAC address with a made-up `02:00:00:…` address,
-  and blurs the Bluetooth device list. `--raw` turns that off, for local use only.
-- **Touchscreen:** the touchscreen image comes from `tft.py` itself, rendered off-screen (`SDL_VIDEODRIVER=dummy`,
-  `AIRSCAN_TFT_OUT=png:`).
-
-Before committing new screenshots, check them for anything you don't want public.
+The touchscreen's image comes from `tft.py` itself, rendered off-screen (`SDL_VIDEODRIVER=dummy`, `AIRSCAN_TFT_OUT=png:`,
+`AIRSCAN_API=http://localhost:8099/`).
 
 ## Code layout
 

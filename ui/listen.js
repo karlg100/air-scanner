@@ -1,0 +1,87 @@
+// Listening: AM, FM and SSB sound in this browser (Web Audio) or on the Pi's speaker.
+const P = {ctx: null, gain: null, ctrl: null, t: 0, sess: null, poll: null};
+const lmsg = (t, err) => { const m = $("#l-msg"); m.textContent = t; m.classList.toggle("bad", !!err); };
+function openListen(mhz){
+  const r = $("#listenbtn").getBoundingClientRect(); if (mhz) $("#l-mhz").value = mhz;
+  placePop($("#lpop"), r.right - 384, r.bottom + 8); $("#listenbtn").setAttribute("aria-expanded", "true"); $("#l-mhz").focus(); $("#l-mhz").select(); refreshListenRx();
+}
+$("#listenbtn").onclick = () => $("#lpop").hidden ? openListen() : closePops();
+async function refreshListenRx(){
+  const mhz = parseFloat($("#l-mhz").value); const sel = $("#l-rx"), cur = sel.value;
+  if (!(mhz > 0)) return;
+  try {
+    const r = await j(`/api/audio/receivers?mhz=${mhz}`);
+    sel.innerHTML = `<option value="">Automatic</option>` + r.receivers.map(d => `<option value="${d}">${esc(rxName(d))}</option>`).join("");
+    if ([...sel.options].some(o => o.value === cur)) sel.value = cur;
+    lmsg(r.receivers.length ? "The receiver pauses its sweeps while it plays." : `No receiver here can play ${mhz} MHz.`, !r.receivers.length);
+  } catch(e) {}
+}
+$("#l-mhz").addEventListener("change", refreshListenRx);
+$("#l-mhz").addEventListener("keydown", e => { if (e.key === "Enter") $("#l-play").click(); });
+$("#l-play").onclick = () => listenStart(parseFloat($("#l-mhz").value), $("#l-mode").value, false);
+$("#l-pi").onclick = () => listenStart(parseFloat($("#l-mhz").value), $("#l-mode").value, true);
+$("#p-stop").onclick = () => listenStop(true);
+$("#p-vol").oninput = e => { if (P.gain) P.gain.gain.value = +e.target.value; };
+async function listenStart(mhz, mode, pi, decoder){
+  if (!(mhz > 0)) { openListen(); lmsg("Enter a frequency in MHz.", true); return; }
+  $("#l-mhz").value = mhz;
+  if (mode && [...$("#l-mode").options].some(o => o.value === mode)) $("#l-mode").value = mode;
+  if (decoder !== undefined) $("#l-dec").value = decoder || "";
+  await listenStop(false);
+  let s;
+  try { s = await postJSON("/api/audio/start", {mhz, mode, rx: $("#l-rx").value || null, pi, minutes: +$("#l-min").value || 30,
+                                              squelch: $("#l-sq").checked ? null : false, decoder: decoder !== undefined ? decoder : ($("#l-dec").value || null)}); }
+  catch(e) { openListen(mhz); lmsg("Couldn't start: " + e.message, true); return; }
+  P.sess = s; $("#lpop").hidden = true;
+  $("#pbar").hidden = false;
+  $("#p-what").textContent = `${(+s.mhz).toFixed(s.mhz < 30 ? 4 : 3)} MHz`;
+  $("#p-sub").textContent = `${s.label} · ${s.rx_name}${pi ? " · Pi speaker" : ""} · starting…`;
+  lmsg(pi ? `Playing on the Pi for ${$("#l-min").value} min.` : "Playing here.");
+  clearInterval(P.poll); P.poll = setInterval(listenPoll, 2000);
+  if (s.decoder) refreshPictures();
+  if (!pi) playStream(s).catch(e => { if (e.name !== "AbortError") lmsg("Playback stopped: " + e.message, true); });
+}
+async function playStream(s){
+  if (!P.ctx) { P.ctx = new (window.AudioContext || window.webkitAudioContext)(); P.gain = P.ctx.createGain(); P.gain.connect(P.ctx.destination); }
+  P.gain.gain.value = +$("#p-vol").value; await P.ctx.resume();
+  const ctrl = new AbortController(); P.ctrl = ctrl; P.t = 0;
+  const r = await fetch(`/api/audio/stream?id=${encodeURIComponent(s.id)}`, {signal: ctrl.signal});
+  if (!r.ok) throw new Error(await r.text());
+  const rate = +r.headers.get("X-Audio-Rate") || s.fs, reader = r.body.getReader();
+  let carry = null;
+  for (;;) {
+    const {value, done} = await reader.read(); if (done) break;
+    let bytes = value;
+    if (carry) { const b = new Uint8Array(carry.length + value.length); b.set(carry); b.set(value, carry.length); bytes = b; carry = null; }
+    const n = bytes.length >> 1; if (bytes.length & 1) carry = bytes.slice(bytes.length - 1);
+    if (!n) continue;
+    const dv = new DataView(bytes.buffer, bytes.byteOffset, n * 2), f = new Float32Array(n);
+    for (let i = 0; i < n; i++) f[i] = dv.getInt16(i * 2, true) / 32768;
+    const buf = P.ctx.createBuffer(1, n, rate); buf.getChannelData(0).set(f);
+    const src = P.ctx.createBufferSource(); src.buffer = buf; src.connect(P.gain);
+    const now = P.ctx.currentTime;
+    if (P.t < now + 0.05 || P.t > now + 2) P.t = now + 0.3;          // (re)build a 0.3 s cushion; never drift behind
+    src.start(P.t); P.t += n / rate;
+  }
+}
+async function listenStop(tell){
+  if (P.ctrl) { P.ctrl.abort(); P.ctrl = null; }
+  clearInterval(P.poll); P.poll = null;
+  if (P.sess && tell) { try { await postJSON("/api/audio/stop", {id: P.sess.id}); } catch(e) {} }
+  if (tell) { P.sess = null; $("#pbar").hidden = true; }
+}
+async function listenPoll(){
+  if (!P.sess) return;
+  let a; try { a = await j("/api/audio"); } catch(e) { return; }
+  if (!a.active || !a.request || a.request.id !== P.sess.id) { listenStop(false); P.sess = null; $("#pbar").hidden = true; return; }
+  const st = a.state || {};
+  if (st.state === "error") { $("#p-sub").textContent = "error: " + st.error; return; }
+  const lvl = st.level_db != null ? Math.max(0, Math.min(100, (st.level_db + 60) * 2)) : 0;
+  $("#p-lvl").style.width = lvl + "%";
+  if (P.sess.mode === "follow") {
+    const on = st.state === "playing"; $("#p-dot").classList.toggle("closed", !(on && st.talking)); if (!on) $("#p-lvl").style.width = 0;
+    $("#p-what").textContent = on ? st.name : "Police & Fire"; $("#p-sub").textContent = on ? `${(+st.mhz).toFixed(4).replace(/0$/, "")} MHz${st.tone ? " · tone " + st.tone.toFixed(1) : ""}` : "listening for a call…"; return;
+  }
+  $("#p-dot").classList.toggle("closed", st.squelch_open === false || st.state !== "playing");
+  $("#p-sub").textContent = `${a.request && P.sess.label} · ${P.sess.rx_name}${P.sess.pi ? " · Pi speaker" : ""} · ${st.state === "playing" ? (st.squelch_open === false ? "squelch closed" : "playing") : "starting…"}`;
+}
