@@ -40,6 +40,22 @@ def test_cu8_conversion_round_trips():
     assert list(np.frombuffer(rtl433.to_cu8(x), np.uint8)) == [138, 148, 0, 0]
 
 
+def test_own_build_comes_before_the_packaged_one(tmp_path, monkeypatch):
+    monkeypatch.delenv("AIRSCAN_RTL433", raising=False)
+    own = tmp_path / "rtl_433"; monkeypatch.setattr(rtl433, "OWN", str(own))
+    monkeypatch.setattr(rtl433.shutil, "which", lambda n: "/usr/bin/rtl_433")
+    assert rtl433.binary() == "/usr/bin/rtl_433"
+    own.write_text("#!/bin/sh\n"); own.chmod(0o755)
+    assert rtl433.binary() == str(own)
+    monkeypatch.setenv("AIRSCAN_RTL433", "/elsewhere")
+    assert rtl433.binary() == "/elsewhere"
+
+
+def test_wide_windows_cover_the_whole_meter_band():
+    w = sorted({f for f, _ in rtl433.LISTEN_FAST["ism915"]})
+    assert w[0] - 1.2 <= 904.4 and w[-1] + 1.2 >= 924.6 and all(b - a <= 2.7 for a, b in zip(w, w[1:]))
+
+
 def test_listener_registered_for_the_ism_bands():
     import receivers
     receivers.load()
