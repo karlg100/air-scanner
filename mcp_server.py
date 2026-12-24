@@ -565,6 +565,14 @@ def t_stop_audio(a):
     return dict(stopped=st.get("request"), was=st.get("state"))
 
 
+@tool("read_radio_stations", "Read every radio station now", "Go over the whole FM band at once (about 3 minutes; sweeps on that receiver pause) and read what "
+      "each station sends: call sign, name, song and artist, programme type, HD Radio channels. Without this, stations are read a part of "
+      "the band at a time. Results appear with the band's decoded devices (get_decoded_packets). The FM band must be assigned to a receiver.",
+      {}, [], read_only=False, idempotent=True)
+def t_read_radio(a):
+    return api("POST", "/api/listen/now", body=dict(band="fm"))
+
+
 @tool("list_safety_channels", "Police, fire and EMS channels being watched", "The channels picked on the Police & Fire page, most recently "
       "heard first: agency, frequency, analog or digital, when a signal was last seen there and how often, and which band sweeps it. "
       "Analog ones can be played with play_on_pi_speaker (mode nfm). A signal means the frequency was busy, not who was talking.")

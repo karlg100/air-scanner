@@ -26,7 +26,7 @@ import rawjobs
 import receivers
 import screenctl
 import unknowns
-from receivers import datarx, hostdsp, rtl433
+from receivers import datarx, hostdsp, radio, rtl433
 from receivers.base import DeviceGone, NotAnswering, COMMON_SETTINGS
 
 DB_PATH = os.environ.get("AIRSCAN_DB", os.path.expanduser("~/air-scanner/data/airscan.db"))
@@ -228,6 +228,29 @@ def pi_speaker():
     dev = os.environ.get("AIRSCAN_AUDIO_DEVICE") or ("plughw:CARD=Headphones,DEV=0" if os.path.exists("/proc/asound/Headphones") else "default")
     return subprocess.Popen(["aplay", "-q", "-t", "raw", "-f", "S16_LE", "-r", str(int(audio.FS_AUDIO)), "-c", "1", "-D", dev],
                             stdin=subprocess.PIPE, stderr=subprocess.DEVNULL)
+
+
+def listen_store(db, dev, band, name, decs, secs):
+    """Keep what a listener decoded, and per band how long it has been listened to and what came of it (the hardware card shows this)."""
+    rtl433.store(db, dev, band, decs, source=name)
+    st = meta_get(db, "listen_stats", {}) or {}
+    k = f"{dev}:{band}"; e = st.get(k) or dict(secs=0.0, turns=0, decodes=0, since=time.time())
+    e.update(secs=round(e["secs"] + secs, 1), turns=e["turns"] + 1, decodes=e["decodes"] + len(decs), last=time.time())
+    if decs: e["last_decode"] = time.time(); e["last_model"] = str(decs[-1].get("model"))
+    st[k] = e; meta_set(db, "listen_stats", st)
+    if decs:
+        log.info("%s on %s: %d decode(s): %s", name, band, len(decs), ", ".join(sorted({str(d.get("model")) for d in decs}))[:200])
+
+
+def listen_decode(dev, band, name, recording, secs, db_path):
+    """Runs in the decoder process: the second half of a listener that records first (fn.decode)."""
+    fn = dict(receivers.LISTENERS.get(band, []))[name]; c = sqlite3.connect(db_path, timeout=30)
+    try:
+        key = f"listen:{dev}:{band}:{name}:decoded"; state = meta_get(c, key, {}) or {}
+        try: decs = fn.decode(recording, state)
+        except Exception: log.exception("%s on %s: decoding failed", name, band); return
+        meta_set(c, key, state); listen_store(c, dev, band, name, decs, secs)
+    finally: c.close()
 
 
 class SessionWatch:
@@ -482,39 +505,75 @@ class Worker:
         self.db.execute("INSERT OR REPLACE INTO rawcap VALUES (?,?,?,?,?)", (ts, j["kind"], j["target"], fc, json.dumps(res, default=rawjobs._jsonable)))
         self.db.commit()
 
-    # -- listeners: continuous decoding for a few seconds (rtl_433 on the ISM bands) --
+    # -- listeners: continuous decoding for a few seconds (rtl_433 on the ISM bands, radio stations) --
     def listen(self, mine):
+        """Run what's due. Listeners share listen_s every listen_every_s, one turn each; one with a schedule of its own
+        (fn.schedule: the names of its two settings) runs by its own clock instead."""
+        now = meta_get(self.db, "listen_now")
+        if now and now.get("band") in mine: return Worker._listen_now(self, now["band"], int(now.get("turns") or 1))
+        Worker.listen_own(self, mine); L = self.listen_state
+        shared = [(b, name, fn) for b in mine for name, fn in receivers.LISTENERS.get(b, [])
+                  if not getattr(fn, "schedule", None) and getattr(fn, "available", lambda: True)()]
         secs = float(self.settings.get("listen_s") or 0); every = float(self.settings.get("listen_every_s") or 60)
-        L = self.listen_state
         if not secs or time.monotonic() - L["last"] < every: return
-        st = meta_get(self.db, "listen_stats", {}) or {}; now = time.time()
         # a band where hours of listening brought nothing waits longer, which leaves more turns for those that do
-        quiet = {b for b in mine for e in [st.get(f"{self.dev}:{b}")] if e and e["secs"] >= QUIET_AFTER_S and now - e.get("last_decode", 0) > 2 * 86400}
-        jobs = [(b, name, fn) for b in mine for name, fn in receivers.LISTENERS.get(b, [])
-                if getattr(fn, "available", lambda: True)() and
-                time.monotonic() - L.get((b, name), float("-inf")) >= max(getattr(fn, "every_s", 0), QUIET_EVERY_S if b in quiet else 0)]
-        if not jobs: return
-        b, name, fn = min(jobs, key=lambda j: L.get(j[:2], float("-inf"))); L["last"] = L[(b, name)] = time.monotonic()
+        st = meta_get(self.db, "listen_stats", {}) or {}
+        quiet = {b for b in mine for e in [st.get(f"{self.dev}:{b}")] if e and e["secs"] >= QUIET_AFTER_S and time.time() - e.get("last_decode", 0) > 2 * 86400}
+        waited = lambda j: time.monotonic() - L.get(j[:2], float("-inf"))
+        shared = [j for j in shared if waited(j) >= max(getattr(j[2], "every_s", 0), QUIET_EVERY_S if j[0] in quiet else 0)]
+        if not shared: return
+        b, name, fn = max(shared, key=waited); L["last"] = L[(b, name)] = time.monotonic()
+        Worker._listen_to(self, b, name, fn, secs)
+
+    def listen_own(self, mine):
+        """Listeners with a schedule of their own that are due. Also called between the bands of a cycle: a cycle can take longer
+        than their interval. They give way to anyone who wants the receiver; a setting that is 0 or missing turns one off."""
+        T = self.listen_state.setdefault("own", {})
+        for b in mine:
+            for name, fn in receivers.LISTENERS.get(b, []):
+                if not getattr(fn, "schedule", None) or not getattr(fn, "available", lambda: True)(): continue
+                secs, every = (float(self.settings.get(k) or 0) for k in fn.schedule)
+                if not secs or not every or time.monotonic() - T.get((b, name), float("-inf")) < every: continue
+                if self.wanted(): return
+                T[(b, name)] = time.monotonic()
+                try: Worker._listen_to(self, b, name, fn, secs)
+                except (DeviceGone, NotAnswering): raise
+                except Exception: log.exception("%s on %s", name, b)        # one listener's fault doesn't stop the sweeps
+
+    def _listen_now(self, band, turns):
+        """Someone asked for a band's own-schedule listeners at once (a pass over every radio station): turn after turn, until done or
+        until someone wants the receiver for something else."""
+        self.db.execute("DELETE FROM meta WHERE key = 'listen_now'"); self.db.commit()
+        fns = [(n, f) for n, f in receivers.LISTENERS.get(band, []) if getattr(f, "schedule", None) and getattr(f, "available", lambda: True)()]
+        for _ in range(min(turns, 20)):
+            for name, fn in fns:
+                while self.ctx.pending() >= 2 and not self.wanted(): time.sleep(0.2)          # each recording waits in memory
+                if self.wanted(): return
+                Worker._listen_to(self, band, name, fn, float(self.settings.get(fn.schedule[0]) or 10))
+                self.listen_state.setdefault("own", {})[(band, name)] = time.monotonic()
+
+    def _listen_to(self, b, name, fn, secs):
+        """One turn of one listener: fn(rx, band, seconds) -> decodes. With fn.decode it only records, and fn.decode(recording, state)
+        makes the decodes in the decoder process, so the receiver is free meanwhile. Each half keeps a `state` (JSON) of its own between turns; fn finds decode's in state["decoded"]."""
+        own_gain = getattr(fn, "gain", None) == "own"; later = getattr(fn, "decode", None)
+        if later and self.ctx.pending() >= 3: return                # the decoder is behind: a recording would be thrown away
         g0 = getattr(self.rx, "gain", None); lg = self.settings.get("listen_gain", 49.6)
         rtl433.learn(unknowns.rules(self.db))
         hush = BD.BANDS[b]["f_lo"] < SCREEN_NOISE_MHZ
+        skey = f"listen:{self.dev}:{b}:{name}"; state = None
+        if later: state = dict(meta_get(self.db, skey, {}) or {}, decoded=meta_get(self.db, skey + ":decoded", {}) or {})
         try:
             if hush: screenctl.hold(os.path.dirname(DB_PATH), self.dev, secs + 5); time.sleep(HUSH_LEAD_S)     # let a redraw finish
-            if g0 is not None and lg not in (None, ""): self.rx.set_gain(float(lg))
-            decs = fn(self.rx, b, secs)
+            if g0 is not None and lg not in (None, "") and not own_gain: self.rx.set_gain(float(lg))
+            decs = fn(self.rx, b, secs, state) if later else fn(self.rx, b, secs)
         finally:
             if hush: screenctl.release(os.path.dirname(DB_PATH), self.dev)
             if g0 is not None: self.rx.set_gain(g0)
             self.rx.set_bandwidth(self.rx.caps.bw_max)
-        rtl433.store(self.db, self.dev, b, decs, source=name)
-        # per band: how long it has been listened to and what came of it (the hardware card shows this)
-        st = meta_get(self.db, "listen_stats", {}) or {}
-        k = f"{self.dev}:{b}"; e = st.get(k) or dict(secs=0.0, turns=0, decodes=0, since=time.time())
-        e.update(secs=round(e["secs"] + secs, 1), turns=e["turns"] + 1, decodes=e["decodes"] + len(decs), last=time.time())
-        if decs: e["last_decode"] = time.time(); e["last_model"] = str(decs[-1].get("model"))
-        st[k] = e; meta_set(self.db, "listen_stats", st)
-        if decs:
-            log.info("%s on %s: %d decode(s): %s", name, b, len(decs), ", ".join(sorted({str(d.get("model")) for d in decs}))[:200])
+        if later:
+            state.pop("decoded", None); meta_set(self.db, skey, state)         # the decoder process writes its own part, maybe right now
+            if decs is not None: self.ctx.submit(listen_decode, self.dev, b, name, decs, secs, DB_PATH)
+        else: listen_store(self.db, self.dev, b, name, decs, secs)
 
     # -- "Capture I/Q" from the page --
     # ---- audio: demodulate one station and send it to the web page (UDP to the web server) and/or the Pi's speaker ----
@@ -545,6 +604,11 @@ class Worker:
             import imaging
             dec = imaging.Decoder(a["decoder"], IMG_DIR, str(a["id"]), a["mhz"],
                                   on_done=lambda m: log.info("picture %s: %s, %d lines", m["id"], m.get("mode"), m["lines"]))
+        live = None; todo = []
+        if mode == "wfm" and rate == audio.RATE_CODE and radio.listen.available():      # who's on, from the same I/Q (a Pi 3 has no time for it)
+            live = radio.Live(a["mhz"], self.rx.caps.rates[rate])
+        def tick(c):
+            while todo: rtl433.store(c, self.dev, "fm", [todo.pop(0)], source="radio")
         log.info("audio: %.4f MHz %s on %s%s%s", a["mhz"], mode, self.dev, " (Pi speaker)" if play else "",
                  f" decoding {a['decoder']}" if dec else "")
         self.state("listening", info=f"{a['mhz']:g} MHz {mode}" + (f" ({a.get('label') or a['decoder']})" if dec else ""))
@@ -552,13 +616,14 @@ class Worker:
                   decoder=a.get("decoder"), label=a.get("label"), rec=a.get("rec"))
         same = datamodes.same
         alerts = same.Watch(audio.FS_AUDIO) if mode == "nfm" and any(abs(f - a["mhz"]) < 0.005 for f in same.CHANNELS) else None
-        t_check = 0.0; n_out = 0; watch = SessionWatch(self, a, st)
+        t_check = 0.0; n_out = 0; watch = SessionWatch(self, a, st, tick=tick if live else None)
         try:
             t_run = time.monotonic(); busy = 0.0; n_in = 0
             for x, _raw in self.rx.stream(fc, rate, SESSION_MAX_S, chunk=32768):
                 t_p = time.monotonic(); n_in += len(x)
                 pcm16 = dem.process(x); pcm = pcm16.tobytes(); n_out += len(pcm) // 2
                 if dec: dec.feed(pcm16)
+                if live: live.feed(x)
                 for al in alerts.feed(dem.disc) if alerts and dem.disc is not None else ():
                     log.info("weather alert on %.3f MHz: %s", a["mhz"], al["summary"])
                     al.pop("t"); rtl433.store(self.db, self.dev, "noaawx", [dict(al, ts=time.time(), freq_mhz=float(a["mhz"]))], source="SAME")
@@ -572,6 +637,9 @@ class Worker:
                     st.update(load=round(busy / el, 2) if el else None, realtime=round(n_in / self.rx.caps.rates[rate] / el, 2) if el else None)
                     st.update(level_db=dem.level_db, squelch_open=dem.open if dem.squelch else None, seconds=round(n_out / audio.FS_AUDIO, 1), ts=time.time())
                     if dec: st["pictures"] = dec.status()
+                    if live and live.item:
+                        st["station"] = {k: live.item[k] for k in ("title", "line", "fields")}; d = live.due()
+                        if d: todo.append(d)
                     if self.stop or watch.ended: break
         finally:
             watch.close()
@@ -822,7 +890,7 @@ class Worker:
             store_band(self.db, band, ts, m, x, nf if band == "wifi" else 0)
             times[band] = round(time.monotonic() - t_b, 2)
             if band == "wifi5": self.sched.update_busy5(x)
-            self.capture_unknown(band, x)
+            self.capture_unknown(band, x); self.listen_own(mine)
         self.ctx.bands = mine
         replaced = False
         for job in self.rx.jobs():

@@ -147,7 +147,9 @@ def test_listeners_take_their_turn_and_store_what_they_decode(tmp_path):
     from receivers import rtl433
     receivers.load(); L = {b: dict(receivers.LISTENERS.get(b, [])) for b in ("ham2m", "sonde", "pager", "marine")}
     fn = L["ham2m"]["APRS"]
-    d = fn(AirRx(lambda fc, fs: S.on_air(S.aprs(S.ax25("N1CALL", "APRS", ">on the air"), fs), fs, (144.39 - fc) * 1e6, 15, aprs.BW)), "ham2m", 2)
+    rec = fn(AirRx(lambda fc, fs: S.on_air(S.aprs(S.ax25("N1CALL", "APRS", ">on the air"), fs), fs, (144.39 - fc) * 1e6, 15, aprs.BW)), "ham2m", 2)
+    d = fn.decode(rec); x = rec[0][0]; r = np.stack([x.real, x.imag], 1); u8 = np.clip(np.round(r / np.abs(r).max() * 90 + 127.5), 0, 255).astype(np.uint8)
+    assert [e["id"] for e in fn.decode([(u8.reshape(-1), *rec[0][1:])])] == ["N1CALL"]                 # the dongle's own bytes
     assert len(d) == 1 and d[0]["freq_mhz"] == 144.39 and abs(d[0]["ts"] - time.time()) < 5
     db = sqlite3.connect(tmp_path / "t.db"); rtl433.store(db, "rtl0", "ham2m", d, source="APRS")
     row = db.execute("SELECT model, dev_id, freq, data FROM decodes").fetchone()
@@ -162,7 +164,7 @@ def test_a_balloon_is_found_in_the_wide_windows():
     def air(fc, fs):
         sig = S.rs41([S.rs41_frame()], fs) if abs(404.2 - fc) < 1.05 else np.zeros(1000, np.complex64) + 1e-6
         return S.on_air(sig, fs, (404.2 - fc) * 1e6, 18, sonde.BW)
-    d = fn(AirRx(air), "sonde", 7.5)
+    d = fn.decode(fn(AirRx(air), "sonde", 7.5, {}))
     assert d and {e["id"] for e in d} == {"V1234567"} and abs(d[0]["freq_mhz"] - 404.2) < 0.002
 
 
