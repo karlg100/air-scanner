@@ -40,6 +40,8 @@ if command -v apt-get >/dev/null && ! { dpkg -s librtlsdr0 && dpkg -s rtl-433; }
   echo "packages for RTL-SDR dongles: librtlsdr0, rtl-433"
   sudo apt-get install -y -q librtlsdr0 rtl-433 >/dev/null || echo "  (couldn't install them; RTL-SDR support stays off until they're there)"
 fi
+echo "current rtl_433 (built here once; the packaged one knows fewer devices)"
+"$SRC/scripts/build-rtl433.sh" "$DEST/tools/rtl_433" || echo "  (couldn't build it; using the packaged one)"
 [ -x "$HOME/venv/bin/python" ] || { echo "creating ~/venv"; python3 -m venv "$HOME/venv"; }
 "$HOME/venv/bin/pip" install -q -r "$SRC/requirements.txt"
 

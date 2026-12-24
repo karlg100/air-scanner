@@ -16,7 +16,7 @@ demodulate():
   * always returns short envelope and frequency traces so the shape can be seen.
 Bit conventions follow rtl_433: PWM short pulse = 1, PPM long gap = 1, NRZ high = 1.
 """
-import base64, json, os, re, shutil, subprocess
+import base64, json, os, re, subprocess
 import numpy as np
 
 SID = re.compile(r"^\d{8}-\d{6}$")
@@ -329,7 +329,8 @@ def _fsk(z, fs, bw, smooth=None):
 
 
 def _rtl433(y, fs, fc_mhz, flex=()):
-    b = os.environ.get("AIRSCAN_RTL433") or shutil.which("rtl_433")
+    from receivers import rtl433
+    b = rtl433.binary()
     if not b: return None
     D = max(1, int(fs // 250e3)); z = y[::D]; fs2 = fs / D
     if fs2 < 100e3: return None
