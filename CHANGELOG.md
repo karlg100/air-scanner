@@ -8,6 +8,8 @@ The full narrative, with measurements and dead ends, is in [docs/history.md](doc
   decoder is part of the scanner: nothing to install. A map shows them, drawn from outlines that come with the scanner.
 - **978 MHz too (US):** small aircraft that don't use 1090 MHz, and the weather that ground stations send to pilots (airport weather,
   forecasts, winds, pilot reports). 3 s every 2 minutes; `uat_s` = 0 turns it off.
+- **Airliners' text messages (ACARS)** near 131 MHz are read while the Airband range is assigned: tail number, flight, kind and text.
+- **Aircraft on the ground** get a position too once the scanner knows its own.
 - **Radio stations say who they are and what's playing.** With the FM band assigned to an RTL-SDR, every station's RDS is decoded: call
   sign, name, song and artist, kind of programme. With nrsc5 installed (`scripts/install-nrsc5.sh`) so is HD Radio, with the songs on
   its extra channels. Stations are read 2 MHz at a time, every 90 s (receiver settings `radio_s` and `radio_every_s`), or all at once
@@ -60,11 +62,14 @@ The full narrative, with measurements and dead ends, is in [docs/history.md](doc
   opened the web page.
 - **Fix: captures asked for on an unknown signal could be all noise**, and a classifier's pulse widths matched noise. The widths listed
   must now cover most of the pulses.
-- **Unknown signals that are the Pi's own touchscreen are recognised**: their bursts are compared with the times of its redraws. Once
+- **Unknown signals that are the Pi's own touchscreen are recognised**: the level during its redraws is compared with all other moments, so a weak
+  one, or other interference on the same frequency, doesn't hide it. Once
   one is found, other labels on the screen's frequency pattern (it passed for pagers and trunked radio) are checked the same way.
 - **Fewer and better unknown signals:** a hopping network at 868 or 915 MHz opens six cases at most, a capture too weak to read is
   tried again instead of waiting for an AI, and the strongest burst is demodulated, not the most frequent noise.
 - **MCP:** links to I/Q files work from another computer, and `whats_on_the_air` says when it only looked at 30 minutes.
+- **Hopping meter networks are captured whole:** a sweep often shows only one of their two tones, so captures at 868 and 902-928 MHz are now at
+  least 540 kHz wide. `demodulate` also reads packets that fill only a few percent of a capture.
 - **`demodulate` measures pulse widths at half height** when the signal is strong enough; short pulses read 20–30 µs too long.
 - **Classifiers find what they were missing on every band.** Each signal is now measured against its own surroundings
   instead of one floor for the whole band:

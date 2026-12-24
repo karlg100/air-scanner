@@ -207,6 +207,7 @@ and 250+ other protocols, each with a checksum or integrity check. Results go to
 | Weather balloons (Vaisala RS41) | 400-406 MHz | serial number, position, height, climb, speed | 23-03 and 11-15 UTC, every 10 minutes |
 | Pagers (POCSAG, FLEX) | 929-932 MHz | system, speed, the pager numbers called (POCSAG) or the frame (FLEX) | every 30 minutes |
 | Ships (AIS) | 161.975, 162.025 MHz | MMSI, name, position, speed, destination | every 10 minutes |
+| Airliners' text messages (ACARS) | 129.45-131.725 MHz | tail number, flight, kind of message, its text, position if it has one | every 2 minutes, with Airband assigned |
 | Weather radio alerts (SAME) | 162.400-162.550 MHz | the kind of alert, county codes, how long it lasts | while a NOAA station is played or recorded |
 
 - A receiver listens on a band once the band is assigned to it. `receivers/datarx.py` takes the turns.

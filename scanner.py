@@ -20,6 +20,7 @@ import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path: sys.path.insert(0, HERE)
 
+import aircraft
 import bands as BD
 import datamodes
 import rawjobs
@@ -97,6 +98,11 @@ def meta_get(db, key, default=None):
     if not r: return default
     try: return json.loads(r[0])
     except Exception: return default
+
+
+def home_of(db):
+    """Where the scanner is, if it was told: (lat, lon) or None."""
+    return aircraft.home(dict(db.execute("SELECT key, value FROM meta WHERE key IN ('station', 'chan_loc')")))
 
 
 def meta_set(db, key, value, commit=True):
@@ -553,7 +559,7 @@ class Worker:
         makes the decodes in the decoder process, so the receiver is free meanwhile. Each half keeps a `state` (JSON) of its own between turns; fn finds decode's in state["decoded"]."""
         own_gain = getattr(fn, "gain", None) == "own"; later = getattr(fn, "decode", None)
         if later and self.ctx.pending() >= 3: return                # the decoder is behind: a recording would be thrown away
-        g0 = getattr(self.rx, "gain", None); lg = self.settings.get("listen_gain", 49.6)
+        g0 = getattr(self.rx, "gain", None); lg = self.settings.get("listen_gain", 49.6); self.rx.home = home_of(self.db)
         rtl433.learn(unknowns.rules(self.db))
         hush = BD.BANDS[b]["f_lo"] < SCREEN_NOISE_MHZ
         skey = f"listen:{self.dev}:{b}:{name}"; state = None
@@ -709,7 +715,7 @@ class Worker:
             box["due"] = items; st.update(aircraft=len(items), ts=time.time())
         try:
             if g0 is not None and lg not in (None, ""): self.rx.set_gain(float(lg))
-            self.rx.tune(float(a["mhz"]))
+            self.rx.tune(float(a["mhz"])); adsb.TRACK.home = home_of(self.db)
             adsb.receive(self.rx.stream(None, code, SESSION_MAX_S), fs, adsb.TRACK, on_block=on_block)
         except Over: pass
         finally:
@@ -812,7 +818,7 @@ class Worker:
             if q.get("case"): screenctl.irregular(max_s + 1)
             t_look = time.monotonic()
             t_end = time.monotonic() + max_s          # monotonic: the Pi's clock jumps when NTP syncs after boot
-            drawn = lambda: screenctl.redraws(looks[0][0] - 1, looks[-1][1])
+            drawn = lambda: screenctl.redraws(looks[0][0] - 1, time.time())
             # a case gets its whole time, so signals that come every second or two are caught; the page's captures end sooner
             while time.monotonic() < t_end and (q.get("case") or tried < want * 8) and \
                     (len(caps_) < want or (q.get("case") and unknowns.screen_undecided(looks, drawn()))):
@@ -824,12 +830,12 @@ class Worker:
                 x = x.astype(np.complex64); ts = time.time()
                 y = x * np.exp(-2j * np.pi * off * np.arange(len(x)) / fs).astype(np.complex64)
                 if span < fs * 0.9: y = iqanalyse._lowpass(y, fs, span)
-                # a case's capture is decoded without anyone picking the bursts, so it averages longer: noise peaks must not pass for them
-                ps = iqanalyse._movavg(np.abs(y) ** 2, max(4, int(fs * 2e-6), int(8 * fs / span) if q.get("case") else 0))
+                # filtered to a narrow span, neighbouring samples are alike: average over several independent ones, or noise peaks pass for bursts
+                ps = iqanalyse._movavg(np.abs(y) ** 2, max(4, int(fs * 2e-6), int(8 * fs / span)))
                 med = float(np.median(ps))
                 if q.get("case") and med > 0: floor = min(floor, med); med = floor      # the quietest look so far: a burst can fill a whole look
                 on = np.flatnonzero(ps > 6 * med); burst = len(on) > 0; t0 = ts - len(x) / fs
-                looks.append((t0, ts, *((t0 + on[0] / fs, t0 + on[-1] / fs) if len(on) else (None, None))))
+                looks.append(unknowns.levels(y, fs, t0))
                 if len(caps_) >= want: continue                              # only still comparing it with the screen
                 if q.get("steady") or burst: caps_.append(dict(x=x, ts=ts))
                 elif len(idle) < 2: idle.append(dict(x=x, ts=ts))      # a couple of quiet ones as a noise reference
@@ -839,7 +845,9 @@ class Worker:
                 data = datarx.identify(self.rx, fc, code)            # packets longer than one look
         finally:
             self.rx.set_bandwidth(caps.bw_max)
-        if q.get("auto") and not caps_: return False
+        if q.get("auto") and not caps_:                             # nothing that stands out, unless it's the screen: that can be too weak to
+            m = unknowns.screen_match(looks, drawn()) if looks else None
+            if not (m and m["ok"]): return False
         allc = caps_ + idle
         meta = dict(hw=f"{caps.chip} ({self.drv.title})", lo=lo, hi=hi, gain=getattr(self.rx, "gain", None), bw=bw, tried=tried,
                     active=len(caps_), device=self.dev)

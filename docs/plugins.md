@@ -180,7 +180,8 @@ seconds every `listen_every_s`, one assigned band per turn. It calls `fn(rx, ban
 `rx.tune()`, reads `rx.stream(fc, rate, seconds)` (gap-free on an RTL-SDR, strung-together captures elsewhere) and
 returns decodes as dicts with `model`, `id`, `freq_mhz`, `ts` and any readings. They're stored in the `decodes` table,
 and `web.py` marks the matching detections **decoded ✓**. Give the function an `available()` attribute if it depends
-on an external program or on the time of day, and `every_s` if one turn in so many seconds is enough. Aircraft, stations and
+on an external program or on the time of day, and `every_s` if one turn in so many seconds is enough. `rx.home` is
+the scanner's position, (lat, lon), or None if nobody set it. Aircraft, stations and
 other things that aren't sensors are returned with a `kind`, as described in [decoded.md](decoded.md); the page then shows them
 without any change to it.
 

@@ -11,6 +11,7 @@ import json, sqlite3, time
 KINDS = {                         # what a kind is called on the page, in the order the page shows them
     "alert": dict(label="Weather alerts", one="alert", many="alerts"),
     "aircraft": dict(label="Aircraft", one="aircraft", many="aircraft"),
+    "flight message": dict(label="Flight messages", one="aircraft", many="aircraft"),
     "flight weather": dict(label="Flight weather", one="report", many="reports"),
     "station": dict(label="Radio stations", one="station", many="stations"),
     "lightning": dict(label="Lightning", one="storm", many="storms"),
@@ -22,7 +23,7 @@ KINDS = {                         # what a kind is called on the page, in the or
     "other": dict(label="Other messages", one="sender", many="senders"),
 }
 # decoders that store rtl_433's way, by a model and its readings: which of those aren't sensors
-MODELS = (("APRS", "ham"), ("AIS", "ship"), ("Weather balloon", "balloon"), ("Weather alert", "alert"), ("POCSAG", "pager"), ("FLEX", "pager"))
+MODELS = (("ACARS", "flight message"), ("APRS", "ham"), ("AIS", "ship"), ("Weather balloon", "balloon"), ("Weather alert", "alert"), ("POCSAG", "pager"), ("FLEX", "pager"))
 MERGE_ROWS = 12                   # newest rows of an item that are looked through for its fields
 STATION_LOOKBACK_S = 6 * 3600     # a call sign doesn't change: name a station's signal by what was read hours ago
 

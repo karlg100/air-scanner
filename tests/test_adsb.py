@@ -119,6 +119,17 @@ def test_wrong_positions_are_dropped():
     assert t.ac[a]["pos"] is None
 
 
+def test_on_the_ground_the_scanners_position_helps(tmp_path):
+    import sqlite3, scanner
+    db = sqlite3.connect(tmp_path / "m.db"); db.execute("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT)"); assert scanner.home_of(db) is None
+    scanner.meta_set(db, "station", dict(lat=51.99, lon=4.375)); pair = [H("8C4841753AAB238733C8CD4020B1"), H("8C4841753A8A35323FAEBDAC702D")]
+    for home, placed in ((None, False), (scanner.home_of(db), True)):
+        t = aircraft.Tracker(); t.home = home
+        for k in range(6): t.add(pair[k % 2], 100.0 + k)
+        d = t.report(0)[0]; assert ("lat" in d) == placed and d["data"]["on_ground"]
+    assert abs(d["lat"] - 52.3206) < 0.01 and abs(d["lon"] - 4.7347) < 0.01
+
+
 def test_unproved_replies_need_support():
     t = aircraft.Tracker(); a = "A835AF"; r = air.radar_reply(a, 20000)
     assert t.add(r, 0) is None and not t.ac                          # an address nobody has heard

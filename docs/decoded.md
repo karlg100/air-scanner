@@ -17,7 +17,7 @@ decoded.store(db, device, band, "station", [dict(
     lat=None, lon=None, rssi=-12.0, snr=None)], source="RDS")
 ```
 
-- **Kinds** are listed in `decoded.KINDS`: `aircraft`, `flight weather`, `station`, `lightning`, `alert`, `ship`, `balloon`, `ham`, `pager`, `other`, and
+- **Kinds** are listed in `decoded.KINDS`: `aircraft`, `flight message`, `flight weather`, `station`, `lightning`, `alert`, `ship`, `balloon`, `ham`, `pager`, `other`, and
   `sensor` for what rtl_433 decodes. Decoders that return a `model` and readings, as rtl_433 does, need no `kind`: `decoded.MODELS`
   says which models are ships, balloons and so on, and the rest are sensors.
 - **Leave out what isn't known.** The newest value of each field is shown, looking back over the last 12 rows of a thing.

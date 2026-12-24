@@ -60,6 +60,11 @@ def test_the_scanners_own_decoders_get_their_kind_from_the_model(db):
     assert [r["line"] for r in decoded.history(db, "ham", "N0CALL-9", 0, 9, "APRS")] == ["at 2", "at 1"]
 
 
+def test_airliners_text_messages_are_not_sensors(db):
+    rtl433.store(db, "rtl", "airband", [dict(ts=1, freq_mhz=130.45, model="ACARS", id="NDEMO1", summary="NDEMO1, from the aircraft: weather")], source="ACARS")
+    assert [(e["kind"], e["id"]) for e in decoded.items(db, 0, 9)] == [("flight message", "NDEMO1")] and not decoded.items(db, 0, 9, kind="sensor")
+
+
 def test_history_lists_changes_not_repeats(db):
     decoded.store(db, "rtl0", "fm", "station", [dict(ts=t, freq_mhz=98.5, id="98.5", line="A" if t < 30 else "B") for t in (10, 20, 30, 40)])
     assert [(r["line"], r["ts"]) for r in decoded.history(db, "station", "98.5", 0, 99)] == [("B", 30), ("A", 10)]
