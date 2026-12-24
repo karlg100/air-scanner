@@ -129,7 +129,21 @@ class Rx:
         for i in range(0, len(self.x), chunk): yield self.x[i:i + chunk], None
 
 
-def test_listener_turns_the_gain_down_and_reports_flashes(monkeypatch):
+def test_single_impulses_strung_together_are_not_lightning():
+    s = Scene()
+    for k in range(12): s.imp(1 + k * 0.058 + s.r.random() * 0.02, 40)          # as heard live beside the Pi: one a millisecond, over 0.66 s
+    r = s.result(); assert not r["flashes"] and r["rejected"], r
+
+
+def test_the_last_turns_with_a_flash_are_kept(tmp_path, monkeypatch):
+    monkeypatch.setenv("AIRSCAN_DB", str(tmp_path / "a.db")); raw = [np.full((4, 2), 128, np.uint8)] * 2
+    for t in range(5): L.keep(raw, dict(ts=1e9 + t, fs=2.4e6))
+    names = sorted(f.name for f in (tmp_path / "lightning").iterdir())
+    assert len(names) == 2 * L.KEEP and names[-1].endswith("44.json") and (tmp_path / "lightning" / names[0]).stat().st_size == 16
+
+
+def test_listener_turns_the_gain_down_and_reports_flashes(monkeypatch, tmp_path):
+    monkeypatch.setenv("AIRSCAN_DB", str(tmp_path / "a.db"))
     from receivers import rtl433
     monkeypatch.setattr(rtl433, "fast", lambda: True)
     s = Scene(); s.flash(1.2, 40); rx = Rx(s, loud_above=36)
