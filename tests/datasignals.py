@@ -1,7 +1,7 @@
 """Makes the signals the data decoders are tested on: bits, tones and FM as a transmitter would send them."""
 import struct
 import numpy as np
-from datamodes import dsp, same, sonde, pager
+from datamodes import dsp, lora, same, sonde, pager
 
 
 def fm(freq_hz, fs, amp=1.0):
@@ -105,3 +105,28 @@ def flex(cycle, frame, fs, code=0x870C, dev=4800.0):
     fiw = dsp.bch_make(int(dsp.bits_of(v, 21)[::-1], 2)) ^ 0xFFFFFFFF
     s = "10" * 480 + dsp.bits_of(code, 16) + dsp.bits_of(pager.FLEX_MARK, 32) + dsp.bits_of(code ^ 0xFFFF, 16) + "10" * 8 + dsp.bits_of(fiw, 32) + "10" * 1200
     return fm(-dev * nrz([int(c) for c in s], 1600, fs, 0.2), fs)
+
+
+def lora_symbols(payload, sf, cr):
+    """The symbols of a packet with a header and a CRC."""
+    nib = [len(payload) >> 4, len(payload) & 15, cr << 1 | 1]; k = lora._check(nib); nib += [k >> 4, k & 15]; c = lora.crc16(payload)
+    nib += [n for v in [v ^ lora._WHITE[i] for i, v in enumerate(payload)] + [c & 255, c >> 8] for n in (v & 15, v >> 4)]; S = []
+    while nib:
+        head = not S; rows, w = (sf - 2, 8) if head else (sf, 4 + cr); block = (nib[:rows] + [0] * rows)[:rows]; nib = nib[rows:]; B = []
+        for v in block:
+            d = [v >> i & 1 for i in range(4)]; p = [d[0] ^ d[1] ^ d[2], d[1] ^ d[2] ^ d[3], d[0] ^ d[1] ^ d[3], d[0] ^ d[2] ^ d[3]]
+            B.append(d + (p[:w - 4] if w > 5 else [sum(d) & 1]))
+        for i in range(w):
+            x = sum(B[(i - j - 1) % rows][i] << (rows - 1 - j) for j in range(rows)); y = 0
+            while x: y ^= x; x >>= 1
+            S.append((y * 4 + 1 if head else y + 1) % (1 << sf))
+    return S
+
+
+def lora_packet(payload, sf, bw, fs, sync=0x2B, cr=1, ppm=0.0):
+    """A packet at baseband; ppm: how fast the sender's crystal runs, which stretches the chirps."""
+    n = 1 << sf; r = fs / bw / (1 + ppm * 1e-6)
+    K = [(0, 1)] * 8 + [((sync >> 4) * 8, 1), ((sync & 15) * 8, 1)] + [(0, -1)] * 3 + [(k, 1) for k in lora_symbols(payload, sf, cr)]
+    E = np.r_[0, np.cumsum([n] * 12 + [n / 4] + [n] * (len(K) - 13))]; c = np.arange(int(E[-1] * r)) / r; i = np.clip(np.searchsorted(E, c, "right") - 1, 0, len(K) - 1)
+    k, up = np.array(K).T[:, i]; f = ((c - E[i] + k) % n / n - 0.5) * up
+    return fm(f * bw * (1 + ppm * 1e-6), fs)

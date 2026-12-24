@@ -29,9 +29,13 @@ The full narrative, with measurements and dead ends, is in [docs/history.md](doc
   - Vaisala RS41 weather balloons: position, height, speed (400-406 MHz, in the hours after the launches);
   - weather radio alerts (SAME), whenever a NOAA station is played or recorded;
   - pager transmitters: system, speed and the pager numbers called, never the messages;
+  - Meshtastic nodes and LoRaWAN sensors at 902-928 MHz, on a Pi 5: node numbers, hops and link strength; the contents are encrypted and stay
+    unread;
   - ships and small boats (AIS, 161.975 and 162.025 MHz).
 
   Unknown signals at these frequencies are tried on all of them.
+- **Listening time goes where something is heard.** A band that brought no decode in 20 minutes of listening gets a turn every 15 minutes, until
+  it does.
 - **Less to download:** `/api/waterfall` can send only the frequencies and columns a screen shows (`f0`, `f1`, `cols`).
 - **`tools/demo_db.py`** makes a database of made-up signals, for working on the page without a Pi. It replaces `api_snapshot.py` and
   `snapshot_server.py`.

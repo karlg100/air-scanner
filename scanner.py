@@ -42,6 +42,7 @@ IQ_KEEP = 40
 MIN_CYCLE_S = float(os.environ.get("AIRSCAN_MIN_CYCLE_S", "2"))   # fast receivers: don't sweep (and write) more often than this
 MAX_FAILS = 6                                                        # present but not answering this often: exit, get restarted
 SCREEN_NOISE_MHZ = 450.0                                             # below this, the touchscreen's redraws are heard while listening
+QUIET_AFTER_S, QUIET_EVERY_S = 1200, 900                             # listened to for so long without a decode: a turn only this often
 HUSH_LEAD_S = 0.7                                                    # the touchscreen looks for a hold every 0.5 s; a redraw takes 0.1
 GENERIC = ("dwell_ms", "extra_every", "raw_every")
 
@@ -296,7 +297,7 @@ class Worker:
         self.sched = rawjobs.Scheduler()
         self.focus = {}
         self.n = 0
-        self.listen_state = dict(last=float("-inf"), i=0)   # monotonic clock
+        self.listen_state = dict(last=float("-inf"))   # monotonic clock
         self.band_last = {}                                   # band -> monotonic time of its last sweep
         self.times, self.cyc = {}, None                       # smoothed seconds per band sweep / per cycle
         self.unknown_at = float("-inf")                       # monotonic time of the last automatic capture
@@ -486,11 +487,14 @@ class Worker:
         secs = float(self.settings.get("listen_s") or 0); every = float(self.settings.get("listen_every_s") or 60)
         L = self.listen_state
         if not secs or time.monotonic() - L["last"] < every: return
+        st = meta_get(self.db, "listen_stats", {}) or {}; now = time.time()
+        # a band where hours of listening brought nothing waits longer, which leaves more turns for those that do
+        quiet = {b for b in mine for e in [st.get(f"{self.dev}:{b}")] if e and e["secs"] >= QUIET_AFTER_S and now - e.get("last_decode", 0) > 2 * 86400}
         jobs = [(b, name, fn) for b in mine for name, fn in receivers.LISTENERS.get(b, [])
                 if getattr(fn, "available", lambda: True)() and
-                time.monotonic() - L.get((b, name), float("-inf")) >= getattr(fn, "every_s", 0)]
+                time.monotonic() - L.get((b, name), float("-inf")) >= max(getattr(fn, "every_s", 0), QUIET_EVERY_S if b in quiet else 0)]
         if not jobs: return
-        b, name, fn = jobs[L["i"] % len(jobs)]; L["i"] += 1; L["last"] = L[(b, name)] = time.monotonic()
+        b, name, fn = min(jobs, key=lambda j: L.get(j[:2], float("-inf"))); L["last"] = L[(b, name)] = time.monotonic()
         g0 = getattr(self.rx, "gain", None); lg = self.settings.get("listen_gain", 49.6)
         rtl433.learn(unknowns.rules(self.db))
         hush = BD.BANDS[b]["f_lo"] < SCREEN_NOISE_MHZ

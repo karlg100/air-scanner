@@ -1,5 +1,5 @@
 """The data decoders (datamodes/) on simulated transmissions in noise. The simulated POCSAG, FLEX, SAME and RS41 signals were
-checked against other people's decoders (multimon-ng, rs41mod) and APRS against Dire Wolf's packets; the AIS payloads are
+checked against other people's decoders (multimon-ng, rs41mod), APRS against Dire Wolf's packets and LoRa against gr-lora_sdr's; the AIS payloads are
 published examples."""
 import json, sqlite3, time
 import numpy as np
@@ -8,7 +8,7 @@ import pytest
 import datamodes
 import datasignals as S
 import unknowns
-from datamodes import aprs, ais, dsp, pager, same, sonde
+from datamodes import aprs, ais, dsp, lora, pager, same, sonde
 from receivers import datarx
 from receivers.base import Caps, Receiver
 
@@ -98,6 +98,24 @@ def test_flex_frame():
     assert len(r) == 1 and (r[0]["cycle"], r[0]["frame"], r[0]["model"]) == (3, 52, "FLEX pager transmitter (1600 bit/s)")
 
 
+MESH = bytes.fromhex("ffffffff" "78563412" "01020304" "61" "08" "0000") + bytes(range(100, 130))       # to everyone, from !12345678, 1 hop left of 3
+
+
+@pytest.mark.parametrize("f, sf, bw, snr, ppm", [(906.875, 11, 250e3, -9, 4), (913.125, 9, 250e3, -4, -8), (918.875, 7, 250e3, 2, 2)])
+def test_meshtastic_node(f, sf, bw, snr, ppm):
+    fs = 1.024e6; fc = f - 0.2; sig = S.lora_packet(MESH, sf, bw, fs, ppm=ppm)
+    r = lora.decode(S.on_air(sig, fs, 0.2e6 + f * ppm, snr, bw), fs, fc)
+    assert len(r) == 1 and (r[0]["model"], r[0]["id"], r[0]["to"], r[0]["hops"], r[0]["freq"]) == ("Meshtastic", "!12345678", "everyone", 2, f) and r[0]["snr"] == pytest.approx(snr, abs=3)
+    assert not any(isinstance(v, (bytes, bytearray)) for v in r[0].values()) and json.dumps(r[0])          # what it says stays unread
+
+
+def test_lorawan_sensor_and_noise():
+    fs = 1.024e6; b = bytes([0x40, 0xDD, 0xCC, 0xBB, 0x01, 0x00, 0x39, 0x05]) + bytes(12)
+    x = S.on_air(S.lora_packet(b, 8, 125e3, fs, sync=0x34, cr=1), fs, 0.1e6, 0, 125e3); r = lora.decode(x, fs, 903.8)
+    assert len(r) == 1 and (r[0]["model"], r[0]["id"], r[0]["counter"], r[0]["freq"]) == ("LoRaWAN", "01bbccdd", 1337, 903.9)
+    assert lora.decode(S.on_air(np.zeros(10, np.complex64) + 1, fs, 0, 0, 1e5, 1.0, 1.0), fs, 906.7) == []
+
+
 def test_bch_repairs_two_bits():
     w = dsp.bch_make(0x12345)
     assert dsp.bch_fix(w) == (w, 0) and dsp.bch_fix(w ^ 1 << 20)[0] == w and dsp.bch_fix(w ^ 1 << 20 ^ 1 << 7)[0] == w
@@ -144,7 +162,7 @@ def test_a_balloon_is_found_in_the_wide_windows():
     def air(fc, fs):
         sig = S.rs41([S.rs41_frame()], fs) if abs(404.2 - fc) < 1.05 else np.zeros(1000, np.complex64) + 1e-6
         return S.on_air(sig, fs, (404.2 - fc) * 1e6, 18, sonde.BW)
-    d = fn(AirRx(air), "sonde", 5)
+    d = fn(AirRx(air), "sonde", 7.5)
     assert d and {e["id"] for e in d} == {"V1234567"} and abs(d[0]["freq_mhz"] - 404.2) < 0.002
 
 
@@ -153,3 +171,15 @@ def test_an_unknown_signal_the_decoders_read_is_identified():
     d = datarx.identify(AirRx(lambda fc, fs: x), 152.46, 250000)
     label, how = unknowns.data_verdict(d)
     assert label == "POCSAG pager transmitter (1200 baud)" and "1 page to 1 pager" in how and unknowns.data_verdict([]) is None
+
+
+def test_quiet_bands_get_fewer_turns(tmp_path, monkeypatch):
+    import receivers, scanner
+    monkeypatch.setattr(scanner, "DB_PATH", str(tmp_path / "t.db")); db = scanner.open_db(); took = []; clock = [1e6]
+    w = scanner.Worker("rtl0", type("D", (), dict(title="fake", name="fake")), "k"); w.db = db; w.settings = dict(listen_s=10, listen_every_s=60)
+    w.rx = type("Rx", (), dict(caps=Caps(ranges=[(24, 1766)], rates={}, bw_max=1.9), set_bandwidth=lambda s, b: None))()
+    def fn(rx, band, secs): took.append(band); return []
+    monkeypatch.setattr(receivers, "LISTENERS", {b: [("x", fn)] for b in ("ism868", "ism915", "pager")}); monkeypatch.setattr(scanner.time, "monotonic", lambda: clock[0])
+    scanner.meta_set(db, "listen_stats", {"rtl0:ism868": dict(secs=5000, turns=500, decodes=0), "rtl0:ism915": dict(secs=5000, turns=500, decodes=60, last_decode=time.time())})
+    for _ in range(30): clock[0] += 61; w.listen(["ism868", "ism915", "pager"])
+    assert len(took) == 30 and took.count("ism868") in (2, 3) and abs(took.count("ism915") - took.count("pager")) <= 3

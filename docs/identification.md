@@ -206,9 +206,13 @@ and 250+ other protocols, each with a checksum or integrity check. Results go to
 | APRS (AX.25, 1200 baud) | 144.39 MHz | call sign, position, speed, weather readings, messages | in turn with rtl_433 |
 | Weather balloons (Vaisala RS41) | 400-406 MHz | serial number, position, height, climb, speed | 23-03 and 11-15 UTC, every 10 minutes |
 | Pagers (POCSAG, FLEX) | 929-932 MHz | system, speed, the pager numbers called (POCSAG) or the frame (FLEX) | every 30 minutes |
+| LoRa: Meshtastic, LoRaWAN | 902-928 MHz | node or device number, who it's for, hops, signal to noise | every 3 minutes, on a Pi 5 |
 | Ships (AIS) | 161.975, 162.025 MHz | MMSI, name, position, speed, destination | every 10 minutes |
 | Weather radio alerts (SAME) | 162.400-162.550 MHz | the kind of alert, county codes, how long it lasts | while a NOAA station is played or recorded |
 
+- LoRa is heard far below the noise, so a node can be decoded that no sweep shows. The contents of Meshtastic and LoRaWAN packets are encrypted
+  and not opened.
+- A band where 20 minutes of listening brought nothing gets a turn only every 15 minutes, until it does.
 - A receiver listens on a band once the band is assigned to it. `receivers/datarx.py` takes the turns.
 - An alert's header lasts about six seconds, so a turn would nearly always miss it. Use a second receiver if you want to catch every one.
 - Pages can be private and are protected by law in the US. Their content is thrown away in the decoder and never stored.

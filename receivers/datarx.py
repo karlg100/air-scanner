@@ -7,8 +7,8 @@ six seconds and a turn would nearly always miss it. It's read whenever the stati
 import time
 import numpy as np
 import datamodes
-from datamodes import aprs, sonde, pager, ais
-from receivers.rtl433 import _pick
+from datamodes import aprs, sonde, pager, lora, ais
+from receivers.rtl433 import _pick, fast
 
 LOOK_S = 2.5                                     # the wide windows are taken in looks this long: 2.4 MS/s adds up in memory
 
@@ -21,10 +21,13 @@ def collect(rx, fc, rate, seconds):
 
 
 def _listener(module, windows, rate, look_s=None, every_s=0, available=None):
+    turn = [0]                                   # which window is next, over all turns
+
     def listen(rx, band, seconds):
-        out = []; each = look_s or seconds; n = max(len(windows), int(seconds / each)) if look_s else 1
+        out = []; each = look_s or seconds; n = max(1, round(seconds / each))
         for i in range(n):
-            t0 = time.time(); x, fs, fc = collect(rx, windows[i % len(windows)], rate, each)
+            w = windows[turn[0] % len(windows)]; turn[0] += 1
+            t0 = time.time(); x, fs, fc = collect(rx, w, rate, each)
             if len(x) < 0.1 * fs: continue
             for d in module.decode(x, fs, fc):
                 f = d.pop("freq"); out.append(dict(d, ts=t0 + float(d.pop("t", 0)), freq_mhz=round(float(f), 5)))
@@ -39,10 +42,14 @@ def balloons_up(now=None):
     return time.gmtime(now if now is not None else time.time()).tm_hour in (23, 0, 1, 2, 11, 12, 13, 14)
 
 
+# Every other look is at Meshtastic's default channel (906.875 MHz), the others go round its other speeds and LoRaWAN's channels.
+LORA = [f for other in (903.3, 913.6, 911.2, 909.0, 924.4, 919.8) for f in (906.6, other)]
+
 LISTENERS = [
     ("ham2m", "APRS", _listener(aprs, [144.34], 250e3)),
     ("sonde", "RS41", _listener(sonde, [401.1, 403.0, 404.9], 2.4e6, LOOK_S, every_s=600, available=balloons_up)),
     ("pager", "pagers", _listener(pager, [929.95, 931.05], 2.4e6, LOOK_S, every_s=1800)),
+    ("ism915", "LoRa", _listener(lora, LORA, 2.4e6, 5.0, every_s=180, available=fast)),        # a Pi 5 works through 5 s in about 3
     ("marine", "AIS", _listener(ais, [162.0], 250e3, every_s=600)),
 ]
 

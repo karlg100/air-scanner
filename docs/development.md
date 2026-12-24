@@ -51,7 +51,7 @@ The tests need the packages in `requirements.txt`, a C compiler for the fake lib
 | `test_bands.py` | band grids, which receiver supports which band, sweep plans, the C5's 19 LOs, band assignment |
 | `test_iqanalyse.py` | synthetic Bluetooth, chirp and OFDM bursts classify correctly; pure noise gives no bursts; SigMF round trip |
 | `test_phy154.py` | a synthetic 802.15.4 frame at 8 MS/s decodes with a valid FCS; MAC header parsing |
-| `test_datamodes.py` | the data decoders (APRS, AIS, SAME, RS41, POCSAG, FLEX) on simulated transmissions in noise, and their listeners |
+| `test_datamodes.py` | the data decoders (APRS, AIS, SAME, RS41, POCSAG, FLEX, LoRa) on simulated transmissions in noise, and their listeners |
 | `test_modem.py` | grouping Zigbee/Thread PANs from survey results |
 | `test_repo.py` | markdown links resolve, the page's scripts parse (`node --check`), no secrets or site-specific files are committed, firmware folders are complete, `deploy.sh` restarts every service that uses a changed module |
 | `test_plugins.py` | plugin registry, host-side spectra, the generic sweep plan, the simulated receiver, the generic classifier, a drop-in plugin adding a band, classifier and decoder |
