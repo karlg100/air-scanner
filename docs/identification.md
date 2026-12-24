@@ -47,7 +47,7 @@ The decoders are numpy-only and run in the scanner's decoder worker.
 | `rawiq.py` | OFDM presence (cyclic prefix at 3.2 and 12.8 µs, STF repetition); **BLE advertising** (GFSK, access address 0x8E89BED6, de-whitening, CRC-24 → advertiser address and AD data) |
 | `phy154.py` | **IEEE 802.15.4** O-QPSK: preamble + SFD, PHR, chip correlation, FCS. MAC header gives PAN, addresses, Zigbee vs Thread. |
 | `phydect.py` | **DECT** GFSK 1.152 Mb/s on all 15 EU + US carriers: RFP/PP sync, A-field R-CRC, RFPI |
-| `burstclass.py` | Burst inventory (Bluetooth-like, 802.15.4-like, Wi-Fi-like, saturated, overload); LTE/NR cyclic-prefix numerology (15 vs 30 kHz) |
+| `burstclass.py` | Burst inventory (Bluetooth-like, 802.15.4-like, Wi-Fi-like, saturated, overload; protocol names only at frequencies the protocol uses, "narrow" or "wideband burst" elsewhere); LTE/NR cyclic-prefix numerology (15 vs 30 kHz) |
 
 **What gets captured:**
 - **ESP32 rotation** (`RAW_JOBS`): BLE 37/38/39, Wi-Fi 1/6/11 plus one rotating channel, 802.15.4 groups, DECT

@@ -29,6 +29,11 @@ services with `airscan-rx` and installs librtlsdr, rtl_433 and the new Python pa
   still only a few steps high, and rtl_433 ignores pulses that small. The scanner now amplifies weak streams before
   handing them over; on the same recording that turns zero decodes into SCM+ meters. On a Pi 5 the 915 MHz band is
   also listened to 2.4 MHz at a time.
+- **Fix: "Bluetooth" bursts on FM, pager and other bands.** The burst inventory named bursts by width and length alone.
+  Bluetooth, 802.15.4 and Wi-Fi names are now only used at frequencies where those protocols operate; elsewhere it says
+  "narrow burst" or "wideband burst". Captures already stored are shown with the corrected names too.
+- **Fix: any Raspberry Pi was called "likely this scanner".** "This scanner" now means the address belongs to one of the
+  scanner's own network interfaces; other Pis are just "Raspberry Pi".
 - **Fix: an ESP32-C5 could stay dead after the Pi rebooted** until someone pressed Identify. A known board that doesn't
   answer is now reset by itself.
 - **Fix: fresh installs could fail to start.** If the Bluetooth scanner (root) created the database first, its WAL files
