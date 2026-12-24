@@ -2,6 +2,7 @@ data/
 logs/
 __pycache__/
 *.pyc
+tools/rtl_433
 *.npz
 *.npy
 .DS_Store

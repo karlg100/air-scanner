@@ -20,6 +20,9 @@ The full narrative, with measurements and dead ends, is in [docs/history.md](doc
   434.35 MHz, every 1.5 s. The screen now stands still while rtl_433 listens on 315, 345 and 433 MHz (a touch wakes it), and
   isn't redrawn at all while it's switched off, on the web page too. In a simulation the redraws cost about one in ten messages
   from sensors 8-10 dB over the noise.
+- **More sensors, meters and car remotes:** the installer builds rtl_433 25.12 (`scripts/build-rtl433.sh`, about a minute), which knows
+  about 60 more devices than the 23.11 that Raspberry Pi OS ships, Landis+Gyr power meters and Badger water meters among them. On a Pi 5,
+  listening now covers all of 902-928 MHz, with half of the time still on the 911-919 MHz most meters use.
 - **Less to download:** `/api/waterfall` can send only the frequencies and columns a screen shows (`f0`, `f1`, `cols`).
 - **`tools/demo_db.py`** makes a database of made-up signals, for working on the page without a Pi. It replaces `api_snapshot.py` and
   `snapshot_server.py`.
