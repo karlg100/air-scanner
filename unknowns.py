@@ -16,9 +16,8 @@ import json, math, os, re, subprocess, time
 from collections import Counter
 import numpy as np
 
-import screenctl
-
 EVERY_S = float(os.environ.get("AIRSCAN_UNKNOWN_EVERY_S", "180"))      # at most one automatic capture this often per receiver
+HOP_HALF = 0.27                                                        # MHz: the tones of meter networks are 160-200 kHz apart
 KEEP = int(os.environ.get("AIRSCAN_UNKNOWN_KEEP", "40"))              # automatic captures kept on disk (up to ~3 MB each)
 SECONDS = (8, 12, 20)                                                  # sweeping pauses at most this long: 1st, 2nd, later tries
 BACKOFF = (300, 3600, 6 * 3600, 24 * 3600)                             # after a try that caught nothing
@@ -135,7 +134,9 @@ def due(c, band, f, x, now=None):
 
 def selection(k, bw_max):
     """The range to capture: the signal with room around it, no wider than one capture can be."""
-    half = min(max(0.05, 0.75 * (k["hi"] - k["lo"])), 0.4 * bw_max)
+    half = max(0.05, 0.75 * (k["hi"] - k["lo"]))
+    if any(lo <= k["center"] <= hi for lo, hi in HOPPING): half = max(half, HOP_HALF)        # a sweep often shows one of the two tones only
+    half = min(half, 0.4 * bw_max)
     return round(k["center"] - half, 4), round(k["center"] + half, 4)
 
 
@@ -264,33 +265,44 @@ def verdict(res, lo, hi, decs, slugs=()):
 
 
 SCREEN = "This Pi's touchscreen (interference)"
-REDRAW_S = 0.16                          # a burst that starts within this long of a redraw comes from it: the redraw takes 0.1 s
+SENDING = (0.035, 0.130)                 # s after the logged start of a redraw: the picture is on its way to the display (measured: 0.033-0.040 to 0.13)
 PIXEL_MHZ = 25 / 16                      # the display's pixel clock on a Pi 5 (25 MHz SPI, 16 bits each): its noise sits on the multiples
+
+
+def levels(y, fs, t0):
+    """One look at the band as screen_match takes it: (start, block length in s, mean power of each block)."""
+    n = max(1, int(fs * 0.005)); m = len(y) // n
+    if not m: n, m = len(y), 1
+    return t0, n / fs, (np.abs(y[:n * m]) ** 2).reshape(m, n).mean(1).tolist()
 
 
 def screen_match(looks, redraws):
     """Is it the Pi's own touchscreen? Each redraw sends the whole picture to the display, and a receiver beside it hears
-    that. looks: every moment the receiver looked, (start, end, burst start, burst end), the last two None when it was quiet.
-    -> what was compared, with ok when the bursts come with the redraws, far more often than others would. That takes
-    irregular redraws (screenctl.irregular): something that transmits every 1.5 s could keep in step with regular ones."""
-    drawn = lambda t: next((r for r in redraws if r - 0.02 <= t <= r + REDRAW_S), None)
-    bursts = []
-    for _, _, s, e in looks:
-        if s is None: continue
-        if bursts and (s - bursts[-1][1] < 0.05 or drawn(s) is not None and drawn(s) == drawn(bursts[-1][0])): bursts[-1][1] = e      # it goes on
-        else: bursts.append([s, e])
-    if not bursts or not redraws: return None
-    ts = np.concatenate([np.arange(a, b, 0.005) for a, b, _, _ in looks]); near = np.zeros(len(ts), bool)
-    for r in redraws: near |= (ts >= r - 0.02) & (ts <= r + REDRAW_S)
-    during = {r for r in redraws if any(a <= r + 0.05 and b >= r + 0.05 for a, b, _, _ in looks)}
-    heard = {r for r in during if any(s <= r + REDRAW_S and e >= r for s, e in bursts)}
-    n, hit, p = len(bursts), len({drawn(s) for s, _ in bursts} - {None}), float(near.mean())
-    t = np.sort([r for r in redraws if looks[0][0] - 0.5 <= r <= looks[-1][1] + 0.5]); i = np.arange(len(t))
-    uneven = len(t) >= 4 and float(np.std(t - np.polyval(np.polyfit(i, t, 1), i))) > 0.1
-    p = max(p, (REDRAW_S + 0.02) / screenctl.IRREGULAR_S)                    # the odds for a transmitter as frequent as the redraws
-    chance = sum(math.comb(n, i) * p ** i * (1 - p) ** (n - i) for i in range(hit, n + 1))
-    return dict(bursts=n, with_a_redraw=hit, redraws=len(during), redraws_heard=len(heard), chance=float(f"{chance:.2g}"),
-                ok=uneven and hit >= 3 and hit >= 0.8 * n and len(heard) >= 0.7 * len(during) and chance < 0.005)
+    that. looks: levels() of every moment the receiver looked. The level while the picture is being sent is compared with the
+    level at all other times, so it doesn't matter that brief pulses of something else come and go, or that the screen is weak.
+    -> what was compared, with ok when it's louder in the redraws and hardly ever otherwise, far more often than chance would
+    have it. That takes irregular redraws (screenctl.irregular): something that transmits every 1.5 s could keep in step with
+    regular ones."""
+    if not looks or not redraws: return None
+    t = np.concatenate([a + d * (np.arange(len(p)) + 0.5) for a, d, p in looks]); p = np.concatenate([p for _, _, p in looks])
+    w = np.concatenate([np.full(len(q), d) for _, d, q in looks]); o = np.argsort(t); t, p, w = t[o], p[o], w[o]
+    r = np.sort(np.asarray(redraws, float)); r = r[(r >= t[0] - 0.5) & (r <= t[-1] + 0.5)]
+    if not len(r): return None
+    away = t - r[np.clip(np.searchsorted(r, t, "right") - 1, 0, None)]                      # since the last redraw began
+    inside, clear = (away >= SENDING[0]) & (away <= SENDING[1]), (away < 0) | (away > 0.18)
+    def means(which, group):
+        """Mean level (dB) of each group of blocks that adds up to 30 ms or more."""
+        k, i = np.unique(group[which], return_inverse=True); time_ = np.bincount(i, w[which]) if len(k) else np.zeros(0)
+        return 10 * np.log10(np.maximum(np.bincount(i, (p * w)[which]) / np.maximum(time_, 1e-9), 1e-12))[time_ >= 0.03] if len(k) else time_
+    on, off = means(inside, np.searchsorted(r, t, "right")), means(clear, np.floor(t / 0.05).astype(int))
+    if not len(on) or len(off) < 5: return dict(redraws=len(on), redraws_heard=0, other_moments=len(off), ok=False)
+    rise = float(np.median(on) - np.median(off)); loud = float(np.median(off)) + max(1.5, 0.4 * rise)
+    n, hit, other = len(on), int((on > loud).sum()), int((off > loud).sum())
+    q = min(1.0, 1.5 * (other + 1) / (len(off) + 1))                                       # a redraw lasts longer than the 50 ms it's compared with
+    chance = sum(math.comb(n, i) * q ** i * (1 - q) ** (n - i) for i in range(hit, n + 1)); i = np.arange(len(r))
+    uneven = len(r) >= 4 and float(np.std(r - np.polyval(np.polyfit(i, r, 1), i))) > 0.1
+    return dict(redraws=n, redraws_heard=hit, other_moments=len(off), loud_at_other_moments=other, rise_db=round(rise, 1), chance=float(f"{chance:.2g}"),
+                ok=uneven and hit >= 3 and hit >= 0.7 * n and q < 0.2 and chance < 0.005)
 
 
 def screen_lines(cs):
@@ -307,9 +319,9 @@ def screen_lines(cs):
 
 
 def screen_undecided(looks, redraws):
-    """Could it be the screen, with too few bursts so far to be sure?"""
-    m = screen_match(looks, redraws) if redraws else None
-    return bool(m) and not m["ok"] and m["bursts"] < 10 and m["with_a_redraw"] >= 0.5 * m["bursts"]
+    """Could it be the screen, with too few redraws so far to be sure?"""
+    m = screen_match(looks, redraws)
+    return bool(m) and not m["ok"] and m["redraws"] < 8 and m["redraws_heard"] >= 0.5 * m["redraws"]
 
 
 def finish(c, q, res, iq_dir):
@@ -324,7 +336,7 @@ def finish(c, q, res, iq_dir):
     v = data_verdict(q.get("data")) or verdict(res, lo, hi, decs, slugs); kw = dict(tries=k["tries"] + 1)
     scr = screen_match(q["looks"], q["redraws"]) if q.get("looks") else None
     if scr: out["screen"] = scr
-    if scr and scr["ok"] and not v: v = SCREEN, f"{scr['with_a_redraw']} of {scr['bursts']} bursts came with a redraw of the screen"
+    if scr and scr["ok"] and not v: v = SCREEN, f"{scr['redraws_heard']} of {scr['redraws']} redraws of the screen were heard, {scr['rise_db']:g} dB up, and only {scr['loud_at_other_moments']} of {scr['other_moments']} other moments were as loud"
     if v: out.update(label=v[0], how=v[1])
     durs = [g["dur_us"][1] for g in res.get("groups") or [] if g["center_mhz"] == tuning(res, lo, hi)[0]]
     if out["summary"].startswith("a steady tone") and durs and durs[0] < 0.5 * (res.get("cap_us") or 0):
