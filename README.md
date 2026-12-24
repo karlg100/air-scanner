@@ -305,6 +305,8 @@ Signals nothing recognises are recorded by themselves, and an assistant can take
 4. **Tested, and fixed:** the first version worked in simulation and failed on the real signals. An assistant connected over MCP ran it, saved the
    captures and compared them with the redraw times. Something else was pulsing on the same frequency, and at others the screen was too weak
    to stand out. The check now compares signal levels, and it recognises the screen in every saved capture that has enough redraws to judge.
+5. **Confirmed on the air:** it named the screen at 434.35 MHz with 4 of 4 redraws heard and nothing as loud at 114 other moments. Then it went on by itself and
+   found that two "aircraft voice" channels were the screen as well.
 
 **A hopping network at 902–928 MHz** (now a learned classifier; whose network it is, is a guess)
 

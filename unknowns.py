@@ -80,6 +80,8 @@ def match_case(cs, lo, hi):
 def observe(c, band, boxes, now=None):
     """Open or refresh a case for every unknown signal among the last minutes' detections (classify_timeline boxes)."""
     now = now or time.time(); cs = cases(c); n_open = sum(k["state"] in OPEN for k in cs)
+    # when the screen's noise was first recognised: signals on its frequencies that were captured before that get another look
+    known = min(((k["result"] or {}).get("ts", now) for k in cs if k["state"] == "identified" and (k["result"] or {}).get("label") == SCREEN), default=0)
     for b in boxes:
         if b.get("src_band") or not (is_unknown(b) or b.get("case") or b.get("screen_line")) or b["t1"] < now - 300: continue
         k = match_case(cs, b["lo"], b["hi"]); lev = float(b.get("peak_db") or 10)
@@ -88,8 +90,9 @@ def observe(c, band, boxes, now=None):
             kw = dict(last=b["t1"], seen=k["seen"] + 1)
             if k["state"] == "waiting" and lev > k["level"]:         # the strongest sighting measures it best
                 kw.update(lo=b["lo"], hi=b["hi"], center=b["center"], level=lev, band=band, steady=int((b.get("duty") or 0) >= 0.95))
+            if b.get("screen_line") and k["state"] == "needs_ai" and (k["result"] or {}).get("ts", now) < known: kw.update(state="waiting", next_try=0)
             _set(c, k["id"], **kw); k.update(kw); continue
-        if n_open >= MAX_OPEN or (b.get("chunks", 1) < 2 and lev < 15): continue        # a faint one-off is as likely noise
+        if n_open >= MAX_OPEN or (b.get("chunks", 1) < 2 and lev < 15 and not b.get("screen_line")): continue        # a faint one-off is as likely noise
         hop = next((h for h in HOPPING if h[0] <= b["center"] <= h[1]), None)
         if hop and (b.get("duty") or 0) < 0.5 and not b.get("screen_line") and \
            sum(k["state"] in OPEN and not k["steady"] and hop[0] <= k["center"] <= hop[1] for k in cs) >= HOP_OPEN: continue
@@ -466,14 +469,15 @@ def segment_misfit(q, f):
 
 
 def judge(rule, feats, decs):
-    """Does a capture fit a classifier? Two segments have to (or the only usable one): one alone can be chance."""
-    usable = [f for f in feats if f.get("mode") not in (None, "none")]; why = {}
+    """Does a capture fit a classifier? Two segments have to (or the only usable one): one alone can be chance. Not when it
+    has the 20 or more fixed bits the rule asks for: then one is enough, and the others may be something else on the air."""
+    usable = [f for f in feats if f.get("mode") not in (None, "none")]; why = {}; need = 1 if len((rule.get("iq") or {}).get("bits_contain") or "") >= 20 else 2
     fit = {f["cap"] for f in usable}
     if rule.get("iq"):
         why = {f["cap"]: segment_misfit(rule["iq"], f) for f in usable}; fit = {i for i, w in why.items() if w is None}
     read = [d for d in decs if d.get("model") == slug(rule["name"])]
     if rule.get("flex"): fit &= {d["cap"] for d in read}
-    return dict(ok=bool(fit) and len(fit) >= min(2, len(usable)), segments_usable=len(usable), segments_matched=len(fit),
+    return dict(ok=bool(fit) and len(fit) >= min(need, len(usable)), segments_usable=len(usable), segments_matched=len(fit),
                 misfits=dict(Counter(w for w in why.values() if w).most_common(4)) or None,
                 decoded=[{a: b for a, b in d.items() if a not in ("time", "mod", "freq", "rssi", "snr", "noise")} for d in read[:8]] or None)
 
@@ -516,7 +520,7 @@ def test_rule(c, iq_dir, rule, cid=None):
         out["case"] = dict(id=k["id"], in_range=covers(rule, k["center"]), **(try_rule(c, iq_dir, rule, k) if checks else dict(ok=True, captures=[])))
         out["fits"] = out["case"]["in_range"] and out["case"]["ok"]
     if checks:
-        others = [k for k in cases(c) if k["id"] != cid and covers(rule, k["center"])][:12]
+        others = [k for k in cases(c) if k["id"] != cid and covers(rule, k["center"])][:40]
         until = time.time() + REREAD_S
         out["other_cases_matched"] = [dict(id=k["id"], center=k["center"], state=k["state"]) for k in others if try_rule(c, iq_dir, rule, k, until)["ok"]]
         out["other_cases_checked"] = len(others)

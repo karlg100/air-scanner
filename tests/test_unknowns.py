@@ -194,6 +194,12 @@ def test_bad_flex_specs_are_refused(db):
         with pytest.raises(ValueError, match=why): U.check_rule(dict(name="x", sweep=dict(lo=1, hi=2), flex=flex))
 
 
+def test_one_segment_is_enough_with_many_fixed_bits():
+    f = [dict(cap=i, mode="ook") for i in range(5)] + [dict(cap=5, mode="fsk", bits="0101" + "0011001111110010001110" + "0110", n_bits=30)]
+    rule = lambda bits: dict(name="x", sweep=dict(lo=1, hi=2), iq=dict(modulation="fsk", bits_contain=bits))
+    assert U.judge(rule("0011001111110010001110"), f, [])["ok"] and not U.judge(rule("00110011"), f, [])["ok"] and not U.judge(rule("1" * 22), f, [])["ok"]
+
+
 def test_rules_are_data_and_checked():
     ok = dict(name="x", sweep=dict(lo=1, hi=2)); assert U.check_rule(ok)["name"] == "x"
     for bad in (None, dict(ok, code="import os"), dict(ok, name="<>"), dict(ok, sweep=dict(lo=2, hi=1)), dict(ok, sweep=dict(lo="a", hi=1)), dict(ok, iq=dict(modulation="ook")),
@@ -324,9 +330,16 @@ def test_other_frequencies_the_screen_is_heard_on_get_checked(db):
     k = a_case(db); db.execute("UPDATE unknown_signals SET state = 'identified', result = ? WHERE id = ?", (json.dumps(dict(label=U.SCREEN, how="x")), k["id"]))
     dets = U.annotate([pager(929.6375), pager(929.2), dict(pager(931.2), duty=0.9)], U.cases(db))
     assert [bool(d.get("screen_line")) for d in dets] == [True, False, False] and {d["label"] for d in dets} == {"Pager"}
+    assert U.annotate([dict(pager(929.6375), peak_db=8.0, chunks=1)], U.cases(db))[0]["screen_line"]
+    for d in dets: d.update(peak_db=8.0, chunks=1)                          # seen once, and weak: good enough for one on the screen's pattern
     U.observe(db, "ism915", dets); new = [x for x in U.cases(db) if x["state"] == "waiting"]; assert [x["center"] for x in new] == [929.6375]
     assert "due to check" in U.annotate([pager(929.6375)], U.cases(db))[0]["evidence"]
     db.execute("UPDATE unknown_signals SET state = 'needs_ai', result = '{}' WHERE id = ?", (new[0]["id"],)); assert U.annotate([pager(929.6375)], U.cases(db))[0]["label"] == "Pager"
+    # captured before the screen was known: captured again, once
+    state = lambda: U.case(db, new[0]["id"])["state"]; res = lambda i, **r: db.execute("UPDATE unknown_signals SET result = ? WHERE id = ?", (json.dumps(r), i))
+    seen = lambda dt: U.observe(db, "ism915", U.annotate([dict(pager(929.6375), t1=time.time() + dt)], U.cases(db)))
+    res(k["id"], label=U.SCREEN, how="x", ts=2000); res(new[0]["id"], ts=3000); seen(5); assert state() == "needs_ai"
+    res(new[0]["id"], ts=1000); seen(9); assert state() == "waiting"
     db.execute("UPDATE unknown_signals SET state = 'identified', result = ? WHERE id = ?", (json.dumps(dict(label=U.SCREEN, how="x")), new[0]["id"]))
     assert U.annotate([pager(929.6375)], U.cases(db))[0]["label"] == U.SCREEN
 
