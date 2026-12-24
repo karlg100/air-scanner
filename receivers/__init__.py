@@ -12,7 +12,7 @@ A plugin module either lists DRIVERS = [DriverClass, ...] or defines register(ap
   api.add_decoder(kind, fn)                        fn(x, fs, fc, raw8) -> dict, for raw captures of that kind
   api.add_raw_jobs(band, fn)                       fn(state) -> (kind, target, fc_mhz, min_rate_hz) for raw captures in a band
   api.add_listener(band, name, fn)                 fn(rx, band, seconds) -> [decodes]: listen continuously for a few seconds
-                                                   (rtl_433 for the ISM bands is one: receivers/rtl433.py)
+                                                   (rtl_433 for the ISM bands is one: receivers/rtl433.py; radio stations: receivers/radio.py)
 AIRSCAN_DRIVERS=esp_sdr,rtlsdr limits which drivers run. See docs/plugins.md.
 """
 import os, sys, glob, logging, importlib, importlib.util
@@ -21,7 +21,7 @@ HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if HERE not in sys.path: sys.path.insert(0, HERE)
 
 log = logging.getLogger("airscan.plugins")
-BUILTIN = ["receivers.esp_sdr", "receivers.rtlsdr", "receivers.sim", "receivers.rtl433", "receivers.lightning"]
+BUILTIN = ["receivers.esp_sdr", "receivers.rtlsdr", "receivers.sim", "receivers.rtl433", "receivers.radio", "receivers.lightning"]
 
 DRIVERS = {}          # name -> Driver instance
 CLASSIFIERS = {}      # band -> [fn]

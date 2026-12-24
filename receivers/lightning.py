@@ -8,18 +8,18 @@ milliseconds, dimmers and motors follow the mains or never stop, switching suppl
 touchscreen is one solid block at a moment it reports itself (screenctl.redraws).
 
 It is a listener like rtl_433 (receivers/rtl433.py), on the band "lightning": the dongle has to stay on one frequency
-for a while, since a sweep passes in a tenth of a second. Every LISTEN_EVERY_S it listens for listen_s seconds, and
+for a while, since a sweep passes in a tenth of a second. It listens lightning_s seconds every lightning_every_s, and
 every STORM_EVERY_S for STORM_S after a flash. A receiver that sweeps other bands too therefore misses most flashes;
 what it can tell is that a storm is near. One flash alone is called "possible": see storm().
 """
-import time, logging
+import json, logging, sqlite3, time
 import numpy as np
 import screenctl
 
 log = logging.getLogger("airscan.lightning")
 
 BAND = "lightning"
-LISTEN_EVERY_S, STORM_EVERY_S, STORM_S = 120, 20, 1200
+STORM_EVERY_S, STORM_S, STORM_GAP_S = 20, 1200, 1800
 N = 32                          # samples per look: 13 us at 2.4 MS/s
 THR_DB = 7.0                    # how far the middle of the passband must rise over its own noise, at least
 OVER_DB = 3.0                   # and over what the house's own impulses reach in the quieter moments
@@ -114,7 +114,7 @@ def reject(c, db, hits, dt, total, t0, redraws):
 
 def storm(flashes, now):
     """What the flashes of the last half hour amount to: None, or dict(level, line, since, last, n)."""
-    F = sorted((f for f in flashes if now - 1800 <= f["ts"] <= now + 5), key=lambda f: f["ts"])
+    F = sorted((f for f in flashes if now - STORM_GAP_S <= f["ts"] <= now + 5), key=lambda f: f["ts"])
     if not F: return None
     n = len(F); turns = len({int(f.get("turn") or f["ts"] // 60) for f in F})
     level = "likely" if n >= 3 and turns >= 2 else "possible"
@@ -128,7 +128,6 @@ def storm(flashes, now):
 # ---- the listener ----
 GAINS = (49.6, 42, 36, 30, 20, 10)
 LOUD_RMS = 12.0                 # 8-bit steps: leaves 18 dB for the crashes themselves
-_storms = {}
 
 
 def _set_gain(rx):
@@ -168,18 +167,37 @@ def listen(rx, band, seconds):
 
 def recent(db, since):
     """Flashes stored since then, oldest first."""
-    import json, sqlite3
     try: rows = db.execute("SELECT ts, dev_id, data FROM decodes WHERE band = ? AND source = 'lightning' AND ts >= ? ORDER BY ts", (BAND, since)).fetchall()
     except sqlite3.OperationalError: return []
-    return [dict(json.loads(d or "{}"), ts=t, storm=i) for t, i, d in rows]
+    return [dict(json.loads(d or "{}").get("data") or {}, ts=t, storm=i) for t, i, d in rows]
 
 
-def every(db):
+def every(db, usual):
     """Seconds between listening turns: often while flashes are being heard."""
-    return STORM_EVERY_S if recent(db, time.time() - STORM_S) else LISTEN_EVERY_S
+    return min(usual, STORM_EVERY_S) if recent(db, time.time() - STORM_S) else usual
 
 
+def store(db, device, band, flashes, source="lightning"):
+    """Each flash is a row; the flashes of one storm share an id. A tag on the timeline says when a storm is first
+    suspected, and when more flashes make it likely."""
+    import decoded
+    if not flashes: return
+    now = flashes[-1]["ts"]; old = recent(db, now - STORM_GAP_S); before = storm(old, now); s = storm(old + flashes, now)
+    sid = old[-1]["storm"] if old else time.strftime("%Y%m%d-%H%M%S", time.gmtime(flashes[0]["ts"]))
+    decoded.store(db, device, band, source, [dict(
+        ts=f["ts"], freq_mhz=f["freq_mhz"], id=sid, title="Lightning", line=s["line"], confidence=s["level"],
+        fields={"Duration": f"{f['duration_s']:.2f} s", "Impulses": f["impulses"], "Bursts": f["bursts"], "Strength": f"{f['peak_db']:.0f} dB over the noise"},
+        data=dict(turn=f["turn"], peak_db=f["peak_db"])) for f in flashes])
+    if not before or before["level"] != s["level"]:
+        text = "Lightning likely nearby: " + s["line"] if s["level"] == "likely" else "Possible lightning: a flash-like crash at 53 MHz"
+        db.execute("INSERT INTO events (ts, text, created, source) VALUES (?,?,?,?)", (now, text, time.time(), "system"))
+    db.commit()
+
+
+listen.schedule = ("lightning_s", "lightning_every_s")
+listen.gain = "own"
 listen.every = every
+listen.store = store
 listen.last = None
 
 

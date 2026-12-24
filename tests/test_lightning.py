@@ -104,24 +104,42 @@ def test_listener_turns_the_gain_down_and_reports_flashes(monkeypatch):
     assert rx.gain == 36 and rx.fc == 53.0 and len(got) == 1 and got[0]["freq_mhz"] == 53.0 and got[0]["impulses"] > 30
 
 
-def test_it_listens_more_often_after_a_flash(tmp_path, monkeypatch):
+@pytest.fixture
+def db(tmp_path, monkeypatch):
     import scanner
-    monkeypatch.setattr(scanner, "DB_PATH", str(tmp_path / "a.db")); db = scanner.open_db()
-    assert L.every(db) == L.LISTEN_EVERY_S
-    db.execute("INSERT INTO decodes VALUES (?,?,?,?,?,?,?,?,?,?)", (time.time() - 60, "rtl0", "lightning", "lightning", 53.0, "Lightning", "1", None, None, json.dumps(dict(peak_db=20))))
-    assert L.every(db) == L.STORM_EVERY_S
-    db.execute("UPDATE decodes SET ts = ts - 7200"); assert L.every(db) == L.LISTEN_EVERY_S
+    monkeypatch.setattr(scanner, "DB_PATH", str(tmp_path / "a.db")); return scanner.open_db()
 
 
-def test_lightning_has_its_own_turn_beside_rtl433(tmp_path, monkeypatch):
+def _flash(ts, turn, p=20): return dict(ts=ts, turn=turn, peak_db=p, duration_s=0.3, impulses=400, bursts=4, freq_mhz=53.0)
+
+
+def test_a_storm_is_one_thing_and_is_tagged_once_per_step(db):
+    now = time.time(); events = lambda: [r[0] for r in db.execute("SELECT text FROM events ORDER BY id")]
+    assert L.every(db, 120) == 120
+    L.store(db, "rtl0", "lightning", []); assert not events()
+    L.store(db, "rtl0", "lightning", [_flash(now - 300, 1)])
+    assert L.every(db, 120) == L.STORM_EVERY_S and len(events()) == 1 and events()[0].startswith("Possible lightning")
+    L.store(db, "rtl0", "lightning", [_flash(now - 200, 2), _flash(now - 199, 2)])
+    L.store(db, "rtl0", "lightning", [_flash(now - 100, 3)])
+    assert len(events()) == 2 and events()[1].startswith("Lightning likely nearby: 3 flashes")
+    rows = db.execute("SELECT dev_id, source, model FROM decodes WHERE band = 'lightning'").fetchall()
+    assert len(rows) == 4 and len({r[0] for r in rows}) == 1 and rows[0][1] == "lightning"
+    db.execute("UPDATE decodes SET ts = ts - 7200"); assert L.every(db, 120) == 120
+    L.store(db, "rtl0", "lightning", [_flash(now, 9)])
+    assert len({r[0] for r in db.execute("SELECT dev_id FROM decodes")}) == 2 and events()[-1].startswith("Possible lightning")
+
+
+def test_the_worker_lets_a_listener_choose_its_interval_and_store(db, monkeypatch):
     import scanner
-    monkeypatch.setattr(scanner, "DB_PATH", str(tmp_path / "a.db")); monkeypatch.setattr(scanner, "HUSH_LEAD_S", 0)
-    clock = [1000.0]; monkeypatch.setattr(scanner.time, "monotonic", lambda: clock[0]); seen = []
-    def turn(rx, b, s): seen.append(b); return []
-    def own(rx, b, s): seen.append(b); return []
-    own.every = lambda db: 120
-    for b, fn in (("ism433", turn), ("ism915", turn), ("lightning", own)): monkeypatch.setitem(scanner.receivers.LISTENERS, b, [(b if fn is own else "rtl", fn)])
-    w = types.SimpleNamespace(settings=dict(listen_s=1, listen_every_s=60), listen_state=dict(i=0, last=-1e9), db=scanner.open_db(), dev="rtl0",
+    monkeypatch.setattr(scanner, "HUSH_LEAD_S", 0); clock = [1000.0]; monkeypatch.setattr(scanner.time, "monotonic", lambda: clock[0])
+    seen = []; kept = []; every = [120]
+    def own(rx, b, s): seen.append(clock[0]); return [dict(model="x")]
+    own.schedule = ("lightning_s", "lightning_every_s"); own.every = lambda db, usual: min(usual, every[0]); own.store = lambda db, dev, b, decs, source: kept.append(decs)
+    monkeypatch.setitem(scanner.receivers.LISTENERS, "lightning", [("lightning", own)])
+    w = types.SimpleNamespace(settings=dict(lightning_s=1, lightning_every_s=120), listen_state=dict(i=0, last=-1e9), db=db, dev="rtl0", wanted=lambda: False,
                               rx=types.SimpleNamespace(gain=None, caps=types.SimpleNamespace(bw_max=2), set_bandwidth=lambda b: None))
-    for _ in range(24): scanner.Worker.listen(w, ["ism433", "ism915", "lightning"]); clock[0] += 10
-    assert seen.count("lightning") == 2 and seen.count("ism433") == 2 and seen.count("ism915") == 2, seen
+    for _ in range(24): scanner.Worker.listen(w, ["lightning"]); clock[0] += 10
+    assert len(seen) == 2 and len(kept) == 2
+    every[0] = 20
+    for _ in range(24): scanner.Worker.listen(w, ["lightning"]); clock[0] += 10
+    assert len(seen) == 14
