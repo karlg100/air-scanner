@@ -7,6 +7,11 @@ The full narrative, with measurements and dead ends, is in [docs/history.md](doc
   talkgroup, radio number and NAC. DMR calls show talkgroup, radio number, colour code and slot, without sound: their codec is still
   patented. Encrypted calls are labelled and never decoded. Digital-only channels can now be followed, and the call log and MCP
   carry all of it ([docs/digital-voice.md](docs/digital-voice.md)).
+- **Radio stations say who they are and what's playing.** With the FM band assigned to an RTL-SDR, every station's RDS is decoded: call
+  sign, name, song and artist, kind of programme. With nrsc5 installed (`scripts/install-nrsc5.sh`) so is HD Radio, with the songs on
+  its extra channels. Stations are read 2 MHz at a time, every 90 s (receiver settings `radio_s` and `radio_every_s`), or all at once
+  over MCP (`read_radio_stations`). While you listen to a station, its name and song come from the same signal.
+- **Listeners can have a schedule of their own** and leave decoding to the decoder process ([docs/plugins.md](docs/plugins.md#listeners)).
 - **New web page.** One screen for one band at a time, always as large as the window, instead of a long page of cards and charts.
   - **Smooth scrolling:** the waterfall is drawn from a stored picture instead of being rebuilt on every movement. A frame that took
     133 ms on a Mac now takes about 1 ms.
@@ -25,8 +30,17 @@ The full narrative, with measurements and dead ends, is in [docs/history.md](doc
   isn't redrawn at all while it's switched off, on the web page too. In a simulation the redraws cost about one in ten messages
   from sensors 8-10 dB over the noise.
 - **More sensors, meters and car remotes:** the installer builds rtl_433 25.12 (`scripts/build-rtl433.sh`, about a minute), which knows
-  about 60 more devices than the 23.11 that Raspberry Pi OS ships, Landis+Gyr power meters and Badger water meters among them. On a Pi 5,
+  about 15 more devices than the 25.02 that Raspberry Pi OS ships, Orion water meters among them. On a Pi 5,
   listening now covers all of 902-928 MHz, with half of the time still on the 911-919 MHz most meters use.
+- **Antenna dialog:** a cellular (4G / 5G) antenna to pick. Its response is typical of the kind, not measured.
+- **Decodes more kinds of signal by itself** (`datamodes/`, [docs/identification.md](docs/identification.md#data-signals)):
+  - ham position reports and weather stations (APRS, 144.39 MHz);
+  - Vaisala RS41 weather balloons: position, height, speed (400-406 MHz, in the hours after the launches);
+  - weather radio alerts (SAME), whenever a NOAA station is played or recorded;
+  - pager transmitters: system, speed and the pager numbers called, never the messages;
+  - ships and small boats (AIS, 161.975 and 162.025 MHz).
+
+  Unknown signals at these frequencies are tried on all of them.
 - **Less to download:** `/api/waterfall` can send only the frequencies and columns a screen shows (`f0`, `f1`, `cols`).
 - **`tools/demo_db.py`** makes a database of made-up signals, for working on the page without a Pi. It replaces `api_snapshot.py` and
   `snapshot_server.py`.

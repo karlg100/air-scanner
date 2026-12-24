@@ -60,6 +60,11 @@ class SimDriver(Driver):
         return [dict(key="gain", label="Gain (dB)", type="number", default=30, min=0, max=50),
                 dict(key="dwell_ms", label="Dwell per tuning (ms)", type="number", default=20, min=5, max=500),
                 dict(key="raw_every", label="Raw I/Q captures per sweep", type="number", default=1, min=0, max=10),
+                dict(key="radio_s", label="Radio station listen time (s)", type="number", default=0, min=0, max=60,
+                     help="When the FM band is assigned here, sweeping pauses to record 2 MHz of it for this long, and every station in it is read: "
+                          "name, call sign, song (RDS, and HD Radio if nrsc5 is installed). Under 12 s counts as 12. 0 turns it off."),
+                dict(key="radio_every_s", label="Read radio stations every (s)", type="number", default=90, min=15, max=3600,
+                     help="One 2 MHz part of the FM band per turn, 10 parts in all; parts without stations come up less often."),
                 dict(key="listen_s", label="rtl_433 listen time (s)", type="number", default=0, min=0, max=60),
                 dict(key="listen_every_s", label="rtl_433 listen every (s)", type="number", default=60, min=10, max=3600)]
 

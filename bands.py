@@ -146,7 +146,7 @@ add_band("wxsat", "Weather satellites (137-138 MHz)", 137.0, 138.0, short="137",
 add_band("sonde", "Radiosondes (400-406 MHz weather balloons)", 400.0, 406.0, chan=0.01, short="Sonde", step=0.005, color="#a855f7",
          group=G, auto=False, regions={6400: ("Radiosondes", 400.0, 406.0)},
          about="Weather balloons launched twice a day (00 and 12 UTC) by weather services; they transmit position and "
-               "readings for ~2 hours as they rise and drift. Decode with radiosonde_auto_rx.",
+               "readings for ~2 hours as they rise and drift. The scanner decodes Vaisala RS41 sondes.",
          known=[(400.0, 406.0, "Radiosonde (weather balloon) {f:.3f} MHz", "")])
 
 G = "Amateur and personal radio"
@@ -206,7 +206,7 @@ G = "Phones and cellular"
 add_band("pager", "Pagers (929-932 MHz)", 929.0, 932.0, chan=0.025, short="Pager", step=0.0125, color="#4338ca",
          group=G, region="US", auto=False, regions={6929: ("Pagers", 929.0, 932.0)},
          about="Paging transmitters (POCSAG and FLEX): still used by hospitals, fire departments and utilities. Strong, "
-               "regular FSK bursts.", known=[(929.0, 932.0, "Pager transmitter {f:.4f} MHz (POCSAG/FLEX)", "")])
+               "regular FSK bursts. The scanner names the system and speed, never the messages.", known=[(929.0, 932.0, "Pager transmitter {f:.4f} MHz (POCSAG/FLEX)", "")])
 add_band("lte700", "700 MHz LTE downlinks (728-768 MHz)", 728.0, 768.0, short="LTE 700", step=0.1, color="#1e40af",
          group=G, region="US", auto=False, regions={6729: ("B12/17 DL", 729.0, 746.0), 6746: ("B13 DL", 746.0, 756.0), 6758: ("B14 FirstNet DL", 758.0, 768.0)},
          about="Cell towers' downlinks: band 12/17 (T-Mobile, AT&T, 729-746), band 13 (Verizon, 746-756), band 14 "

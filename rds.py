@@ -1,0 +1,331 @@
+"""RDS (Radio Data System) from broadcast FM: which station it is and what it says is playing. numpy only.
+
+Stations send 1187.5 bit/s on a 57 kHz subcarrier next to the stereo sound: a station code (PI, which gives a US station's
+call sign), an 8-character name, 64 characters of free text (usually the song), the kind of programme, and on some
+stations the song's title and artist marked as such (RadioText+). Every 26-bit block carries a checksum.
+
+  Channelizer   wide I/Q -> one 200 kHz channel per station, all from the same FFT, so a single 2.4 MS/s recording gives
+                every station within 2 MHz
+  discriminator channel I/Q -> multiplex (sound, 19 kHz pilot, 57 kHz RDS)
+  Bits          multiplex -> bits: mix 57 kHz down, matched filter, clock and carrier phase per quarter second
+  Groups        bits -> checked 4-block groups: finds the block rhythm, repairs bursts of up to 2 wrong bits
+  Station       groups -> fields. A value is used only once it has been received twice the same (text: every segment twice).
+
+IEC 62106 (RDS) and NRSC-4-B (RBDS: US programme types and call signs).
+"""
+import time
+from fractions import Fraction
+from math import gcd
+
+import numpy as np
+
+from audio import FIR, DecimFIR, lowpass
+
+BITRATE = 1187.5
+FS_SYM = 19000.0                 # 16 samples per bit
+SPB = 16
+BLOCK_S = 0.25
+
+
+# ---- wide I/Q -> channels ----
+class Channelizer:
+    """Cut channels out of wide I/Q, every one from the same FFT (overlap-save), each at the sample rate it asks for.
+    want: {key: (offset Hz, output rate, half width Hz, edge Hz)}. feed(x) -> {key: complex64 at that rate}. The output
+    rates may be any fraction of fs: HD Radio needs 744187.5 S/s out of 2.4 MS/s."""
+    def __init__(self, fs, want, block_s=0.13):
+        self.fs = int(fs); u = 1
+        ratio = {k: Fraction(w[1]).limit_denominator(1000) / self.fs for k, w in want.items()}
+        for r in ratio.values(): u = u * r.denominator // gcd(u, r.denominator)      # blocks of u samples give whole outputs
+        nb = max(8, round(self.fs * block_s / u)); self.N = u * nb; self.V = u * max(1, nb // 8)
+        self.buf = np.zeros(self.V, np.complex64); self.n = 0; self.ch = {}
+        for key, (off, rate, half, edge) in want.items():
+            M = int(self.N * ratio[key]); f = np.abs(np.fft.fftfreq(M, 1 / float(rate)))
+            w = np.clip((half + edge - f) / edge, 0, 1)
+            self.ch[key] = (int(round(off * self.N / self.fs)), M, int(self.V * ratio[key]),
+                            ((0.5 - 0.5 * np.cos(np.pi * w)) * M / self.N).astype(np.float32))
+
+    def feed(self, x):
+        self.buf = np.concatenate([self.buf, np.asarray(x, np.complex64)]); out = {k: [] for k in self.ch}; i = 0
+        while len(self.buf) - i >= self.N:
+            X = np.fft.fft(self.buf[i:i + self.N])
+            for key, (k, M, v, w) in self.ch.items():
+                y = np.fft.ifft(np.fft.ifftshift(X[(np.arange(M) - M // 2 + k) % self.N]) * w)[v:]
+                out[key].append((y * np.exp(-2j * np.pi * ((k * self.n) % self.N) / self.N)).astype(np.complex64))     # one phase origin for all blocks
+            i += self.N - self.V; self.n += self.N - self.V
+        self.buf = self.buf[i:]
+        return {k: (np.concatenate(v) if v else np.zeros(0, np.complex64)) for k, v in out.items()}
+
+
+class Discriminator:
+    """Channel I/Q -> multiplex: instantaneous frequency in units of the 75 kHz peak deviation."""
+    def __init__(self, fs): self.k = fs / (2 * np.pi * 75e3); self.prev = np.complex64(1)
+
+    def __call__(self, z):
+        if not len(z): return np.zeros(0, np.float32)
+        zz = np.concatenate([[self.prev], z]); self.prev = zz[-1]
+        return (np.angle(zz[1:] * np.conj(zz[:-1])) * self.k).astype(np.float32)
+
+
+def pilot_db(mpx, fs):
+    """How far the 19 kHz stereo pilot stands over its surroundings (dB). Over about 10: a stereo FM station."""
+    n = min(len(mpx), int(fs)); n -= n % 2
+    if n < fs / 10: return 0.0
+    P = np.abs(np.fft.rfft(mpx[:n] * np.hanning(n))) ** 2; df = fs / n
+    a = P[int(18990 / df):int(19010 / df) + 1].max(); b = np.median(np.r_[P[int(17000 / df):int(18700 / df)], P[int(19300 / df):int(21000 / df)]])
+    # the pilot is one line and noise is spread over all of them: compare in a 100 Hz bandwidth, whatever the length
+    return float(10 * np.log10((a + 1e-20) / (b * max(1.0, 100 / df) + 1e-20)))
+
+
+# ---- multiplex -> bits ----
+class Bits:
+    """Multiplex at fs -> RDS bits with a confidence each. Works with or without a stereo pilot."""
+    def __init__(self, fs):
+        self.fs = fs; self.D = max(1, int(fs // 40000)); self.f1 = fs / self.D
+        self.lp = DecimFIR(lowpass(2600, fs, 32 * self.D + 1), self.D)
+        self.n = 0; self.t = 0.0                           # t: next output instant, in samples at f1 from the start of `y`
+        self.y = np.zeros(0, np.complex64); self.s = np.zeros(0, np.complex64)
+        self.s0 = 0                                        # absolute index (at FS_SYM) of s[0]
+        self.next = None                                   # absolute index of the next bit
+        self.ph = None; self.acc = 0j; self.en = np.zeros(SPB); self.last = None
+        self.q = 0.0                                       # signal quality 0..1: how much of the energy is on the data axis
+        t = (np.arange(SPB + 1) - SPB / 2)
+        self.h = np.sinc(2 * 2400 / FS_SYM * t) * np.hanning(SPB + 3)[1:-1]; self.h = (self.h / self.h.sum()).astype(np.float32)
+        self.mf = FIR(self.h)
+
+    def feed(self, mpx):
+        """-> (bits uint8, confidence float)"""
+        n = len(mpx)
+        if not n: return np.zeros(0, np.uint8), np.zeros(0)
+        cyc = (57000.0 / self.fs) * np.arange(n) + (57000.0 * self.n / self.fs) % 1.0; self.n += n
+        z = self.lp(np.asarray(mpx, np.float32) * np.exp(-2j * np.pi * (cyc % 1.0)).astype(np.complex64))
+        self.y = np.concatenate([self.y, z]); r = self.f1 / FS_SYM
+        m = int((len(self.y) - 1 - self.t) / r)
+        if m > 0:                                          # to 16 samples per bit: linear interpolation (2.4 kHz of signal at 40+ kS/s)
+            p = self.t + r * np.arange(m); i = p.astype(np.int64); f = (p - i).astype(np.float32)
+            u = self.mf((self.y[i] * (1 - f) + self.y[i + 1] * f).astype(np.complex64)); self.s = np.concatenate([self.s, u])
+            self.t += r * m; k = int(self.t); self.y = self.y[k:]; self.t -= k
+        bits, conf = [], []; L = int(BLOCK_S * FS_SYM); L -= L % SPB
+        while len(self.s) >= L + 2 * SPB:
+            b, c = self._block(L); bits.append(b); conf.append(c); self.s = self.s[L:]; self.s0 += L
+        return (np.concatenate(bits), np.concatenate(conf)) if bits else (np.zeros(0, np.uint8), np.zeros(0))
+
+    def _block(self, L):
+        # a bit is a pulse and its opposite half a bit later: the difference of the two halves is the matched filter
+        m = self.s[:L + SPB]; m = m - m.mean(); d = m[:L] - m[SPB // 2:L + SPB // 2]
+        e = (np.abs(d) ** 2).reshape(-1, SPB).mean(0); self.en = 0.6 * self.en + e
+        k = int(np.argmax(self.en + 0.5 * (np.roll(self.en, 1) + np.roll(self.en, -1)))); g = (self.s0 + k) % SPB
+        if self.next is None: self.next = self.s0 + k
+        delta = (g - self.next) % SPB
+        if delta > SPB // 2: delta -= SPB
+        first = self.next + delta
+        while first < self.s0: first += SPB
+        idx = np.arange(first - self.s0, L, SPB); v = d[idx]; self.next = int(first + SPB * len(idx))
+        s2 = np.sum(v ** 2); self.acc = 0.5 * self.acc + s2; ph = np.angle(self.acc) / 2
+        if self.ph is not None:                            # squaring leaves two answers half a turn apart: stay with the last one
+            while ph - self.ph > np.pi / 2: ph -= np.pi
+            while ph - self.ph < -np.pi / 2: ph += np.pi
+        self.ph = ph; r = (v * np.exp(-1j * ph)).real
+        self.q = 0.7 * self.q + 0.3 * float(np.abs(s2) / (np.sum(np.abs(v) ** 2) + 1e-20))
+        hard = (r > 0).astype(np.uint8); rr = np.r_[self.last if self.last is not None else (0, 0.0)]
+        prev_b = np.r_[np.uint8(rr[0]), hard[:-1]]; prev_c = np.r_[rr[1], np.abs(r)[:-1]]
+        if len(hard): self.last = (hard[-1], abs(r[-1]))
+        return hard ^ prev_b, np.minimum(np.abs(r), prev_c)       # differential coding: a bit is a change
+
+
+# ---- bits -> groups ----
+OFFSETS = {"A": 0x0FC, "B": 0x198, "C": 0x168, "C'": 0x350, "D": 0x1B4}
+G = 0x5B9                                                          # x^10 + x^8 + x^7 + x^5 + x^4 + x^3 + 1
+
+
+def crc(v, n=26):
+    """Remainder of an n-bit word divided by the generator."""
+    for i in range(n - 1, 9, -1):
+        if v >> i & 1: v ^= G << (i - 10)
+    return v
+
+
+_POW = np.array([crc(1 << (25 - i)) for i in range(26)], np.int64)        # syndrome of a single 1 at bit i (first sent first)
+_BURST = {}
+for _i in range(26): _BURST.setdefault(int(_POW[_i]), 1 << (25 - _i))
+for _i in range(25): _BURST.setdefault(int(_POW[_i] ^ _POW[_i + 1]), 3 << (24 - _i))      # one wrong channel bit makes two wrong bits
+
+
+def encode(word, off):
+    """16-bit word -> 26-bit block (for the tests)."""
+    return word << 10 | (crc(word << 10) ^ OFFSETS[off])
+
+
+class Groups:
+    """Bits -> groups [(A, B, C, D)], a block that failed its checksum is None."""
+    def __init__(self):
+        self.b = np.zeros(0, np.uint8); self.sync = False; self.bad = 0; self.blocks = 0; self.ok = 0
+        self.err = 0.0                                     # recent share of bad blocks: repairing is only safe when few are bad
+
+    @staticmethod
+    def _syn(b):
+        """Syndrome of the 26 bits starting at every position."""
+        W = np.lib.stride_tricks.sliding_window_view(b, 26); s = np.zeros(len(W), np.int64)
+        for i in range(26): s ^= np.where(W[:, i], _POW[i], 0)
+        return s
+
+    @staticmethod
+    def _word(b): return int("".join("1" if x else "0" for x in b), 2)
+
+    def _block(self, p, names, fix):
+        v = self._word(self.b[p:p + 26])
+        for n in names:
+            s = crc(v) ^ OFFSETS[n]
+            if s == 0: return v >> 10
+        if fix:
+            for n in names:
+                e = _BURST.get(crc(v) ^ OFFSETS[n])
+                if e: return (v ^ e) >> 10
+        return None
+
+    def feed(self, bits):
+        self.b = np.concatenate([self.b, bits]); out = []
+        while True:
+            if not self.sync:
+                if len(self.b) < 26 * 9: return out
+                s = self._syn(self.b); n = len(s) - 26 * 8
+                if n <= 0: return out
+                hit = [(s == OFFSETS[k]) for k in ("A", "B", "C", "D")]; hit[2] = hit[2] | (s == OFFSETS["C'"])
+                # a position where at least 4 of the next 8 blocks check out in order: 1 in 10^9 by chance
+                sc = sum(hit[j % 4][26 * j:26 * j + n].astype(int) for j in range(8)); p = np.flatnonzero(sc >= 4)
+                if not len(p): self.b = self.b[n:]; return out
+                self.b = self.b[p[0]:]; self.sync = True; self.bad = 0
+            if len(self.b) < 104: return out
+            g, nbad = [], 0
+            for j, names in enumerate((("A",), ("B",), ("C", "C'"), ("D",))):
+                w = self._block(26 * j, names, self.err < 0.35); g.append(w); nbad += w is None
+            self.blocks += 4; self.ok += 4 - nbad; self.err = 0.9 * self.err + 0.1 * nbad / 4; self.bad = self.bad + 1 if nbad >= 3 else 0
+            if self.bad >= 6: self.sync = False; self.b = self.b[1:]; continue
+            self.b = self.b[104:]
+            if nbad < 4: out.append(tuple(g))
+
+
+# ---- groups -> what the station says ----
+PTY_US = ("", "News", "Information", "Sports", "Talk", "Rock", "Classic rock", "Adult hits", "Soft rock", "Top 40", "Country", "Oldies", "Soft",
+          "Nostalgia", "Jazz", "Classical", "Rhythm and blues", "Soft R&B", "Foreign language", "Religious music", "Religious talk", "Personality",
+          "Public", "College", "Spanish talk", "Spanish music", "Hip hop", "", "", "Weather", "Emergency test", "Emergency")
+PTY_EU = ("", "News", "Current affairs", "Information", "Sport", "Education", "Drama", "Culture", "Science", "Varied", "Pop music", "Rock music",
+          "Easy listening", "Light classical", "Serious classical", "Other music", "Weather", "Finance", "Children's", "Social affairs", "Religion",
+          "Phone-in", "Travel", "Leisure", "Jazz", "Country", "National music", "Oldies", "Folk", "Documentary", "Alarm test", "Alarm")
+RTP_AID = 0x4BD7
+RTP = {1: "title", 2: "album", 4: "artist", 31: "station_long", 32: "programme", 33: "programme_next", 36: "host", 39: "homepage"}
+_THREE = {0x99A5: "KBW", 0x99A6: "KCY", 0x9990: "KDB", 0x99A7: "KDF", 0x9950: "KEX", 0x9951: "KFH", 0x9952: "KFI", 0x9953: "KGA", 0x9991: "KGB",
+          0x9954: "KGO", 0x9955: "KGU", 0x9956: "KGW", 0x9957: "KGY", 0x99AA: "KHQ", 0x9958: "KID", 0x9959: "KIT", 0x995A: "KJR", 0x995B: "KLO",
+          0x995C: "KLZ", 0x995D: "KMA", 0x995E: "KMJ", 0x995F: "KNX", 0x9960: "KOA", 0x99AB: "KOB", 0x9992: "KOY", 0x9993: "KPQ", 0x9964: "KQV",
+          0x9994: "KSD", 0x9965: "KSL", 0x9966: "KUJ", 0x9995: "KUT", 0x9967: "KVI", 0x9968: "KWG", 0x9996: "KXL", 0x9997: "KXO", 0x996B: "KYW",
+          0x9999: "WBT", 0x996D: "WBZ", 0x996E: "WDZ", 0x996F: "WEW", 0x999A: "WGH", 0x9971: "WGL", 0x9972: "WGN", 0x9973: "WGR", 0x999B: "WGY",
+          0x9975: "WHA", 0x9976: "WHB", 0x9977: "WHK", 0x9978: "WHO", 0x999C: "WHP", 0x999D: "WIL", 0x997A: "WIP", 0x99B3: "WIS", 0x997B: "WJR",
+          0x99B4: "WJW", 0x99B5: "WJZ", 0x997C: "WKY", 0x997D: "WLS", 0x997E: "WLW", 0x999E: "WMC", 0x999F: "WMT", 0x9981: "WOC", 0x99A0: "WOI",
+          0x9983: "WOL", 0x9984: "WOR", 0x99A1: "WOW", 0x99B9: "WRC", 0x99A2: "WRR", 0x99A3: "WSB", 0x99A4: "WSM", 0x9988: "WWJ", 0x9989: "WWL"}
+
+
+def callsign(pi):
+    """US call sign of a PI code (NRSC-4-B annex D), or None: network and other codes carry none.
+    Codes from 0x1000 to 0x1FFF are doubtful: some US stations change the first digit to 1 for their traffic service, which
+    turns a W call sign into a wrong K one, so those give None."""
+    if pi is None: return None
+    if pi in _THREE: return _THREE[pi]
+    if pi & 0xFF00 == 0xAF00: pi = (pi & 0xFF) << 8                 # xx00 is sent as AFxx
+    elif pi & 0xF000 == 0xA000: pi = (pi & 0xF00) << 4 | pi & 0xFF  # x0xx is sent as Axxx
+    if 0x2000 <= pi < 0x54A8: n, c = pi - 0x1000, "K"
+    elif 0x54A8 <= pi < 0x9950: n, c = pi - 0x54A8, "W"
+    else: return None
+    return c + "".join(chr(65 + x) for x in (n // 676, n // 26 % 26, n % 26))
+
+
+def _char(b): return chr(b) if 32 <= b < 127 else {0x82: "é", 0x91: "ä", 0x97: "ö", 0x99: "ü", 0x8A: "ê", 0x8D: "ß"}.get(b, " ")
+
+
+class Station:
+    """Everything one station has sent. feed(groups) updates it, fields() gives what's certain."""
+    def __init__(self, us=True):
+        self.us = us; self.pi = None; self._pi = {}; self.pty = None; self._pty = {}; self.tp = None; self.groups = 0
+        self.ps = [None] * 4; self.names = {}                      # names: every complete 8-character name -> times seen
+        self.rt = {}; self.rt_ab = None; self.text = None; self.text_ts = None
+        self.rtp_group = None; self.tags = {}; self._tag = {}; self.ptyn = [None, None]; self.raw = ""
+
+    def feed(self, groups, now=None):
+        now = now or time.time()
+        for a, b, c, d in groups:
+            self.groups += 1
+            if a is not None: self._pi[a] = self._pi.get(a, 0) + 1
+            if self._pi:
+                p, n = max(self._pi.items(), key=lambda kv: kv[1])
+                if n >= 2: self.pi = p
+            if b is None: continue
+            gt, ver = b >> 12, b >> 11 & 1; pty = b >> 5 & 31; self._pty[pty] = self._pty.get(pty, 0) + 1
+            p, n = max(self._pty.items(), key=lambda kv: kv[1])
+            if n >= 3: self.pty = p
+            if gt == 0 and d is not None: self._name(b & 3, d)
+            elif gt == 2: self._text(b, ver, c, d, now)
+            elif gt == 3 and ver == 0 and d == RTP_AID: self.rtp_group = b & 31
+            elif gt == 10 and ver == 0 and c is not None and d is not None:
+                self.ptyn[b & 1] = "".join(_char(x) for x in (c >> 8, c & 255, d >> 8, d & 255))
+            if self.rtp_group is not None and b & 0x1F and None not in (c, d) and (gt << 1 | ver) == self.rtp_group: self._plus(b, c, d)
+        return self
+
+    def _name(self, i, d):
+        """The name comes in 4 pairs of characters, in order. Many US stations change it all the time (a song, scrolled)."""
+        if i == 0: self.ps = [None] * 4
+        self.ps[i] = _char(d >> 8) + _char(d & 255)
+        if i == 3 and None not in self.ps:
+            s = "".join(self.ps).strip()
+            if s: self.names[s] = self.names.get(s, 0) + 1
+            self.ps = [None] * 4
+
+    def _text(self, b, ver, c, d, now):
+        ab = b >> 4 & 1
+        if ab != self.rt_ab: self.rt_ab = ab; self.rt = {}
+        i = b & 15; w = 2 if ver else 4
+        by = (d >> 8, d & 255) if ver and d is not None else (c >> 8, c & 255, d >> 8, d & 255) if not ver and None not in (c, d) else None
+        if by is None: return
+        old = self.rt.get(i)
+        if old and old[0] != by:                                   # some stations change the text without the flag
+            self.rt = {}; old = None
+        self.rt[i] = (by, (old[1] if old else 0) + 1)
+        end = None; n = 0
+        while n in self.rt:
+            if 13 in self.rt[n][0]: end = n; break
+            n += 1
+        if end is None and n * w >= 64: end = n - 1
+        if end is None and n and not any(k >= n for k in self.rt) and sum(v[1] for v in self.rt.values()) >= 3 * n: end = n - 1    # no end mark
+        if end is None or min(self.rt[k][1] for k in range(end + 1)) < 2: return
+        by = [x for k in range(end + 1) for x in self.rt[k][0]]
+        if 13 in by: by = by[:by.index(13)]
+        s = "".join(_char(x) for x in by); self.raw = s; t = " ".join(s.split())
+        if t != self.text: self.text = t or None; self.text_ts = now; self.tags = {}
+
+    def _plus(self, b, c, d):
+        """RadioText+: which characters of the text are the title, the artist..."""
+        v = (b & 0x1F) << 32 | c << 16 | d; run = v >> 35 & 1
+        for ct, st, ln in ((v >> 29 & 63, v >> 23 & 63, v >> 17 & 63), (v >> 11 & 63, v >> 5 & 63, v & 31)):
+            if not ct or ct not in RTP: continue
+            k = (ct, st, ln, self.text); self._tag[k] = self._tag.get(k, 0) + 1
+            if self._tag[k] >= 2 and self.text and st + ln < len(self.raw) and run:
+                s = " ".join(self.raw[st:st + ln + 1].split())
+                if s: self.tags[RTP[ct]] = s
+
+    def fields(self):
+        """Certain values only: {pi, call, name, names, pty, text, title, artist, ...}."""
+        names = sorted((s for s, n in self.names.items() if n >= 2), key=lambda s: -self.names[s])
+        o = dict(pi=f"{self.pi:04X}" if self.pi is not None else None, call=callsign(self.pi) if self.us else None,
+                 name=names[0] if names else None, names=names, pty=((PTY_US if self.us else PTY_EU)[self.pty] or None) if self.pty is not None else None,
+                 text=self.text, **self.tags)
+        if None not in self.ptyn and "".join(self.ptyn).strip(): o["pty_name"] = "".join(self.ptyn).strip()
+        return {k: v for k, v in o.items() if v}
+
+
+class Receiver:
+    """One station, from channel I/Q (about 200-250 kS/s, centred) to fields: the whole chain, for continuous use."""
+    def __init__(self, fs, us=True):
+        self.fs = fs; self.disc = Discriminator(fs); self.bits = Bits(fs); self.groups = Groups(); self.station = Station(us)
+
+    def feed(self, z, now=None):
+        b, _ = self.bits.feed(self.disc(z)); self.station.feed(self.groups.feed(b), now); return self
+
+    @property
+    def ok(self): return self.groups.ok / self.groups.blocks if self.groups.blocks else 0.0

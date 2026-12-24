@@ -230,6 +230,7 @@ _DEC_KEYS = (("temperature_C", "{:.1f} °C"), ("temperature_F", "{:.1f} °F"), (
              ("state", "{}"), ("button", "button {}"), ("cmd", "cmd {}"), ("code", "code {}"), ("consumption_data", "{} units"))
 
 def _dec_brief(data):
+    if data.get("summary"): return str(data["summary"])        # the scanner's own decoders (datamodes/) write the line themselves
     out = []
     for k, f in _DEC_KEYS:
         if k not in data: continue
@@ -647,6 +648,20 @@ def audio_stop(body=None):
     finally:
         c.close()
     return dict(ok=True)
+
+
+def listen_now(body):
+    """Read every radio station now (or whatever a band's scheduled listeners decode), instead of waiting for their turns."""
+    import receivers
+    band = body.get("band") or "fm"; receivers.load(); c = db_rw()
+    try:
+        m = dict(c.execute("SELECT key, value FROM meta")); _load_rx(m); rx = BD.read_assign(m).get(band)
+        if not any(getattr(f, "schedule", None) for _n, f in receivers.LISTENERS.get(band, [])): raise ValueError(f"nothing to read on band {band}")
+        if not rx: raise ValueError(f"no receiver scans the {BD.BANDS[band]['label']} band; assign it to one first")
+        turns = min(max(int(body.get("turns") or 10), 1), 20)
+        c.execute("INSERT OR REPLACE INTO meta VALUES ('listen_now', ?)", (json.dumps(dict(band=band, turns=turns, ts=time.time())),)); c.commit()
+    finally: c.close()
+    return dict(ok=True, band=band, receiver=rx, seconds=turns * 14, note="results come in part by part; listening or recording stops it")
 
 
 def audio_extend(sid, seconds=45):
@@ -2856,6 +2871,7 @@ class H(BaseHTTPRequestHandler):
                 return self.send(200, json.dumps(quiet_end()), "application/json")
             if u.path == "/api/scan":
                 return self.send(200, json.dumps(scan_set(q)), "application/json")
+            if u.path == "/api/listen/now": return self.send(200, json.dumps(listen_now(self._json_body())), "application/json")
             if u.path == "/api/audio/skip": return self.send(200, json.dumps(audio_skip()), "application/json")
             if u.path in ("/api/audio/start", "/api/audio/stop"):
                 body = self._json_body()
