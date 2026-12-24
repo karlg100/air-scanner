@@ -180,7 +180,8 @@ seconds every `listen_every_s`, one assigned band per turn. It calls `fn(rx, ban
 `rx.tune()`, reads `rx.stream(fc, rate, seconds)` (gap-free on an RTL-SDR, strung-together captures elsewhere) and
 returns decodes as dicts with `model`, `id`, `freq_mhz`, `ts` and any readings. They're stored in the `decodes` table,
 and `web.py` marks the matching detections **decoded ✓**. Give the function an `available()` attribute if it depends
-on an external program.
+on an external program. Aircraft, stations and other things that aren't sensors are returned with a `kind`, as described
+in [decoded.md](decoded.md); the page then shows them without any change to it.
 
 The built-in one is `receivers/rtl433.py`: it pipes the I/Q as cu8 into `rtl_433 -r cu8:- -F json` for the 433, 868
 and 915 MHz bands. rtl_433 is GPL-2.0 and runs as a separate process, so nothing of it is linked in.

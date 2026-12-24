@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """air-scanner web UI: serves index.html and JSON from the capture database."""
-import os, json, time, base64, sqlite3, subprocess, threading, re
+import collections, os, json, time, base64, sqlite3, subprocess, threading, re
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 import numpy as np
@@ -8,6 +8,7 @@ import classify as clf
 import antennas
 import channels
 import unknowns
+import decoded
 
 DB_PATH = os.environ.get("AIRSCAN_DB", os.path.expanduser("~/air-scanner/data/airscan.db"))
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -225,48 +226,50 @@ def classify_band(band, seconds):
     return res
 
 # ---- listeners (rtl_433 and the like): what they decoded, and which detections that confirms ----
-_DEC_KEYS = (("temperature_C", "{:.1f} °C"), ("temperature_F", "{:.1f} °F"), ("humidity", "{:.0f} %"), ("pressure_kPa", "{:.1f} kPa"),
-             ("pressure_PSI", "{:.1f} psi"), ("wind_avg_km_h", "wind {:.1f} km/h"), ("rain_mm", "rain {:.1f} mm"), ("battery_ok", None),
-             ("state", "{}"), ("button", "button {}"), ("cmd", "cmd {}"), ("code", "code {}"), ("consumption_data", "{} units"))
+def decoded_devices(band, t0, t1, kind=None):
+    """What decoders read in a band (decoded.py): [{kind, model, id, source, n, first, last, freq, rssi, snr, brief}], most recent first."""
+    c = db()
+    try: L = decoded.items(c, t0, t1, [band], kind) if band != "focus" else []
+    finally: c.close()
+    return [dict(kind=e["kind"], model=e["model"] or e["title"], id=e["id"] if e["kind"] == "sensor" else "", title=e["title"], source=e["source"], n=e["n"],
+                 first=e["first"], last=e["last"], freq=e["freq"], rssi=e["rssi"], snr=e["snr"], brief=e["line"] or "") for e in L]
 
-def _dec_brief(data):
-    out = []
-    for k, f in _DEC_KEYS:
-        if k not in data: continue
-        v = data[k]
-        if k == "battery_ok": out.append("battery " + ("ok" if v else "LOW")); continue
-        try: out.append(f.format(v))
-        except Exception: out.append(f"{k} {v}")
-    return ", ".join(out[:4])
-
-def decoded_devices(band, t0, t1):
-    """Devices a listener decoded in a band: [{model, id, source, n, first, last, freq, rssi, snr, brief}], most recent first."""
+def decoded_page(t0, t1, band=None, kind=None, trail=False):
+    """/api/decoded: every item in the window, and when lightning struck. trail: where each has been, too."""
+    if kind and kind not in decoded.KINDS: raise ValueError("kind: " + ", ".join(decoded.KINDS))
+    c = db()
     try:
-        rows = dbq("SELECT ts, source, freq, model, dev_id, rssi, snr, data FROM decodes WHERE band = ? AND ts BETWEEN ? AND ? ORDER BY ts",
-                   (band, t0, t1))
-    except sqlite3.OperationalError:
-        return []
-    g = {}
-    for ts, src, f, model, did, rssi, snr, data in rows:
-        e = g.setdefault((model, did), dict(model=model, id=did, source=src, n=0, first=ts, last=ts, freqs=[], rssi=None, snr=None, brief=""))
-        e["n"] += 1; e["last"] = ts; e["freqs"].append(f)
-        if rssi is not None: e["rssi"] = max(rssi, e["rssi"] if e["rssi"] is not None else rssi)
-        if snr is not None: e["snr"] = snr
-        try: e["brief"] = _dec_brief(json.loads(data or "{}")) or e["brief"]
-        except Exception: pass
-    out = []
-    for e in g.values():
-        e["freq"] = round(float(np.median(e.pop("freqs"))), 4); out.append(e)
-    return sorted(out, key=lambda e: -e["last"])
+        bands = [band] if band else None
+        if band in SURVEYS: bands += [k for k, _ in survey_parts(band, dict(c.execute("SELECT key, value FROM meta")))]
+        L = decoded.items(c, t0, t1, bands, kind)
+        for k in {e["kind"] for e in L if e["lat"] is not None} if trail else ():
+            T = decoded.trails(c, k, max(t0, t1 - 1800), t1)
+            for e in L:
+                if e["kind"] == k: e["trail"] = T.get(e["id"], [])
+        strikes = decoded.times(c, "lightning", t0, t1) if kind in (None, "lightning") else []
+    finally: c.close()
+    n = {k: sum(e["kind"] == k for e in L) for k in decoded.KINDS}
+    return dict(t0=t0, t1=t1, kinds=[dict(id=k, n=n[k], **v) for k, v in decoded.KINDS.items()], items=L, strikes=strikes)
+
+def decoded_history(kind, ident, model, t0, t1):
+    if kind not in decoded.KINDS: raise ValueError("kind: " + ", ".join(decoded.KINDS))
+    c = db()
+    try: return dict(rows=decoded.history(c, kind, ident, t0, t1, model))
+    finally: c.close()
 
 def cross_check_decoded(dets, band, t0, t1):
     """Detections that a listener's decodes explain become "decoded ✓" with the device names; decoded devices that no
     detection covers (too brief for the sweeps to catch) are added as detections of their own."""
-    devs = decoded_devices(band, t0 - 120, t1 + 60)
-    if not devs: return dets
+    name_by_data(dets, band, t0, t1)
+    air = [d for d in dets if (d.get("decoded") or [{}])[0].get("kind") == "aircraft"] if band not in BUILTIN_BANDS else []
+    if len(air) > 1:                                          # one entry for the channel, not one per piece
+        air[0].update(lo=min(d["lo"] for d in air), hi=max(d["hi"] for d in air), center=air[0]["decoded"][0]["freq"])
+        dets[:] = [d for d in dets if not any(d is x for x in air[1:])]
+    devs = [e for e in decoded_devices(band, t0 - 120, t1 + 60) if e["kind"] in ("sensor", "other")]
+    if not devs: return _dets_sorted(dets)
     used = set()
     for d in dets:
-        if d["hi"] - d["lo"] > 1.0 or d["kind"] in ("comb", "spur", "cell"): continue    # one meter doesn't explain a network hopping 25 MHz, or a noise comb
+        if d["hi"] - d["lo"] > 1.0 or d["kind"] in ("comb", "spur", "cell") or d.get("decoded"): continue    # one meter doesn't explain a network hopping 25 MHz, or a noise comb
         hit = [e for e in devs if d["lo"] - 0.03 <= e["freq"] <= d["hi"] + 0.03]
         if not hit: continue
         used.update(id(e) for e in hit)
@@ -282,6 +285,40 @@ def cross_check_decoded(dets, band, t0, t1):
         dets.append(clf._det("decoded", e["model"] + (f" #{e['id']}" if e["id"] else ""), e["freq"] - 0.02, e["freq"] + 0.02, "decoded",
                              f"{e['source']} decoded {e['n']} packet(s) at {e['freq']:.3f} MHz" + (f": {e['brief']}" if e["brief"] else "") +
                              (f", RSSI {e['rssi']:.1f} dB" if e.get("rssi") is not None else "") + "; too brief to show in the sweeps", decoded=[e]))
+    return _dets_sorted(dets)
+
+def name_by_data(dets, band, t0, t1):
+    """Signals that say who they are carry that name: a station its call sign; the aircraft channel, how many are on it."""
+    at = lambda d, f: d["lo"] - 0.03 <= f <= d["hi"] + 0.03 and d["hi"] - d["lo"] <= 1.5 and d["kind"] not in ("comb", "spur", "cell")
+    names = decoded_devices(band, t0 - decoded.STATION_LOOKBACK_S, t1 + 60, "station")
+    for d in dets:
+        e = min((e for e in names if at(d, e["freq"])), key=lambda e: abs(e["freq"] - (d["lo"] + d["hi"]) / 2), default=None)
+        if e: d.update(label=e["title"], confidence="decoded", decoded=[e], evidence=f"Named by its own data ({e['source']}). " + d.get("evidence", ""))
+    air = decoded_devices(band, t0, t1 + 5, "aircraft")
+    if air:
+        f = air[0]["freq"]; txt = f"{len(air)} aircraft"
+        ev = f"{sum(e['n'] for e in air)} reports decoded: " + ", ".join(e["title"] for e in air[:8]) + ("…" if len(air) > 8 else "") + ". "
+        hit = [d for d in dets if d["lo"] <= f + 0.7 and d["hi"] >= f - 0.7 and d["hi"] - d["lo"] <= 3]        # pulses 1-2 MHz wide, often found in pieces
+        for d in hit: d.update(label=txt, confidence="decoded", decoded=air[:20], evidence=ev + d.get("evidence", ""))
+        if not hit: dets.append(clf._det("decoded", txt, f - 0.5, f + 0.5, "decoded", ev, decoded=air[:20]))
+    return dets
+
+def name_boxes(boxes, band, t0, t1):
+    """The same for the timeline, where a sensor also names the signal it was read from."""
+    air = decoded_devices(band, t0, t1, "aircraft")
+    if air and not any(b["lo"] <= air[0]["freq"] + 0.7 and b["hi"] >= air[0]["freq"] - 0.7 for b in boxes):
+        boxes.append(dict(clf._det("decoded", "", air[0]["freq"] - 0.5, air[0]["freq"] + 0.5, "decoded", ""), t0=min(e["first"] for e in air),
+                          t1=max(e["last"] for e in air) + 1, chunks=1, wide=False))
+    name_by_data(boxes, band, t0, t1)
+    for e in decoded_devices(band, t0, t1, "sensor"):
+        for b in boxes:
+            if b.get("decoded") or b["hi"] - b["lo"] > 1.0 or b["kind"] in ("comb", "spur", "cell"): continue
+            if b["lo"] - 0.03 <= e["freq"] <= b["hi"] + 0.03 and b["t0"] - 60 <= e["last"] and e["first"] <= b["t1"] + 60:
+                b.update(label=e["title"], confidence="decoded", decoded=[e], evidence=f"{e['source']} decoded {e['n']} message(s)" +
+                         (f": {e['brief']}" if e["brief"] else "") + ". " + b.get("evidence", ""))
+    return boxes
+
+def _dets_sorted(dets):
     order = {"decoded": -1, "radio": -1, "high": 0, "likely": 1, "possible": 2}
     dets.sort(key=lambda d: (order.get(d["confidence"], 3), d["lo"]))
     return dets
@@ -719,8 +756,21 @@ def media_page():
         return [d for d, R in streams.items() if any(a <= lo and hi <= b for a, b in R.get("rx", []))]
     def bands_over(lo, hi):
         return [k for k, B in BD.BANDS.items() if B["f_lo"] <= lo and hi <= B["f_hi"] and k not in ("survey", "hfsurvey")]
+    c = db()
+    try: names = decoded.items(c, now - 7 * 86400, now, kind="station")
+    finally: c.close()
+    def near(f):
+        e = min((e for e in names if abs(e["freq"] - f) < 0.03), key=lambda e: abs(e["freq"] - f), default=None)
+        return e and dict(title=e["title"], line=e["line"], line_ts=e["line_ts"])
     heard = [dict(type=t, mode=mo, decoder=de, mhz=f, band=b, label=l, first=a, last=z, times=n, peak_db=p,
-                  live=z > now - 400, receivers=tuners(f, f)) for t, mo, de, f, b, l, a, z, n, p in seen]
+                  live=z > now - 400, receivers=tuners(f, f), station=near(f)) for t, mo, de, f, b, l, a, z, n, p in seen]
+    keep = []                                                 # one FM station, however its centre was measured: the frequency it was seen on most
+    for h in sorted(heard, key=lambda h: -h["times"]):
+        k = next((k for k in keep if h["mode"] == "wfm" and k["mode"] == "wfm" and abs(k["mhz"] - h["mhz"]) < 0.15), None)
+        if not k: keep.append(h); continue
+        k.update(times=k["times"] + h["times"], first=min(k["first"], h["first"]), last=max(k["last"], h["last"]), live=k["live"] or h["live"],
+                 peak_db=max(k["peak_db"] or 0, h["peak_db"] or 0), station=k["station"] or h["station"])
+    heard = sorted(keep, key=lambda h: -h["last"])
     places = []
     for e in media.catalogue():
         bs = bands_over(e["lo"], e["hi"])
@@ -1814,24 +1864,28 @@ def classify_timeline(band, t0, t1):
         else:
             dets = []
         _TL_CACHE[(band, chunk, cs, f_lo, step)] = dets
-    # merge identical detections in consecutive chunks into one box
+    # merge the same signal in consecutive chunks into one box
+    rank = {"high": 0, "likely": 1, "possible": 2}
     boxes, open_ = [], {}
     for cs in range(start, int(stop), chunk):
-        dets = _TL_CACHE.get((band, chunk, cs, f_lo, step), [])
-        keys = set()
-        for d in dets:
+        for d in _TL_CACHE.get((band, chunk, cs, f_lo, step), []):
             if d["kind"] == "spur": continue
-            k = (d["kind"], d["label"], round(d["lo"]), round(d["hi"]))
-            keys.add(k)
-            b = open_.get(k)
-            if b and b["t1"] >= cs - 1:
-                b["t1"] = cs + chunk; b["chunks"] += 1; b["evidence"] = d["evidence"]
-                if {"high": 0, "likely": 1, "possible": 2}[d["confidence"]] < {"high": 0, "likely": 1, "possible": 2}[b["confidence"]]:
-                    b["confidence"] = d["confidence"]
+            # a measured centre wobbles by a bin, and the name with it (FM station 90.8, 90.9, 91.0): the same name but for
+            # its numbers, on mostly the same frequencies, is the same signal
+            # (not on the Wi-Fi, DECT and cell bands: overlapping channels there are different signals)
+            name = d["label"] if band in BUILTIN_BANDS else re.sub(r"\d+(\.\d+)?", "#", d["label"])
+            same = lambda b: min(b["hi"], d["hi"]) - max(b["lo"], d["lo"]) >= 0.5 * max(b["hi"] - b["lo"], d["hi"] - d["lo"], step) or \
+                b["label"] == d["label"] and (round(b["lo"]), round(b["hi"])) == (round(d["lo"]), round(d["hi"]))
+            b = next((b for b in open_.get((d["kind"], name), ()) if cs - 1 <= b["t1"] < cs + chunk and same(b)), None)
+            if b:
+                b["t1"] = cs + chunk; b["chunks"] += 1; b["evidence"] = d["evidence"]; b["seen"].append(d)
+                if rank[d["confidence"]] < rank[b["confidence"]]: b["confidence"] = d["confidence"]
             else:
-                b = dict(d, t0=cs, t1=cs + chunk, chunks=1); open_[k] = b; boxes.append(b)
-        for k in list(open_):
-            if k not in keys and open_[k]["t1"] < cs: del open_[k]
+                b = dict(d, t0=cs, t1=cs + chunk, chunks=1, seen=[d]); boxes.append(b)
+                open_[(d["kind"], name)] = [o for o in open_.get((d["kind"], name), ()) if o["t1"] >= cs - 1] + [b]
+    for b in boxes:                                          # named and placed as it was measured most often
+        L = b.pop("seen"); best = collections.Counter(d["label"] for d in L).most_common(1)[0][0]; d = next(d for d in L if d["label"] == best)
+        b.update({k: d[k] for k in ("label", "lo", "hi", "center", "media", "channel") if k in d})
     for b in boxes:
         b["t0"] = max(b["t0"], t0); b["t1"] = min(b["t1"], t1, now)
         b["wide"] = b["hi"] - b["lo"] > 60                                    # band-wide labels: list only, no box
@@ -1848,6 +1902,9 @@ def classify_timeline(band, t0, t1):
     if band in ("wifi", "wifi5"):
         try: boxes = cross_check_radio(boxes, band, t0, t1)
         except Exception: pass
+    if band not in BUILTIN_BANDS and band != "focus" and band not in SURVEYS:
+        try: boxes = name_boxes(boxes, band, t0, t1)
+        except Exception as e: print(f"web: naming signals in {band}: {e!r}", flush=True)
     annotate_cases(boxes)
     if band in SURVEYS:                       # the survey also lists what the bands inside its range found
         for k, B in survey_parts(band, m):
@@ -2757,6 +2814,10 @@ class H(BaseHTTPRequestHandler):
                     res = modem_summary(*win_of(q, 1800, 60, 14 * 86400))
                 elif u.path == "/api/rawcap":
                     res = rawcap_summary(*win_of(q, 900, 60, 86400))
+                elif u.path == "/api/decoded":
+                    res = decoded_page(*win_of(q, 3600, 60, 14 * 86400), band=q.get("band"), kind=q.get("kind"), trail=q.get("trail") == "1")
+                elif u.path == "/api/decoded/history":
+                    res = decoded_history(q.get("kind"), q.get("id", ""), q.get("model"), *win_of(q, 86400, 60, 14 * 86400))
                 elif u.path == "/api/scan":
                     res = scan_get()
                 elif u.path == "/api/tokens":

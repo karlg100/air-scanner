@@ -12,6 +12,7 @@ summarised (floor, peaks, a downsampled trace) instead of sent as encoded arrays
 No dependencies beyond the standard library and numpy. Protocol: MCP 2025-06-18 (tools), JSON-RPC 2.0.
 """
 import os, sys, json, threading, time, base64, urllib.request, urllib.parse, urllib.error
+import decoded
 
 VERSION = "1.0"
 PROTOCOL = "2025-06-18"
@@ -263,6 +264,22 @@ def t_zigbee(a):
       "signal. Phones rotate addresses every ~15 min, so counts over long windows run high.", dict(**WIN))
 def t_ble(a):
     return api("GET", "/api/ble", win(a, 300))
+
+
+@tool("list_decoded", "What signals said", "Decoded data from every band, one entry per thing: aircraft (call sign, altitude, speed, position), radio stations "
+      "(call sign, what's playing), lightning, sensors and meters. fields are for reading, data holds raw numbers, line_ts and at say how old a value is.",
+      dict(seconds=dict(type="number", description="Window (default 3600)"), kind=dict(type="string", enum=list(decoded.KINDS)), band=BAND,
+           id=dict(type="string", description="With kind: how this one thing changed (the songs a station played), newest first"),
+           model=dict(type="string", description="With id, for a sensor: its model")))
+def t_list_decoded(a):
+    if a.get("id"):
+        if not a.get("kind"): raise ValueError("id needs kind")
+        r = api("GET", "/api/decoded/history", {k: a[k] for k in ("kind", "id", "model") if a.get(k)} | dict(seconds=a.get("seconds", 86400)))
+        return dict(rows=[dict(e, ts=iso(e["ts"])) for e in r["rows"]])
+    r = api("GET", "/api/decoded", {k: a[k] for k in ("kind", "band") if a.get(k)} | dict(seconds=a.get("seconds", 3600)))
+    keep = lambda e: {k: iso(v) if k in ("first", "last", "line_ts") else {f: iso(t) for f, t in v.items()} if k == "at" else v
+                      for k, v in e.items() if v not in (None, {}, "")}
+    return dict(counts={k["id"]: k["n"] for k in r["kinds"]}, items=[keep(e) for e in r["items"][:150]], lightning_strikes=len(r["strikes"]))
 
 
 @tool("get_decoded_packets", "Decoded from raw captures", "What the packet decoders found in raw I/Q captures: 802.11 headers and rates, "

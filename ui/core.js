@@ -158,14 +158,15 @@ function armed(btn, text, ms = 5000){
 }
 
 // ---------- which page is showing ----------
+const PAGED = "(max-width:599px), (max-width:860px) and (max-height:699px)";     // too small for charts and side panel at once: the panel is a page
 let VIEW = "charts";
-const VIEW_HASH = {safety: "#safety", media: "#media", rec: "#recordings"};
+const VIEW_HASH = {dec: "#decoded", safety: "#safety", media: "#media", rec: "#recordings"};
 const VIEW_OPEN = {};                                        // view -> function run when it opens
 function setView(v, fromHash){
-  if (v === "signals" && !matchMedia("(max-width:860px)").matches) v = "charts";
+  if (v === "signals" && !matchMedia(PAGED).matches) v = "charts";
   VIEW = v; document.body.dataset.view = v;
   $("#v-charts").hidden = !(v === "charts" || v === "signals");
-  for (const k of ["safety", "media", "rec"]) $("#v-" + k).hidden = v !== k;
+  for (const k of ["dec", "safety", "media", "rec"]) $("#v-" + k).hidden = v !== k;
   $$("#views button").forEach(b => b.setAttribute("aria-current", b.dataset.v === v ? "page" : "false"));
   if (!fromHash) { const h = VIEW_HASH[v] || (BAND ? "#band-" + BAND : ""); if (location.hash !== h) history.pushState(null, "", h || location.pathname); }
   if (VIEW_OPEN[v]) VIEW_OPEN[v]();
