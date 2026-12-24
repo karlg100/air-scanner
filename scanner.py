@@ -25,7 +25,7 @@ import rawjobs
 import receivers
 import screenctl
 import unknowns
-from receivers import hostdsp, rtl433
+from receivers import hostdsp, radio, rtl433
 from receivers.base import DeviceGone, NotAnswering, COMMON_SETTINGS
 
 DB_PATH = os.environ.get("AIRSCAN_DB", os.path.expanduser("~/air-scanner/data/airscan.db"))
@@ -244,7 +244,7 @@ def listen_decode(dev, band, name, recording, secs, db_path):
     """Runs in the decoder process: the second half of a listener that records first (fn.decode)."""
     fn = dict(receivers.LISTENERS.get(band, []))[name]; c = sqlite3.connect(db_path, timeout=30)
     try:
-        key = f"listen:{dev}:{band}:{name}"; state = meta_get(c, key, {}) or {}
+        key = f"listen:{dev}:{band}:{name}:decoded"; state = meta_get(c, key, {}) or {}
         try: decs = fn.decode(recording, state)
         except Exception: log.exception("%s on %s: decoding failed", name, band); return
         meta_set(c, key, state); listen_store(c, dev, band, name, decs, secs)
@@ -546,13 +546,14 @@ class Worker:
 
     def _listen_to(self, b, name, fn, secs):
         """One turn of one listener: fn(rx, band, seconds) -> decodes. With fn.decode it only records, and fn.decode(recording, state)
-        makes the decodes in the decoder process, so the receiver is free meanwhile; `state` (JSON) is kept between turns."""
+        makes the decodes in the decoder process, so the receiver is free meanwhile. Each half keeps a `state` (JSON) of its own between turns; fn finds decode's in state["decoded"]."""
         own_gain = getattr(fn, "gain", None) == "own"; later = getattr(fn, "decode", None)
         if later and self.ctx.pending() >= 3: return                # the decoder is behind: a recording would be thrown away
         g0 = getattr(self.rx, "gain", None); lg = self.settings.get("listen_gain", 49.6)
         rtl433.learn(unknowns.rules(self.db))
         hush = BD.BANDS[b]["f_lo"] < SCREEN_NOISE_MHZ
-        skey = f"listen:{self.dev}:{b}:{name}"; state = (meta_get(self.db, skey, {}) or {}) if later else None
+        skey = f"listen:{self.dev}:{b}:{name}"; state = None
+        if later: state = dict(meta_get(self.db, skey, {}) or {}, decoded=meta_get(self.db, skey + ":decoded", {}) or {})
         try:
             if hush: screenctl.hold(os.path.dirname(DB_PATH), self.dev, secs + 5); time.sleep(HUSH_LEAD_S)     # let a redraw finish
             if g0 is not None and lg not in (None, "") and not own_gain: self.rx.set_gain(float(lg))
@@ -562,7 +563,7 @@ class Worker:
             if g0 is not None: self.rx.set_gain(g0)
             self.rx.set_bandwidth(self.rx.caps.bw_max)
         if later:
-            meta_set(self.db, skey, state)
+            state.pop("decoded", None); meta_set(self.db, skey, state)         # the decoder process writes its own part, maybe right now
             if decs is not None: self.ctx.submit(listen_decode, self.dev, b, name, decs, secs, DB_PATH)
         else: listen_store(self.db, self.dev, b, name, decs, secs)
 
@@ -596,8 +597,7 @@ class Worker:
             dec = imaging.Decoder(a["decoder"], IMG_DIR, str(a["id"]), a["mhz"],
                                   on_done=lambda m: log.info("picture %s: %s, %d lines", m["id"], m.get("mode"), m["lines"]))
         live = None; todo = []
-        if mode == "wfm" and rate == audio.RATE_CODE and rtl433.fast():      # who's on, from the same I/Q (a Pi 3 has no time for it)
-            from receivers import radio
+        if mode == "wfm" and rate == audio.RATE_CODE and radio.listen.available():      # who's on, from the same I/Q (a Pi 3 has no time for it)
             live = radio.Live(a["mhz"], self.rx.caps.rates[rate])
         def tick(c):
             while todo: rtl433.store(c, self.dev, "fm", [todo.pop(0)], source="radio")

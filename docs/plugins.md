@@ -188,7 +188,7 @@ Optional attributes of the function:
 | --- | --- |
 | `fn.schedule = ("air_s", "air_every_s")` | Its own clock instead of a turn in the shared rotation. Names two receiver settings: seconds per turn, and seconds between turns. 0 or missing turns it off. Checked between bands; it gives way to anyone who wants the receiver. |
 | `fn.gain = "own"` | It sets the gain itself. Otherwise the receiver's `listen_gain` is used. The sweep gain is restored either way. |
-| `fn.decode(recording, state)` | `fn(rx, band, seconds, state)` then only records and returns something picklable (or None), and `decode` makes the decodes in the decoder process. `state` is a JSON dict kept between turns; both may change it. |
+| `fn.decode(recording, state)` | `fn(rx, band, seconds, state)` then only records and returns something picklable (or None), and `decode` makes the decodes in the decoder process. Each half keeps its own `state`, a JSON dict, between turns; `fn` can read decode's in `state["decoded"]`. |
 
 `receivers/radio.py` uses all three: it records 2 MHz of the FM band for 12 s, and the decoder process then reads the RDS
 (`rds.py`) and HD Radio (`nrsc5`, a separate GPL-3 program) of every station in it. `POST /api/listen/now {"band": "fm"}` runs a

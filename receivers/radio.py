@@ -13,6 +13,7 @@ import logging, os, re, shutil, subprocess, time
 import numpy as np
 
 import rds
+from receivers import usbutil
 from receivers.rtl433 import fast
 
 log = logging.getLogger("airscan.radio")
@@ -22,6 +23,11 @@ MIN_S = 12.0                     # a 64-character text takes about 5 s to send, 
 SPAN = 2.0                       # MHz of stations taken from one tuning at 2.4 MS/s
 PILOT_MIN = 12.0                 # dB: weaker than this isn't worth decoding
 EMPTY_EVERY = 6                  # a part of the band with no stations is looked at again every so many rounds
+
+
+def available():
+    """A Pi 5, or any other computer; the older Pis are too slow."""
+    return fast() or not usbutil.pi_model()
 
 
 def nrsc5(): return os.environ.get("AIRSCAN_NRSC5") or shutil.which("nrsc5")
@@ -40,11 +46,11 @@ def windows():
 
 def next_window(state, now=None):
     """The part of the band to record next: the one waiting longest, parts without stations less often."""
-    W = state.setdefault("windows", {}); now = now or time.time()
+    W = state.setdefault("windows", {}); D = state.get("decoded", {}).get("windows", {}); now = now or time.time()
     def due(w):
         e = W.get(f"{w[0]:g}")
         if not e: return 1e12 - w[0]
-        return (now - e["ts"]) / (EMPTY_EVERY if e.get("n") == 0 else 1)
+        return (now - e["ts"]) / (EMPTY_EVERY if D.get(f"{w[0]:g}", {}).get("n") == 0 else 1)
     return max(windows(), key=due)
 
 
@@ -209,7 +215,7 @@ class Live:
 listen.gain = "own"                              # broadcast stations overload the gain rtl_433 wants
 listen.schedule = ("radio_s", "radio_every_s")   # its own clock, from these two receiver settings
 listen.decode = decode
-listen.available = fast
+listen.available = available
 
 
 def register(api):
