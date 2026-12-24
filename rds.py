@@ -210,17 +210,19 @@ _CODES = None
 
 
 def _codes():
-    """Block A for every possible PI, as 65536 x 26 values of -1 and 1."""
+    """Block A for every possible PI as it's on the air: 65536 x 27 values of -1 and 1, the last bit before it and its own 26,
+    each the opposite of the one before where the data has a 1."""
     global _CODES
     if _CODES is None:
         w = np.arange(65536); s = np.zeros(65536, np.int64)
         for b in range(16): s ^= np.where(w >> b & 1, _POW[15 - b], 0)
-        _CODES = ((((w << 10 | s ^ OFFSETS["A"])[:, None] >> np.arange(25, -1, -1)) & 1) * 2 - 1).astype(np.float32)
+        c = 1 - 2 * ((w << 10 | s ^ OFFSETS["A"])[:, None] >> np.arange(25, -1, -1) & 1)
+        _CODES = np.concatenate([np.ones((65536, 1)), np.cumprod(c, axis=1)], 1).astype(np.float32)
     return _CODES
 
 
 def soft_bits(mpx, fs):
-    """A whole recording's multiplex -> one value per bit, above 0 for a 1. Carrier and bit clock both come from the stereo
+    """A whole recording's multiplex -> one value per bit as sent (before differential decoding). Carrier and bit clock both come from the stereo
     pilot (57 kHz is 3 times 19 kHz, a bit is 16 of its cycles), so they hold where the data itself is far below the noise.
     None without a steady pilot."""
     D = int(fs // 1000); k = len(mpx) // D
@@ -236,31 +238,36 @@ def soft_bits(mpx, fs):
     u = FIR(Bits(fs).h)((np.interp(c, cyc, y.real) + 1j * np.interp(c, cyc, y.imag)).astype(np.complex64))
     d = u[:-SPB // 2] - u[SPB // 2:]; d = d[:len(d) - len(d) % SPB].reshape(-1, SPB)
     s2 = (d ** 2).sum(0); o = int(np.argmax(np.abs(s2))); r = (d[:, o] * np.exp(-0.5j * np.angle(s2[o]))).real
-    return -r[1:] * r[:-1] / (np.mean(r ** 2) + 1e-20)               # differential coding: a bit is a change
+    return r
 
 
 class Weak:
     """PI code of a station whose blocks don't pass their checksum. Every group starts with the same 26 bits, 11 times a
-    second, so the bits are folded over one group (104 bits) and compared with block A of every possible PI at every
-    position. feed() takes a recording each; what they say adds up. Reads about 9 dB further down than Groups does."""
-    def __init__(self): self.s = np.zeros(65536, np.float32); self.n = 0
+    second, but sent upside down or not depending on what came before. So for every possible PI at every position in the
+    group, the squares of its match with each group are added up. feed() takes a recording each; what they say adds up too.
+    Reads about 11 dB further down than Groups does."""
+    NOISE = 2.7                                            # what a wrong code scores per recording (its best of 104 positions)
+    def __init__(self): self.s = np.zeros(65536, np.float32); self.n = 0; self.groups = 0
 
     def feed(self, mpx, fs):
-        x = soft_bits(mpx, fs)
-        if x is None or len(x) < 104 * 20: return self
-        X = x[:len(x) - len(x) % 104].reshape(-1, 104); z = X.mean(0) / (X.std(0) / np.sqrt(len(X)) + 1e-9)
-        Z = z[(np.arange(104)[:, None] + np.arange(26)) % 104].astype(np.float32)
-        self.s += (_codes() @ Z.T).max(1) / np.sqrt(26); self.n += 1; return self
+        r = soft_bits(mpx, fs)
+        if r is None or len(r) < 104 * 20: return self
+        r = np.clip(r / (np.sqrt(np.mean(r ** 2)) + 1e-20), -3, 3); r = (r / (np.sqrt(np.mean(r ** 2)) + 1e-20)).astype(np.float32)      # clicks count for little
+        n = (len(r) - 130) // 104; i = np.arange(n)[:, None] * 104 + np.arange(27); C = _codes(); best = np.full(65536, -np.inf, np.float32)
+        for o in range(104):
+            X = r[o + i]; best = np.maximum(best, np.einsum("ij,ij->i", C @ (X.T @ X), C))       # = the sum over groups of (match)^2
+        self.s += (best / 27 - n) / np.sqrt(2 * n); self.groups = n; self.n += 1; return self
 
     @property
     def pi(self):
-        """The PI, or None while it's uncertain. In noise the best of all the codes scores about 5 in one recording. A second
+        """The PI, or None while it's uncertain. In noise the best of all the codes scores about 6 in one recording. A second
         code nearly as good means a few bits are still open: the best one has to be over 1000 times as likely."""
         if not self.n: return None
         a, b = np.argpartition(self.s, -2)[-2:]
         if self.s[a] < self.s[b]: a, b = b, a
-        sure = (self.s[a] - 2.7 * self.n) / np.sqrt(self.n) >= 4.7 and self.s[a] / self.n * (self.s[a] - self.s[b]) >= 7
-        return int(a) if sure else None
+        if (self.s[a] - self.NOISE * self.n) / np.sqrt(self.n) < 6.2: return None
+        snr = self.s[a] / self.n * np.sqrt(2 / self.groups)
+        return int(a) if 0.5 * snr / (1 + snr) * np.sqrt(2 * self.groups) * (self.s[a] - self.s[b]) >= 7 else None
 
 
 # ---- groups -> what the station says ----
