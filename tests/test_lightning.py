@@ -59,13 +59,22 @@ def test_a_weak_flash_is_found_between_the_computers_own_noise():
     s = noisy(); s.flash(1.1, 14); assert len(s.result()["flashes"]) == 1
 
 
-def test_usb_transfers_that_come_and_go_are_not_lightning():
-    s = Scene()
-    for a, ms in ((0.0, 8), (0.02, 20), (0.06, 30), (0.1, 25), (0.15, 40), (0.2, 12), (0.24, 28)):       # as recorded beside a Pi 5
-        at = s.r.random() * 8e-4
+def _usb_runs(s):
+    """As recorded beside a Pi 5: 10 to 20 ms in which impulses fill one part of every millisecond, and single ticks at one moment."""
+    for a, ms, part in ((0.0, 12, .4), (0.05, 15, .5), (0.09, 10, .25), (0.16, 14, .45), (0.2, 2, .15), (0.25, 13, .4)):
+        at = s.r.random() * 1e-3
         for k in range(ms):
-            for u in s.r.random(8) * 1e-4: s.imp(1 + a + k * 1e-3 + at + u, 30)
-    r = s.result(); assert not r["flashes"], r
+            for u in s.r.random(20) * part * 1e-3: s.imp(1 + a + k * 1e-3 + at + u, 30)
+    for k in (0, 4, 6, 10, 13, 14, 21, 22, 24): s.imp(2.0001 + k * 1e-3, 30)
+
+
+def test_usb_transfers_that_come_and_go_are_not_lightning():
+    s = Scene(); _usb_runs(s); r = s.result(); assert not r["flashes"], r
+
+
+def test_a_flash_among_usb_transfers_is_still_found():
+    s = Scene(); _usb_runs(s); s.flash(2.5, 40); r = s.result()
+    assert len(r["flashes"]) == 1 and abs(r["flashes"][0]["ts"] - 1002.5) < 0.1, r
 
 
 def _switch(s): [s.imp(1 + u, 80) for u in s.r.random(150) * 0.006]
