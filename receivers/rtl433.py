@@ -35,7 +35,8 @@ LEARNED = {"flex": [], "windows": []}      # decoder specs from learned classifi
 # pulse, short = T, long = 3 T, then 31 T of silence, repeated while pressed. T depends on a resistor. rtl_433's own decoders know
 # T = 400 us and up; these flex decoders cover 135-400. There's no checksum, so a message has to come FIXED_REPEATS times.
 FIXED_T, FIXED_BANDS, FIXED_REPEATS = (160, 208, 270, 350), ("ism433", "ism315"), 3
-FIXED = [f"n=fixed-{t},m=OOK_PWM,s={t},l={3 * t},t={round(0.45 * t)},g={6 * t},r={40 * t},bits=25" for t in FIXED_T]
+FIXED_NAMES = {f"airscan-fixed-{t}" for t in FIXED_T}      # exact names: a learned classifier may be called "fixed" something
+FIXED = [f"n=airscan-fixed-{t},m=OOK_PWM,s={t},l={3 * t},t={round(0.45 * t)},g={6 * t},r={40 * t},bits=25" for t in FIXED_T]
 STD = {"time", "model", "id", "channel", "mod", "freq", "freq1", "freq2", "rssi", "snr", "noise", "protocol"}
 
 
@@ -93,13 +94,13 @@ def fixed_codes(d):
 def plain(decodes):
     """rtl_433's output with what the FIXED decoders read put like its own Generic-Remote: each code once, if it came often enough.
     Long silences split a press into several lines of output, so they're counted together."""
-    out = [d for d in decodes if not str(d.get("model", "")).startswith("fixed-")]
+    out = [d for d in decodes if d.get("model") not in FIXED_NAMES]
     known = {(d.get("id"), d.get("cmd")) for d in out if d.get("model") == "Generic-Remote"}; n, first = Counter(), {}
     for d in decodes:
-        if d in out: continue
+        if d.get("model") not in FIXED_NAMES: continue
         for c in fixed_codes(d): n[d["model"], c] += 1; first.setdefault(c, d)
     for c, d in first.items():
-        if max(n[f"fixed-{t}", c] for t in FIXED_T) < FIXED_REPEATS or (c >> 8, c & 0xFF) in known: continue
+        if max(n[m, c] for m in FIXED_NAMES) < FIXED_REPEATS or (c >> 8, c & 0xFF) in known: continue
         out.append(dict({k: x for k, x in d.items() if k in STD or k == "ts"}, model="Generic-Remote", id=c >> 8, cmd=c & 0xFF,
                         tristate="".join("0ZX1"[c >> i & 3] for i in range(22, -1, -2))))
     return out

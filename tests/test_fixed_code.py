@@ -60,10 +60,10 @@ def test_a_capture_names_it_too():
 
 
 def test_same_fields_as_rtl433s_own_decoder():
-    row = dict(len=25, data=f"{(~0xA5C396 & 0xFFFFFF) << 4 | 8:07x}"); one = dict(model="fixed-350", rows=[row], rssi=-1.0, ts=5)
+    row = dict(len=25, data=f"{(~0xA5C396 & 0xFFFFFF) << 4 | 8:07x}"); one = dict(model="airscan-fixed-350", rows=[row], rssi=-1.0, ts=5)
     want = dict(model="Generic-Remote", id=0xA5C3, cmd=0x96, tristate="XXZZ1001XZZX", rssi=-1.0, ts=5)
-    assert rtl433.plain([one] * 3) == [want] and rtl433.plain([dict(one, rows=[row] * 3), dict(one, model="fixed-270")]) == [want]
-    assert rtl433.plain([one, one, dict(one, model="fixed-270"), dict(model="Acurite", id=1)]) == [dict(model="Acurite", id=1)]
+    assert rtl433.plain([one] * 3) == [want] and rtl433.plain([dict(one, rows=[row] * 3), dict(one, model="airscan-fixed-270")]) == [want]
+    assert rtl433.plain([one, one, dict(one, model="airscan-fixed-270"), dict(model="Acurite", id=1)]) == [dict(model="Acurite", id=1)]
     own = dict(model="Generic-Remote", id=0xA5C3, cmd=0x96); assert rtl433.plain([one] * 3 + [own]) == [own]
 
 
@@ -75,3 +75,7 @@ def test_only_where_such_remotes_are(monkeypatch):
         def stream(self, *a): return []
     for b in ("ism433", "ism315", "ism868"): rtl433.listen(Rx(), b, 1)
     assert got == {433.92: rtl433.FIXED, 315.0: rtl433.FIXED, 868.3: []}
+
+
+def test_a_learned_classifier_called_fixed_something_is_left_alone():
+    d = dict(model="fixed-doorbell", rows=[dict(len=25, data="5a3c698")]); assert rtl433.plain([d]) == [d]
