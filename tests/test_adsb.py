@@ -148,3 +148,36 @@ def test_raw_captures_are_decoded_too():
     x = air.on_air(FLIGHTS, 0, 1)
     assert set(adsb.capture(x, FS, 1090.0, None)["aircraft"]) == {f.icao for f in FLIGHTS}
     assert adsb.capture(x, FS, 1086.0, None) == {}
+
+
+def test_watching_live_stores_as_it_goes(tmp_path, monkeypatch):
+    import json, sqlite3, time, types
+    import scanner
+    monkeypatch.setattr(scanner, "DB_PATH", str(tmp_path / "a.db")); monkeypatch.setattr(scanner, "AIR_LIVE_S", 0.2)
+    monkeypatch.setattr(adsb, "TRACK", aircraft.Tracker())
+    x = air.on_air(FLIGHTS, 0, 2); db = scanner.open_db()
+
+    class Rx(AirRx):
+        gain = 30.0
+        def set_gain(self, g): self.gain = g
+        def stream(self, fc, rate, seconds, chunk=65536):
+            for i in range(0, 10 ** 9, chunk): time.sleep(0.01); k = i % (len(x) - chunk); yield x[k:k + chunk], None
+
+    a = dict(id="s1", rx="rtl0", mhz=1090.0, mode="aircraft", until=time.time() + 60); scanner.meta_set(db, "audio", a)
+    w = types.SimpleNamespace(rx=Rx(x), settings={}, dev="rtl0", db=db, stop=False, state=lambda *_, **k: None)
+    import threading
+    def end():
+        time.sleep(4); c = sqlite3.connect(tmp_path / "a.db", timeout=10); c.execute("DELETE FROM meta WHERE key = 'audio'"); c.commit(); c.close()
+    threading.Thread(target=end, daemon=True).start()
+    t = time.time(); scanner.Worker.run_aircraft(w, a); assert time.time() - t < 12          # Stop ends it
+    assert w.rx.gain == 30.0 and scanner.meta_get(db, "audio_state")["state"] == "stopped"
+    rows = db.execute("SELECT dev_id, model, data FROM decodes WHERE band = 'adsb'").fetchall()
+    assert {r[0] for r in rows} == {f.icao for f in FLIGHTS} and all("lat" in r[2] for r in rows[-3:])
+
+
+def test_many_aircraft_are_one_signal(monkeypatch):
+    import web
+    devs = [dict(model="Aircraft", id=f.icao, source="ADS-B", n=3, first=0, last=1, freq=1090.0, rssi=None, snr=None, brief="") for f in FLIGHTS]
+    monkeypatch.setattr(web, "decoded_devices", lambda *a: devs)
+    d = web.cross_check_decoded([], "adsb", 0, 1)
+    assert len(d) == 1 and d[0]["label"] == "Aircraft (3)" and len(d[0]["decoded"]) == 3

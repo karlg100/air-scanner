@@ -278,8 +278,14 @@ def cross_check_decoded(dets, band, t0, t1):
         d["confidence"] = "decoded"; d["decoded"] = hit
         d["evidence"] = f"{hit[0]['source']} decoded {n} packet(s): " + "; ".join(
             f"{e['model']} #{e['id']}" + (f" ({e['brief']})" if e["brief"] else "") for e in hit[:4]) + ". " + d.get("evidence", "")
-    for e in devs:
-        if id(e) in used: continue
+    left = [e for e in devs if id(e) not in used]; crowd = {}
+    for e in left: crowd.setdefault((e["model"], e["freq"]), []).append(e)
+    for (model, f), es in crowd.items():                          # many of a kind on one frequency (aircraft) are one entry, not a pile
+        if len(es) < 2: continue
+        left = [e for e in left if e not in es]
+        dets.append(clf._det("decoded", f"{model} ({len(es)})", f - 0.02, f + 0.02, "decoded",
+                             f"{es[0]['source']} decoded {len(es)} at {f:.3f} MHz: " + ", ".join(str(e["id"]) for e in es[:8]) + (" and more" if len(es) > 8 else ""), decoded=es))
+    for e in left:
         dets.append(clf._det("decoded", e["model"] + (f" #{e['id']}" if e["id"] else ""), e["freq"] - 0.02, e["freq"] + 0.02, "decoded",
                              f"{e['source']} decoded {e['n']} packet(s) at {e['freq']:.3f} MHz" + (f": {e['brief']}" if e["brief"] else "") +
                              (f", RSSI {e['rssi']:.1f} dB" if e.get("rssi") is not None else "") + "; too brief to show in the sweeps", decoded=[e]))
