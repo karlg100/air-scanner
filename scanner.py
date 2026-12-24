@@ -41,6 +41,7 @@ BB_KEEP = int(os.environ.get("AIRSCAN_BASEBAND_KEEP", "3"))        # recordings 
 IQ_KEEP = 40
 MIN_CYCLE_S = float(os.environ.get("AIRSCAN_MIN_CYCLE_S", "2"))   # fast receivers: don't sweep (and write) more often than this
 MAX_FAILS = 6                                                        # present but not answering this often: exit, get restarted
+AIR_LIVE_S = 5.0                                                     # while someone watches, aircraft are stored this often
 SCREEN_NOISE_MHZ = 450.0                                             # below this, the touchscreen's redraws are heard while listening
 HUSH_LEAD_S = 0.7                                                    # the touchscreen looks for a hold every 0.5 s; a redraw takes 0.1
 GENERIC = ("dwell_ms", "extra_every", "raw_every")
@@ -587,6 +588,7 @@ class Worker:
         if rate not in self.rx.caps.rates: raise RuntimeError(f"this receiver has no {rate / 1e3:g} kS/s rate")
         if a.get("mode") == "iq": return self.run_record_iq(a, rate)
         if a.get("mode") == "follow": return self.run_follow(a)
+        if a.get("mode") == "aircraft": return self.run_aircraft(a)
         mode = a.get("mode") or audio.auto_mode(a["mhz"])
         dem = audio.Demodulator(mode, squelch=a.get("squelch"))
         fc = float(a["mhz"]) - dem.offset / 1e6
@@ -685,6 +687,36 @@ class Worker:
                 except Exception: play.kill()
             st.update(state="stopped", ts=time.time()); meta_set(self.db, "audio_state", st)
             log.info("follow: stopped, %d calls", st["calls"])
+
+    def run_aircraft(self, a):
+        """Stay on 1090 MHz while someone watches the aircraft: what's heard is stored every few seconds, with no gaps."""
+        from receivers import adsb
+        code = adsb.rate(self.rx)
+        if code is None: raise RuntimeError("this receiver has no 2.4 MS/s rate (needed for aircraft)")
+        fs = self.rx.caps.rates[code]; g0 = getattr(self.rx, "gain", None); lg = self.settings.get("listen_gain", 49.6)
+        st = dict(id=a["id"], rx=self.dev, mode="aircraft", mhz=a.get("mhz"), state="playing", started=time.time(), aircraft=0, messages=0)
+        box = dict(due=None)                                 # stored on the watch's thread: a busy database must not hold up the radio
+        def tick(c):
+            items, box["due"] = box["due"], None
+            if items: rtl433.store(c, self.dev, "adsb", items, source="ADS-B")
+        self.state("listening", info="watching aircraft"); log.info("aircraft: started on %s", self.dev)
+        watch = SessionWatch(self, a, st, tick=tick); mark = dict(m=time.monotonic(), t=time.time())
+        class Over(Exception): pass
+        def on_block():
+            if self.stop or watch.ended: raise Over
+            if time.monotonic() - mark["m"] < AIR_LIVE_S: return
+            items = adsb.TRACK.report(mark["t"]); mark.update(m=time.monotonic(), t=time.time()); adsb.TRACK.forget(mark["t"])
+            box["due"] = items; st.update(aircraft=len(items), ts=time.time())
+        try:
+            if g0 is not None and lg not in (None, ""): self.rx.set_gain(float(lg))
+            self.rx.tune(float(a["mhz"]))
+            adsb.receive(self.rx.stream(None, code, SESSION_MAX_S), fs, adsb.TRACK, on_block=on_block)
+        except Over: pass
+        finally:
+            watch.close()
+            if g0 is not None: self.rx.set_gain(g0)
+            st.update(state="stopped", ts=time.time()); meta_set(self.db, "audio_state", st)
+            log.info("aircraft: stopped")
 
     def _same_session(self, a):
         """Still the session we started? The browser's keep-alive moves 'until'; a new station or mode restarts."""

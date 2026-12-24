@@ -105,19 +105,13 @@ def survey(ch, five, ts):
     return dict(totals=dict(frames=300, bad_fcs=12, data=140, noise_floor=-96, formats={}), bss=bss, addrs=addrs, dwell_ms=250)
 
 
-PLANES = [("a00001", "DEMO101", 35000, 451, 268, 0), ("a00002", "DEMO22", 11200, 288, 41, -1300), ("a00003", "", 24000, 402, 182, 0), ("a00004", "DEMO7", 3400, 160, 310, -700), ("a00005", "NDEMO5", 2300, 98, 95, 0)]
 SONGS = ["The Placeholders, Example Song", "Lorem Quartet, Dolor Sit", "Sample Rate, Nyquist Nights", "The Test Patterns, Colour Bars"]
 STATIONS = [(92.9, "WDEMO", "Public radio", False), (98.5, "WXAMP", "Rock", True), (105.7, "WTEST", "Country", True)]
 
 
 def decoded_rows(db, t, prev):
-    """Aircraft, station names with songs, and a thunderstorm: made up, for the Decoded page."""
+    """Station names with songs, and a thunderstorm: made up, for the Decoded page."""
     due = lambda s: int(t / s) != int(prev / s)
-    if due(30):
-        up = [(a, k) for k, a in enumerate(PLANES) if (t / 900 + k * .37) % 1 < .6]
-        decoded.store(db, "rtl", "adsb", "aircraft", [dict(ts=t, freq_mhz=1090.0, id=i, title=c or i.upper(), line=f"{alt:,} ft, {kt} kt, heading {hd}°", rssi=-8.0 - 3 * k,
-                      fields={"Callsign": c, "Address": i.upper(), "Altitude": f"{alt:,} ft", "Speed": f"{kt} kt", "Heading": f"{hd}°", "Climb": f"{cl} ft/min" if cl else ""},
-                      data=dict(altitude_ft=alt, speed_kt=kt, track=hd, climb_fpm=cl), lat=round(10 + k * .1 + (t % 900) / 9000, 4), lon=round(-150 + k * .15, 4)) for (i, c, alt, kt, hd, cl), k in up])
     if due(200):
         for k, (f, name, genre, song) in enumerate(STATIONS):
             s = SONGS[(int(t / 200) + k) % len(SONGS)]
@@ -127,6 +121,21 @@ def decoded_rows(db, t, prev):
         decoded.store(db, "rtl", "fm", "lightning", [dict(ts=t, freq_mhz=88.0, id=f"storm {int(t / 3600)}", title="Lightning", line="Strikes about every 45 s", confidence="likely", fields={"Strength": "moderate"})])
 
 
+FLIGHTS = [("A0B1C2", "UAL1482", .2, 1.1, 34000, 455, 95, 0), ("A3D4E5", "SWA2210", -.5, -.7, 11000, 300, 40, 1500), ("A835AF", "N628TS", .7, -.4, 41000, 480, 250, 0),
+           ("A91B07", "SKW5521", -.25, .35, 7000, 230, 310, -900), ("AC0F33", "N9172K", .1, -.2, 6500, 105, 180, 0), ("4840D6", "KLM685", -.9, .6, 36000, 470, 220, 0)]
+
+
+def flights(t):
+    """Where the made-up aircraft are: each crosses the map near Denver again and again."""
+    import aircraft
+    out = []
+    for i, (icao, cs, dla, dlo, ft, kt, trk, fpm) in enumerate(FLIGHTS):
+        s = (t + 700 * i) % 2400 - 1200; nm = kt * s / 3600; r = np.radians(trk); la = 39.74 + dla + nm / 60 * np.cos(r); lo = -104.99 + dlo + nm / 60 * np.sin(r) / .77
+        v = dict(callsign=cs, category="large aircraft", altitude_ft=int(ft + fpm * s / 60 / 4) // 25 * 25, speed_kt=kt, track=float(trk), climb_fpm=fpm, on_ground=False)
+        out.append(aircraft.item(icao, dict(last=t - i * .3, n=20 + i, v={k: (x, t) for k, x in v.items()}, pos=(float(la), float(lo), t), level=20.0 + i, snr=18.0)))
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("db"); ap.add_argument("--hours", type=float, default=6); ap.add_argument("--live", action="store_true")
@@ -134,13 +143,14 @@ def main():
     if os.path.exists(path): sys.exit(f"{path} exists: remove it first, or name another file")
     os.environ["AIRSCAN_DB"] = path
     import bands as BD, scanner
+    from receivers import rtl433
     scanner.DB_PATH = path; db = scanner.open_db()
 
     class Quiet:                                             # store_band commits each sweep; here once at the end is enough
         execute, executemany, commit = db.execute, db.executemany, staticmethod(lambda: None)
     caps = {"rtl": dict(name="RTL-SDR", chip="R820T2", bw_max=2.4, xtal=28.8, rx=[[24, 1766]], rates={"2400000": 2400000.0}, meta="rx:rtl", cfg="rx_cfg:rtl", driver="rtlsdr", profile="rtlsdr", spectrum="host", features=[])}
     assign = {b: None for b in BD.BANDS}; assign.update({b: r for r, bs in RECEIVERS.items() for b in bs})
-    for k, v in dict(rx_caps=caps, rx_ids={"rtl:demo": "rtl"}, rx_seen=["rtl"], band_assign=assign, band_times={b: dict(s=round(s / 5, 2), rx=r, ts=time.time()) for r, bs in RECEIVERS.items() for b in bs for s in [SWEEP_S[b]]}).items():
+    for k, v in dict(rx_caps=caps, rx_ids={"rtl:demo": "rtl"}, rx_seen=["rtl"], band_assign=assign, station=dict(lat=39.74, lon=-104.99), band_times={b: dict(s=round(s / 5, 2), rx=r, ts=time.time()) for r, bs in RECEIVERS.items() for b in bs for s in [SWEEP_S[b]]}).items():
         scanner.meta_set(db, k, v)
     for r, cfg in dict(sdr24={"antenna": "wifi"}, sdr5={"antenna": "wifi"}, rtl={"antenna": "dipole", "antenna_cm": 40}).items(): scanner.meta_set(db, BD.meta_keys(r)[1], cfg)
 
@@ -163,6 +173,8 @@ def main():
                     db.execute("INSERT OR REPLACE INTO modem_survey VALUES (?,?,?,?,?)", (t + ch / 1000, ch, 250, json.dumps(survey(ch, five, t)), "sdr5"))
         if int(t / 48) != int(prev / 48):
             db.execute("INSERT INTO decodes VALUES (?,?,?,?,?,?,?,?,?,?)", (t, "rtl", "ism433", "rtl_433", 433.92, "Acurite-Tower", "4711", -7.5, 24.0, json.dumps(dict(model="Acurite-Tower", id=4711, temperature_C=21.4, humidity=43))))
+
+        if int(t / 30) != int(prev / 30): rtl433.store(Quiet, "rtl", "adsb", flights(t), source="ADS-B")
 
     now = time.time(); start = now - a.hours * 3600; t = start
     while t < now: step(t, t - 3); t += 3

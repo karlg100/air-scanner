@@ -200,10 +200,9 @@ The built-in ones are `receivers/datarx.py` (the scanner's own decoders in `data
 [identification.md](identification.md#data-signals)) and `receivers/rtl433.py`: it pipes the I/Q as cu8 into `rtl_433 -r cu8:- -F json` for the 433, 868
 and 915 MHz bands. rtl_433 is GPL-2.0 and runs as a separate process, so nothing of it is linked in.
 
-```python
-def register(api):
-    api.add_listener("adsb", "dump1090", my_dump1090_listener)   # e.g. pipe 2 MS/s cu8 into dump1090 --ifile -
-```
+Aircraft on 1090 and 978 MHz have two more: `receivers/adsb.py` and `uat978.py` decode them themselves (`modes.py`, `uat.py`, `aircraft.py`), with no
+external program. They have schedules of their own: `listen.schedule = ("air_s", "air_every_s")` names the settings for how
+long and how often, so they don't wait for a turn among the sensor bands.
 
 Installed Python packages can register the same way, through an `airscan.plugins` entry point that names a
 `register(api)` function. `AIRSCAN_DRIVERS=esp_sdr,rtlsdr` limits which drivers run. `meta.rxd.plugins` lists what
