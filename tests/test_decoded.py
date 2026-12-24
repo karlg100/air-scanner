@@ -92,6 +92,9 @@ def test_signals_carry_the_name_they_send(web):
     assert {(d["label"], d["confidence"]) for d in out} == {("WXAMP", "decoded"), ("FM station 101.1 MHz", "likely")}
     out = w.cross_check_decoded([], "adsb", now - 300, now)                 # too brief for the sweeps: still listed, once, not per aircraft
     assert [d["label"] for d in out] == ["3 aircraft"]
+    bits = [dict(w.clf._det("known", "x", f - .1, f + .1, "possible", ""), t0=now - 300 + k * 100, t1=now - 200 + k * 100) for k, f in enumerate((1089.8, 1090.1, 1090.3))]
+    b, = w.name_boxes(bits, "adsb", now - 300, now)
+    assert (b["label"], b["t0"], b["t1"], round(b["hi"] - b["lo"], 2)) == ("3 aircraft", now - 300, now, 0.7)
     page = w.decoded_page(now - 300, now, trail=True)
     assert {k["id"]: k["n"] for k in page["kinds"]}["aircraft"] == 3 and len(page["items"]) == 3
 

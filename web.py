@@ -310,6 +310,10 @@ def name_boxes(boxes, band, t0, t1):
         boxes.append(dict(clf._det("decoded", "", air[0]["freq"] - 0.5, air[0]["freq"] + 0.5, "decoded", ""), t0=min(e["first"] for e in air),
                           t1=max(e["last"] for e in air) + 1, chunks=1, wide=False))
     name_by_data(boxes, band, t0, t1)
+    air = [b for b in boxes if b.get("decoded") and b["decoded"][0]["kind"] == "aircraft"]
+    if len(air) > 1:                                          # pulses found in pieces, chunk by chunk: one box for the channel
+        air[0].update(lo=min(b["lo"] for b in air), hi=max(b["hi"] for b in air), center=air[0]["decoded"][0]["freq"], t0=min(b["t0"] for b in air), t1=max(b["t1"] for b in air))
+        boxes[:] = [b for b in boxes if not any(b is x for x in air[1:])]
     for e in decoded_devices(band, t0, t1):
         if e["kind"] in ("station", "aircraft", "lightning"): continue
         for b in boxes:
