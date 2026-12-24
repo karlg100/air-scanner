@@ -725,8 +725,8 @@ class Worker:
                 x = x.astype(np.complex64); ts = time.time()
                 y = x * np.exp(-2j * np.pi * off * np.arange(len(x)) / fs).astype(np.complex64)
                 if span < fs * 0.9: y = iqanalyse._lowpass(y, fs, span)
-                # a case's capture is decoded without anyone picking the bursts, so it averages longer: noise peaks must not pass for them
-                ps = iqanalyse._movavg(np.abs(y) ** 2, max(4, int(fs * 2e-6), int(8 * fs / span) if q.get("case") else 0))
+                # filtered to a narrow span, neighbouring samples are alike: average over several independent ones, or noise peaks pass for bursts
+                ps = iqanalyse._movavg(np.abs(y) ** 2, max(4, int(fs * 2e-6), int(8 * fs / span)))
                 med = float(np.median(ps))
                 if q.get("case") and med > 0: floor = min(floor, med); med = floor      # the quietest look so far: a burst can fill a whole look
                 on = np.flatnonzero(ps > 6 * med); burst = len(on) > 0; t0 = ts - len(x) / fs
