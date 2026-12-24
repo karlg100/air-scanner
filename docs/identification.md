@@ -196,3 +196,22 @@ and 250+ other protocols, each with a checksum or integrity check. Results go to
 - A decoded device that no detection covers is added on its own: most sensors transmit for a few milliseconds every
   30–60 s, too briefly for the sweeps to catch.
 - The band's **Decoded** list shows every device: model, id, frequency, packets, last heard, readings, RSSI.
+
+## Data signals
+
+`datamodes/` decodes narrow FM and FSK data channels from raw I/Q, in numpy. Only messages whose checksum is right are reported.
+
+| Signal | Where | What you get | When it's listened for |
+| --- | --- | --- | --- |
+| APRS (AX.25, 1200 baud) | 144.39 MHz | call sign, position, speed, weather readings, messages | in turn with rtl_433 |
+| Weather balloons (Vaisala RS41) | 400-406 MHz | serial number, position, height, climb, speed | 23-03 and 11-15 UTC, every 10 minutes |
+| Pagers (POCSAG, FLEX) | 929-932 MHz | system, speed, the pager numbers called (POCSAG) or the frame (FLEX) | every 30 minutes |
+| Ships (AIS) | 161.975, 162.025 MHz | MMSI, name, position, speed, destination | every 10 minutes |
+| Weather radio alerts (SAME) | 162.400-162.550 MHz | the kind of alert, county codes, how long it lasts | while a NOAA station is played or recorded |
+
+- A receiver listens on a band once the band is assigned to it. `receivers/datarx.py` takes the turns.
+- An alert's header lasts about six seconds, so a turn would nearly always miss it. Use a second receiver if you want to catch every one.
+- Pages can be private and are protected by law in the US. Their content is thrown away in the decoder and never stored.
+- An RS41's temperature and humidity need calibration data that takes 51 seconds to receive, so they aren't decoded. Other makes of
+  balloon aren't either.
+- An unknown signal in one of these ranges gets four seconds of listening with every decoder, and is identified if one of them reads it.
