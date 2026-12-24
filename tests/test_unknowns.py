@@ -148,10 +148,20 @@ def test_classifier_for_the_434_burst(db):
     c = Ctx(g, M, M, None, "ism433", dets, None, None, classify._det, learned=U.rules(db)); learned.find(c)
     assert [(d["label"], d["confidence"]) for d in dets] == [("Odd 434 remote", "likely"), ("Odd 434 remote?", "possible"), ("Remote or sensor at 434.350 MHz?", "possible")]
     assert U.is_unknown(dets[1]) and not U.is_unknown(dets[0])
+    d = box(434.38, 434.40); learned.find(Ctx(g, M, M, None, "ism433", [d], None, None, classify._det, learned=[dict(U.rules(db)[0], name="Odd remote (a toy?)")]))
+    assert d["label"] == "Odd remote (a toy)?"                             # one question mark is enough
     U.observe(db, "ism433", [dict(box(434.38, 434.40), kind="learned", label="Odd 434 remote?")])
     k2 = next(x for x in U.cases(db) if x["state"] == "waiting"); k2, _ = capture(db, k2, bursts434(), f=434.39)
     assert k2["state"] == "solved" and k2["rule_id"] == r["id"]
     U.delete_rule(db, r["id"]); assert {x["state"] for x in U.cases(db)} == {"needs_ai"}
+
+
+def test_captures_an_older_version_read_are_read_again(db):
+    k, q = capture(db, a_case(db), bursts434()); fits = lambda: U.test_rule(db, scanner.IQ_DIR, RULE, k["id"])["fits"]
+    old = lambda **kw: db.execute("UPDATE unknown_caps SET features = ?", (json.dumps([dict(cap=0, mode="none", **kw)]),))
+    old(reader=U.READER); assert not fits()                               # today's reading stands
+    old(); assert fits() and U.captures(db, scanner.IQ_DIR, k["id"])[0]["features"][0]["reader"] == U.READER
+    old(); os.remove(os.path.join(scanner.IQ_DIR, q["id"] + ".sigmf-data")); assert not fits()
 
 
 def test_fsk_is_measured_and_a_classifier_tells_rates_apart(db):

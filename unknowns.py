@@ -24,6 +24,8 @@ BACKOFF = (300, 3600, 6 * 3600, 24 * 3600)                             # after a
 MAX_OPEN = 100
 HOPPING, HOP_OPEN = ((863.0, 870.0), (902.0, 928.0)), 6                # meters and LoRa hop over dozens of channels here: a few open cases do for all
 MAX_SEGS = 8                                                           # capture segments demodulated per capture
+READER = 2                                                             # raise it when iqdemod reads captures better: saved ones are read again
+REREAD_S = 10.0                                                        # how long a dry run may spend on reading other cases' old captures again
 STATES = ("waiting", "identified", "needs_ai", "solved", "dismissed")
 OPEN = ("waiting", "needs_ai")
 
@@ -184,7 +186,7 @@ FEATURES = ("mode", "snr_db", "center_mhz", "bandwidth_khz", "duration_us", "env
 
 
 def _features(cap, d):
-    f = {k: d[k] for k in FEATURES if d.get(k) is not None}; f["cap"] = cap
+    f = {k: d[k] for k in FEATURES if d.get(k) is not None}; f["cap"] = cap; f["reader"] = READER
     if "bits" in f: f["bits"] = f["bits"][:512]; f["hex"] = f.get("hex", "")[:128]
     if "packets" in f: f["packets"] = [dict(p, bits=p["bits"][:512], hex=p["hex"][:128]) for p in f["packets"][:8]]
     return f
@@ -481,11 +483,22 @@ def captures(c, iq_dir, cid):
             for s, t, d, f in c.execute("SELECT sid, ts, device, features FROM unknown_caps WHERE case_id = ? AND features IS NOT NULL ORDER BY ts DESC", (cid,))]
 
 
-def try_rule(c, iq_dir, rule, k, bw_khz=None):
-    """Run a (checked) classifier against a case's captures: {ok, captures: [judge()...]}."""
+def reread(c, iq_dir, p):
+    """A capture's features as today's demodulator reads them, if an older one did and the samples are still there."""
+    if not p["samples_kept"] or all(f.get("reader") == READER for f in p["features"] or [{}]): return p["features"]
+    try:
+        with open(os.path.join(iq_dir, p["sid"] + ".json")) as f: j = json.load(f)
+        feats = demodulate(iq_dir, p["sid"], j["lo"], j["hi"])[0] or p["features"]
+    except (OSError, ValueError, KeyError): return p["features"]
+    c.execute("UPDATE unknown_caps SET features = ? WHERE sid = ?", (json.dumps([dict(f, reader=READER) for f in feats]), p["sid"])); c.commit()
+    return feats
+
+
+def try_rule(c, iq_dir, rule, k, until=None):
+    """Run a (checked) classifier against a case's captures: {ok, captures: [judge()...]}. until: no captures are read again after this time."""
     out = []
     for p in captures(c, iq_dir, k["id"])[:3]:
-        feats, decs = p["features"], []
+        feats, decs = reread(c, iq_dir, p) if rule.get("iq") and not rule.get("flex") and (until is None or time.time() < until) else p["features"], []
         if rule.get("flex"):
             if not p["samples_kept"]: continue
             with open(os.path.join(iq_dir, p["sid"] + ".json")) as f: j = json.load(f)
@@ -504,7 +517,8 @@ def test_rule(c, iq_dir, rule, cid=None):
         out["fits"] = out["case"]["in_range"] and out["case"]["ok"]
     if checks:
         others = [k for k in cases(c) if k["id"] != cid and covers(rule, k["center"])][:12]
-        out["other_cases_matched"] = [dict(id=k["id"], center=k["center"], state=k["state"]) for k in others if try_rule(c, iq_dir, rule, k)["ok"]]
+        until = time.time() + REREAD_S
+        out["other_cases_matched"] = [dict(id=k["id"], center=k["center"], state=k["state"]) for k in others if try_rule(c, iq_dir, rule, k, until)["ok"]]
         out["other_cases_checked"] = len(others)
     else: out["note"] = "no iq or flex part: it can only go by frequency and shape, so its finds stay \"possible\" with a question mark"
     return out

@@ -306,13 +306,15 @@ Signals nothing recognises are recorded by themselves, and an assistant can take
    captures and compared them with the redraw times. Something else was pulsing on the same frequency, and at others the screen was too weak
    to stand out. The check now compares signal levels, and it recognises the screen in every saved capture that has enough redraws to judge.
 
-**A hopping network at 902–928 MHz** (measured, not identified)
+**A hopping network at 902–928 MHz** (now a learned classifier; whose network it is, is a guess)
 
 1. **Noticed:** short bursts on many channels, that rtl_433 didn't decode.
 2. **Worked out, from the I/Q:** two-tone FSK at 9.6, 19.2 and 38.4 kbaud, on channels 0.5 MHz apart, and always the same 22 bits after the preamble:
    `0011001111110010001110`. That looks like a utility meter network. It is a best guess: no message has been decoded.
 3. **Improved:** the automatic captures were too narrow and often held only one of the two tones. They are now wide enough for both.
-   The fixed bits are what a [learned classifier](docs/unknown-signals.md#learned-classifiers) could use to give it a name.
+4. **Built:** with the new captures the assistant tried a rule for those 22 bits, and saved it as a
+   [learned classifier](docs/unknown-signals.md#learned-classifiers), without any new code. Signals it has checked carry the name
+   *Hopping FSK network, unidentified (meters?)*. Look-alikes in the band get it with a question mark until a capture has checked them.
 
 The full tool reference, transport details and security notes are in [docs/mcp.md](docs/mcp.md).
 
