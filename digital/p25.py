@@ -21,15 +21,20 @@ CLEAR = 0x80
 
 
 def hexbits(sym, par, lost):
-    """Reed-Solomon over the 6-bit symbols -> bytes, or None."""
-    r = GF64.decode(sym, par, lost[:par]) or (GF64.decode(sym, par) if lost else None)
-    return r and to_bytes([b for h in r[0] for b in to_bits(h, 6)])
+    """Reed-Solomon over the 6-bit symbols -> bytes, or None. A code that corrects all it can fits noise too, so two symbols' worth of
+    parity is always left over as a check."""
+    if len(lost) > par - 2: return None
+    r = GF64.decode(sym, par, lost)
+    return to_bytes([b for h in r[0] for b in to_bits(h, 6)]) if r and 2 * r[1] - len(lost) <= par - 2 else None
+
+
+PLAIN = np.array([b for h in GF64.encode([0] * 12 + [CLEAR >> 2] + [0] * 3, 8) for b in to_bits(P25_10.encode(h), 10)])
 
 
 class Decoder:
     def __init__(self):
         self.s = Symbols(P25_RX, SYNC); self.at = 0.0; self.next = None; self.voice = imbe.Decoder(); self.up = Upsample()
-        self.held = []; self.info = {}; self.ended = False; self.nacs = {}; self.heard = 0.0
+        self.held = []; self.info = {}; self.ended = False; self.nacs = {}; self.heard = 0.0; self.odd = None
 
     def feed(self, d):
         self.s.feed(d); out = []
@@ -73,6 +78,10 @@ class Decoder:
             if r is None: lost.append(i)
             sym.append(r[0] if r else 0)
         x = hexbits(sym, 12 if duid == LDU1 else 8, lost)
+        if x is None and duid == LDU2 and not self.info.get("enc"):
+            # a call that isn't encrypted always sends the same 240 bits: known by sight, when half would differ by chance
+            r = np.concatenate([b[2 * p + 10 * j:2 * p + 10 * j + 10] for p in EXTRA for j in range(4)])
+            if (r != PLAIN).mean() < 0.25: self._crypt(CLEAR, 0)
         if x and duid == LDU1: self._link(x)
         elif x and any(x): self._crypt(x[9], to_int(to_bits(x[10], 8) + to_bits(x[11], 8)))
         self.info["voice_s"] = round(self.info.get("voice_s", 0) + 0.18, 2)
@@ -94,8 +103,11 @@ class Decoder:
             if x[13] << 8 | x[14]: self.info["tg"] = x[13] << 8 | x[14]
 
     def _crypt(self, alg, key):
-        self.info["enc"] = alg != CLEAR
-        if alg != CLEAR: self.info.update(alg=ALGS.get(alg, f"algorithm {alg:02X}"), key=key)
+        """What a call says about its encryption. An algorithm that isn't in the standard's list has to be said twice: it may be a misread."""
+        i = self.info; odd, self.odd = self.odd, None
+        if alg == CLEAR: i["enc"] = False; i.pop("alg", None); i.pop("key", None); return
+        if alg not in ALGS and (alg, key) != odd: self.odd = (alg, key); i.pop("enc", None); return      # until then nothing is played
+        self.odd = (alg, key); i.update(enc=True, alg=ALGS.get(alg, f"algorithm {alg:02X}"), key=key)
 
     def _link(self, x):
         """Link control: who is talking to whom."""
@@ -123,7 +135,7 @@ class Decoder:
     def _fresh(self):
         """A new transmission: whether it's encrypted has to be learnt again."""
         for k in ("enc", "alg", "key"): self.info.pop(k, None)
-        self.held = []; self.ended = False; self.voice.reset()
+        self.held = []; self.ended = False; self.odd = None; self.voice.reset()
 
     # ---- control channel ----
     def _control(self, lv):
