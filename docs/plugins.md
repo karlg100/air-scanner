@@ -180,7 +180,7 @@ seconds every `listen_every_s`, one assigned band per turn. It calls `fn(rx, ban
 `rx.tune()`, reads `rx.stream(fc, rate, seconds)` (gap-free on an RTL-SDR, strung-together captures elsewhere) and
 returns decodes as dicts with `model`, `id`, `freq_mhz`, `ts` and any readings. They're stored in the `decodes` table,
 and `web.py` marks the matching detections **decoded ✓**. Give the function an `available()` attribute if it depends
-on an external program.
+on an external program or on the time of day, and `every_s` if one turn in so many seconds is enough.
 
 Optional attributes of the function:
 
@@ -194,7 +194,8 @@ Optional attributes of the function:
 (`rds.py`) and HD Radio (`nrsc5`, a separate GPL-3 program) of every station in it. `POST /api/listen/now {"band": "fm"}` runs a
 band's scheduled listeners turn after turn, at once.
 
-The first built-in one is `receivers/rtl433.py`: it pipes the I/Q as cu8 into `rtl_433 -r cu8:- -F json` for the 433, 868
+The built-in ones are `receivers/datarx.py` (the scanner's own decoders in `datamodes/`: APRS, weather balloons, pagers, AIS; see
+[identification.md](identification.md#data-signals)) and `receivers/rtl433.py`: it pipes the I/Q as cu8 into `rtl_433 -r cu8:- -F json` for the 433, 868
 and 915 MHz bands. rtl_433 is GPL-2.0 and runs as a separate process, so nothing of it is linked in.
 
 ```python

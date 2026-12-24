@@ -1,5 +1,5 @@
 #!/bin/bash
-# Build a current rtl_433 for the scanner: distributions ship one that is years old and knows fewer devices.
+# Build a current rtl_433 for the scanner: distributions ship an older one that knows fewer devices.
 #   scripts/build-rtl433.sh [destination, default ~/air-scanner/tools/rtl_433]
 # Only the file and pipe input the scanner uses is built in, so a compiler and cmake are all it needs; about a minute on a
 # Pi 5. Does nothing when the destination is already this version. The scanner prefers this file over the packaged rtl_433.
