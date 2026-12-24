@@ -80,8 +80,8 @@ def test_noise_is_not_read_as_encryption():
             right += x == es; wrong += x is not None and x != es
     assert right > 160 and wrong <= 2
     for nz in (0.4, 0.5):                                                    # too weak for the talkgroup, but still plainly not encrypted
-        s, pcm = hear(TX.p25_call(0x37F, 1001, 4021, VOWEL, header=False), "p25", nz); assert s.info["enc"] is False and len(pcm)
-        s, pcm = hear(TX.p25_call(0x37F, 1001, 4021, VOWEL, alg=0x84, header=False), "p25", nz); assert s.info.get("enc") is None and not len(pcm)
+        s, pcm = hear(TX.p25_call(0x37F, 1001, 4021, VOWEL * 3, header=False), "p25", nz); assert s.info["enc"] is False and len(pcm)
+        s, pcm = hear(TX.p25_call(0x37F, 1001, 4021, VOWEL * 3, alg=0x84, header=False), "p25", nz); assert s.info.get("enc") is None and not len(pcm)
     # an unknown algorithm counts once it's repeated; until then the speech waits, and it plays if the call turns out to be clear
     d = p25.Decoder(); d._crypt(0xCE, 5); assert "enc" not in d.info
     d._crypt(0x80, 0); assert d.info["enc"] is False
