@@ -111,6 +111,14 @@ def test_blocks_lose_nothing():
     assert n[0] == n[1] == n[2] >= 4
 
 
+def test_a_recording_may_end_anywhere_in_a_message():
+    rng = np.random.default_rng(4); quiet = rng.normal(size=600) + 1j * rng.normal(size=600)
+    m = air.es("A835AF", 0x58C382D690C8AC)
+    for phase in np.arange(0, 1, 0.2):                                    # a possible start on the very last step that is looked at
+        x = np.concatenate((quiet, modes.modulate(m, FS, phase, 40.0), quiet)).astype(np.complex64)
+        for end in range(860, 930): modes.demodulate(x[:end], FS)         # no error
+
+
 def test_wrong_positions_are_dropped():
     t = aircraft.Tracker(); a = "A835AF"
     for k in range(4): t.add(air.position(a, 40.7, -73.9, 9000, k % 2), k * 0.5)
