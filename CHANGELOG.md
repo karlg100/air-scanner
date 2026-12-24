@@ -85,7 +85,8 @@ The full narrative, with measurements and dead ends, is in [docs/history.md](doc
   must now cover most of the pulses.
 - **Unknown signals that are the Pi's own touchscreen are recognised**: the level during its redraws is compared with all other moments, so a weak
   one, or other interference on the same frequency, doesn't hide it. Once
-  one is found, other labels on the screen's frequency pattern (it passed for pagers and trunked radio) are checked the same way.
+  one is found, other labels on the screen's frequency pattern (it passed for pagers, trunked radio and aircraft voice) are checked the same way,
+  weak ones and ones captured before too.
 - **Testing a classifier reads old captures again** when the demodulator has improved since they were made.
 - **Fewer and better unknown signals:** a hopping network at 868 or 915 MHz opens six cases at most, a capture too weak to read is
   tried again instead of waiting for an AI, and the strongest burst is demodulated, not the most frequent noise.
