@@ -12,7 +12,7 @@ for a while, since a sweep passes in a tenth of a second. It listens lightning_s
 every STORM_EVERY_S for STORM_S after a flash. A receiver that sweeps other bands too therefore misses most flashes;
 what it can tell is that a storm is near. One flash alone is called "possible": see storm().
 """
-import json, logging, sqlite3, time
+import json, logging, os, sqlite3, time
 import numpy as np
 import screenctl
 
@@ -27,6 +27,7 @@ SLOT_S = 1e-3                   # activity is judged per millisecond
 GAP_S = 0.15                    # return strokes follow each other within this
 MIN_S, MAX_S, MIN_SLOTS = 0.03, 2.0, 8
 SCREEN_S = 0.13                 # one touchscreen redraw
+KEEP = 3                        # listening turns with a flash whose raw I/Q is kept, 48 MB each
 _win = np.hanning(N + 1)[:N].astype(np.float32)
 _keep = np.r_[3:15, 18:30]      # bins used, after fftshift: not the filter's edges, not the DC spike
 
@@ -135,6 +136,7 @@ def reject(c, db, hits, dt, total, t0, redraws):
     if len(c) < 16 and (np.diff(c) > 1).sum() < 2: return "click"                             # one or two short lumps, not the scattered crackle of a leader
     if b - a > MAX_S: return "continuous"
     if c[0] == 0 or c[-1] >= total - 1: return "cut off"                                      # began before or ends after we listened: can't be judged
+    if hits[c].sum() < 3 * ((np.diff(c) > 1).sum() + 1): return "scattered"                    # single impulses here and there; a stroke is a bunch of them
     if len(c) > 0.9 * (b - a) / dt and np.std(db[c]) < 1.5: return "solid block"
     g = np.array([s[0] for s in np.split(c, np.flatnonzero(np.diff(c) > 2) + 1)]) * dt
     if len(g) >= 6:
@@ -186,16 +188,34 @@ def listen(rx, band, seconds):
     import bands
     B = bands.BANDS[band]; code, fs = _rate(rx)
     fc = rx.tune((B["f_lo"] + B["f_hi"]) / 2); _set_gain(rx)
-    d = Detector(fs); t0 = None
+    d = Detector(fs); t0 = None; kept = []
     for x, raw in rx.stream(None, code, seconds):
         if t0 is None: t0 = time.time() - len(x) / fs
-        d.feed(x)
+        d.feed(x); kept.append(raw)
     if t0 is None: return []
     r = d.result(t0, screenctl.redraws(t0 - 1, time.time()))
     listen.last = dict(r, ts=t0, gain=getattr(rx, "gain", None), mhz=fc)
     log.info("lightning: %d flash(es) in %.0f s at %.1f MHz, gain %s, threshold %s dB; not lightning: %s", len(r["flashes"]), r["seconds"], fc,
              getattr(rx, "gain", None), r.get("threshold_db"), ", ".join(f"{k} {v}" for k, v in sorted(r["rejected"].items())) or "nothing")
+    if r["flashes"]:
+        try: keep(kept, dict(listen.last, fs=fs))
+        except OSError as e: log.warning("lightning: couldn't keep the recording: %s", e)
     return [dict(f, freq_mhz=float(fc), turn=int(t0)) for f in r["flashes"]]
+
+
+def keep(raw, about):
+    """Keep the raw I/Q of the last few turns with a flash in data/lightning, to tell false alarms from the real thing
+    afterwards (tools/lightning_check.py replays them)."""
+    if not raw or any(b is None for b in raw): return
+    folder = os.path.join(os.path.dirname(os.environ.get("AIRSCAN_DB", os.path.expanduser("~/air-scanner/data/airscan.db"))), "lightning")
+    os.makedirs(folder, exist_ok=True); name = os.path.join(folder, time.strftime("%Y%m%d-%H%M%S", time.gmtime(about["ts"])))
+    for old in sorted(f for f in os.listdir(folder) if f.endswith(".cu8"))[:-(KEEP - 1)]:
+        for ext in (".cu8", ".json"):
+            try: os.remove(os.path.join(folder, old[:-4] + ext))
+            except FileNotFoundError: pass
+    with open(name + ".cu8", "wb") as f:
+        for b in raw: f.write(np.asarray(b, np.uint8).tobytes())
+    with open(name + ".json", "w") as f: json.dump(about, f, default=float)
 
 
 def recent(db, since):

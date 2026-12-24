@@ -3,9 +3,11 @@
 The full narrative, with measurements and dead ends, is in [docs/history.md](docs/history.md).
 
 ## Unreleased
+- Short pauses while a receiver listens no longer show as "no data" stripes on the waterfall, the aircraft map stays small until an aircraft
+  sends its position, and the Media page can read all FM station names at once.
 - **Digital police and fire radio.** P25 calls are played, in follow mode, with Listen and on the Pi's speaker, and show the
   talkgroup, radio number and NAC. DMR calls show talkgroup, radio number, colour code and slot, without sound: their codec is still
-  patented. Encrypted calls are labelled and never decoded. Digital-only channels can now be followed, and the call log and MCP
+  patented. Encrypted calls are labelled and never decoded; a weak signal no longer passes for one. Digital-only channels can now be followed, and the call log and MCP
   carry all of it ([docs/digital-voice.md](docs/digital-voice.md)).
 - **Aircraft are decoded.** On 1090 MHz an RTL-SDR now reads callsign, position, altitude, speed, climb, squawk and emergencies, and
   works out tail number, country and airline. It listens 4 s every 30 s between sweeps, or without a break with **Watch live**. The
@@ -14,6 +16,8 @@ The full narrative, with measurements and dead ends, is in [docs/history.md](doc
   forecasts, winds, pilot reports). 3 s every 2 minutes; `uat_s` = 0 turns it off.
 - **Airliners' text messages (ACARS)** near 131 MHz are read while the Airband range is assigned: tail number, flight, kind and text.
 - **Aircraft on the ground** get a position too once the scanner knows its own.
+- **Fix: a listening turn on 1090 MHz could be lost** when a message began at the very end of a recording.
+- **ACARS has its own listening time**, 8 s every 2 minutes, instead of a turn now and then among the sensor bands.
 - **Radio stations say who they are and what's playing.** With the FM band assigned to an RTL-SDR, every station's RDS is decoded: call
   sign, name, song and artist, kind of programme. With nrsc5 installed (`scripts/install-nrsc5.sh`) so is HD Radio, with the songs on
   its extra channels. Stations are read 2 MHz at a time, every 90 s (receiver settings `radio_s` and `radio_every_s`), or all at once

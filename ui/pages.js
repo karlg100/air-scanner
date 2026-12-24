@@ -95,6 +95,7 @@ every(() => { if (VIEW === "rec" || P.sess && P.sess.decoder) refreshPictures();
 const MODE_T = {wfm: "FM", nfm: "narrow FM", am: "AM", usb: "SSB (upper)", lsb: "SSB (lower)"}, modeT = m => MODE_T[m] || m || "";   // how a listener would say it
 let MED = null, MQ = {t: "all", q: "", mine: false};
 const MRX = id => ((MED && MED.receivers || []).find(r => r.id === id) || {}).name || id;
+$("#m-read").addEventListener("click", e => readStations(e.target));
 async function loadMedia(){ try { MED = await j("/api/media"); renderMedia(); } catch(e) { put($("#m-now"), `<span class="mutedc">Couldn't load: ${esc(e.message)}</span>`); } }
 function mfilter(x){
   if (MQ.t !== "all" && x.type !== MQ.t) return false;
@@ -109,6 +110,7 @@ function renderMedia(){
   const byDial = (a, b) => (a.band || "").localeCompare(b.band || "") || a.mhz - b.mhz;
   const heard = MED.heard.filter(mfilter).sort((a, b) => (b.live - a.live) || byDial(a, b)), now = heard.filter(h => h.live);
   $("#m-now-n").textContent = now.length ? `· ${now.length} in the last few minutes` : "";
+  $("#m-read").hidden = !assignOf("fm") || !now.some(h => h.mode === "wfm" && !h.station);
   const md = h => ({type: h.type, mode: h.mode, decoder: h.decoder, mhz: h.mhz, label: h.label, what: "", playable: h.type !== "video" && (h.receivers || []).length > 0});
   const name = h => h.station ? h.station.title : h.label, says = h => h.station && h.station.line ? `${nowS() - h.station.line_ts > DEC_STALE_S ? "earlier: " : ""}${h.station.line}` : "";
   put($("#m-now"), now.length ? now.map(h => `<div class="mcard ${h.type}"><b>${h.type === "video" ? "" : MEDIA_ICON[h.type] + " "}${esc(name(h))}</b>${says(h) ? `

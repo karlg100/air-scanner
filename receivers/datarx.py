@@ -26,7 +26,7 @@ def samples(rec):
     return a.view(np.complex64)
 
 
-def _listener(module, windows, rate, look_s=None, every_s=0, available=None):
+def _listener(module, windows, rate, look_s=None, every_s=0, available=None, schedule=None):
     """fn(rx, band, seconds, state) records, fn.decode(recordings, state) decodes in the decoder process while the receiver sweeps on."""
     def listen(rx, band, seconds, state=None):
         state = state if state is not None else {}; each = look_s or seconds; out = []
@@ -45,6 +45,7 @@ def _listener(module, windows, rate, look_s=None, every_s=0, available=None):
         return out
     listen.decode = decode; listen.every_s = every_s
     if available: listen.available = available
+    if schedule: listen.schedule = schedule
     return listen
 
 
@@ -62,7 +63,7 @@ LISTENERS = [
     ("pager", "pagers", _listener(pager, [929.95, 931.05], 2.4e6, LOOK_S, every_s=1800)),
     ("ism915", "LoRa", _listener(lora, LORA, 2.4e6, 5.0, every_s=180, available=fast)),
     ("marine", "AIS", _listener(ais, [162.0], 250e3, every_s=600)),
-    ("airband", "ACARS", _listener(acars, [130.6], 2.4e6, LOOK_S, every_s=120)),
+    ("airband", "ACARS", _listener(acars, [130.6], 2.4e6, LOOK_S, schedule=("acars_s", "acars_every_s"))),
 ]
 
 

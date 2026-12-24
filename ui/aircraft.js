@@ -43,8 +43,9 @@ if (typeof DEC_VIEW !== "undefined") DEC_VIEW.aircraft = DEC_VIEW_AIRCRAFT;
 
 function acHead(){
   const n = AC.items.filter(a => nowS() - a.last < AC_NOW).length, p = AC.items.filter(a => a.lat != null).length, S = AC.st;
+  AC.el.querySelector(".acmap").classList.toggle("nomap", !p);                                  // nothing to place: leave the room to the list
   put($("#ac-n"), `${n} aircraft now`);
-  put($("#ac-note"), `${p} on the map${AC.items.length > n ? `, ${AC.items.length} in this window` : ""}` + (S && !AC.live && S.band_rx && +S.listen_s ? ` · listens ${S.listen_s} s every ${S.every_s} s` : "") + (S && !S.home ? " · set the scanner's position under Recordings to see distances" : ""));
+  put($("#ac-note"), `${p ? `${p} on the map` : "none has sent its position yet"}${AC.items.length > n ? `, ${AC.items.length} in this window` : ""}` + (S && !AC.live && S.band_rx && +S.listen_s ? ` · listens ${S.listen_s} s every ${S.every_s} s` : "") + (S && !S.home ? " · set the scanner's position under Recordings to see distances" : ""));
   const b = $("#ac-live"); if (!b) return;
   b.hidden = !S || !S.receivers.length; b.classList.toggle("go", !AC.live);
   put(b, AC.live ? "Stop watching live" : "Watch live"); b.title = AC.live ? "Go back to sweeping the other bands" : "The receiver stays on 1090 MHz while this is open; its other bands wait";

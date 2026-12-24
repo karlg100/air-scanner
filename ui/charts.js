@@ -125,10 +125,10 @@ function take(X_, D, [b0, b1], t0, now){
   for (const [b, v] of rows) if (v.length === W) { X_.data.set(v, b * W); X_.has[b] = 1; }
   for (let b = Math.max(0, b0); b < Math.min(b1, X_.H); b++) if ((X_.b0 + b + 1) * X_.bw < now - 3) X_.got[b] = 1;     // rows still filling are asked for again
   if (!rows.length) return paint(X_, b0, b1);
-  // rows further apart than this are an outage, not just a band swept every few seconds
+  // rows further apart than this are an outage, not just a band swept now and then or a receiver that pauses its sweeps to listen
   const at = []; for (let b = 0; b < X_.H; b++) if (X_.has[b]) at.push(b);
   const d = at.slice(1).map((b, i) => b - at[i]).sort((p, q) => p - q);
-  const gap = Math.max((d[d.length >> 1] || 1) * 3, Math.ceil(SPAN / X_.bw / 150)), regap = gap !== X_.gap; X_.gap = gap;
+  const gap = Math.max((d[d.length >> 1] || 1) * 3, Math.ceil((d[Math.floor(d.length * .9)] || 1) * 1.5), Math.ceil(SPAN / X_.bw / 150)), regap = gap !== X_.gap; X_.gap = gap;
   if (levels(X_) || regap || first) paint(X_, 0, X_.H); else paint(X_, b0 - gap, b1 + gap);
 }
 // Colour scale from the 2nd to the 99.8th percentile. Kept while it still fits, so the picture doesn't pulse.
