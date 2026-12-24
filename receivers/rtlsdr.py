@@ -174,6 +174,11 @@ class RtlSdrDriver(Driver):
                           "HF (0.1-65 MHz) instead of VHF/UHF. 0 = none. An RTL-SDR Blog V4 has HF built in and needs none."),
                 dict(key="raw_every", label="Raw I/Q captures per sweep", type="number", default=2, min=0, max=10,
                      help="Captures for burst analysis and decoders in each assigned band. 0 turns them off."),
+                dict(key="radio_s", label="Radio station listen time (s)", type="number", default=12, min=0, max=60,
+                     help="When the FM band is assigned here, sweeping pauses to record 2 MHz of it for this long, and every station in it is read: "
+                          "name, call sign, song (RDS, and HD Radio if nrsc5 is installed). Under 12 s counts as 12. 0 turns it off."),
+                dict(key="radio_every_s", label="Read radio stations every (s)", type="number", default=90, min=15, max=3600,
+                     help="One 2 MHz part of the FM band per turn, 10 parts in all; parts without stations come up less often."),
                 dict(key="listen_s", label="rtl_433 listen time (s)", type="number", default=10, min=0, max=60,
                      help="Sweeping pauses while the dongle listens continuously on 433.92 / 868.3 / 915 MHz and rtl_433 decodes sensors, remotes and meters (needs rtl_433: sudo apt install rtl-433). 0 turns it off."),
                 dict(key="listen_gain", label="rtl_433 listen gain (dB)", type="number", default=49.6, min=0, max=50, step=0.1,

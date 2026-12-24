@@ -79,6 +79,7 @@ Each endpoint clamps the window to its own limits.
 | `POST /api/station` | JSON `{lat?, lon?, sats?, min_el?}` | The Pi's location (kept in its database only) and automatic weather-satellite recording |
 | `POST /api/pictures/delete` | JSON `{id}` | Delete a picture |
 | `POST /api/audio/stop` | JSON `{id?}` | Stop playing |
+| `POST /api/listen/now` | `{band: "fm", turns: 10}` | Read every radio station now instead of waiting for its turn (needs the band assigned to a receiver) |
 | `POST /api/custom-range` | JSON `{label, lo, hi, step?, receiver?}` | Add your own band (key `u1`, `u2`…), optionally swept by `receiver` from its next cycle. Refused when no receiver here tunes it |
 | `POST /api/custom-range/delete` | JSON `{key}` | Remove a custom range and stop sweeping it |
 | `POST /api/tokens` | JSON `{name, scope}` | Make an MCP API token; `scope` `full` or `read`. The response has the `token`, shown this once. Refused (403) from another site's page. |
