@@ -136,7 +136,9 @@ position, altitude, speed, direction, climb, squawk and emergencies. The Decoded
 - **Watch live** keeps the receiver on 1090 MHz while you look, with a new position every 5 seconds. Its other bands wait. Otherwise it
   listens 4 s every 30 s (**Aircraft listen time** and **every** in the receiver's settings; 0 turns it off). Positions and speeds are
   sent twice a second, callsigns every 5 s, so a callsign can take a few turns to appear.
-- **Not every aircraft has a position:** some small ones only answer radars, or use 978 MHz (US). Tail numbers are worked out from
+- **978 MHz (US):** many small aircraft use it instead of 1090 MHz, so the receiver also listens there, 3 s every 2 minutes. Ground
+  stations send weather for pilots on it: airport weather, forecasts, winds, pilot reports. A station must be in line of sight.
+- **Not every aircraft has a position:** some small ones only answer radars. Tail numbers are worked out from
   the address for US and Canadian aircraft.
 - **Antenna:** 1090 MHz travels in straight lines, so height and a view of the sky matter most. A quarter wave is 6.9 cm.
 

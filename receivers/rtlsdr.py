@@ -190,7 +190,10 @@ class RtlSdrDriver(Driver):
                 dict(key="air_s", label="Aircraft listen time (s)", type="number", default=4, min=0, max=60,
                      help="While the 1090 MHz band is assigned: sweeping pauses while the dongle receives aircraft (callsign, position, altitude, speed). 0 turns it off."),
                 dict(key="air_every_s", label="Aircraft listen every (s)", type="number", default=30, min=5, max=3600,
-                     help="Apart from the sensor bands' turns. More often gives smoother tracks and slower sweeps.")]
+                     help="Apart from the sensor bands' turns. More often gives smoother tracks and slower sweeps."),
+                dict(key="uat_s", label="978 MHz aircraft listen time (s)", type="number", default=3, min=0, max=60,
+                     help="US only, while the 1090 MHz band is assigned: small aircraft that use 978 MHz, and weather for pilots from ground stations. 0 turns it off."),
+                dict(key="uat_every_s", label="978 MHz aircraft listen every (s)", type="number", default=120, min=5, max=3600)]
 
 
 class RtlSdrReceiver(Receiver):

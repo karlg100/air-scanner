@@ -114,7 +114,8 @@ or repeating signals show clearly. Very rare short bursts can be missed.
   the band's "Decoded" list shows the devices. install.sh installs the packaged `rtl-433` and builds a current one with
   `scripts/build-rtl433.sh` (`tools/rtl_433`), which is used first because it knows more devices. Other decoders can plug in
   the same way ([plugins.md](plugins.md#listeners)).
-- **Aircraft:** while 1090 MHz is assigned to it, the dongle receives aircraft for `air_s` (4 s) every `air_every_s` (30 s); see
+- **Aircraft:** while 1090 MHz is assigned to it, the dongle receives aircraft for `air_s` (4 s) every `air_every_s` (30 s), and on 978 MHz for
+  `uat_s` (3 s) every `uat_every_s` (120 s; set `uat_s` to 0 outside the US); see
   [the user guide](user-guide.md#aircraft).
 - **USB reset:** the card's **USB reset** re-enumerates the dongle (it has no reset line of its own).
 

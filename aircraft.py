@@ -120,7 +120,7 @@ class Tracker:
         if e is None:
             if not proof: return None
             e = self.ac[a] = dict(first=ts, last=ts, n=0, v={}, cpr={}, pos=None, hint=None, maybe={}, proved=False, level=None, snr=None)
-        e["last"] = ts; e["n"] += 1; e["proved"] = e["proved"] or proof
+        e["last"] = ts; e["n"] += 1; e["proved"] = e["proved"] or proof; e["freq"] = modes.FREQ
         if level is not None: e["level"] = max(level, e["level"]) if e["level"] is not None else level
         if snr is not None: e["snr"] = max(snr, e["snr"]) if e["snr"] is not None else snr
         for k in KEEP:
@@ -128,6 +128,18 @@ class Tracker:
             if not proof and not self._agrees(e, k, p[k], ts): continue
             e["v"][k] = (p[k], ts)
         if "cpr" in p: self._place(e, p["cpr"], p["on_ground"], ts)
+        return a
+
+    def say(self, p, ts, level=None, freq=modes.FREQ):
+        """Take in what an aircraft said elsewhere (uat.parse): proved, and with a whole position in `pos`."""
+        a = p.get("icao")
+        if not a: return None
+        e = self.ac.setdefault(a, dict(first=ts, last=ts, n=0, v={}, cpr={}, pos=None, hint=None, maybe={}, proved=True, level=None, snr=None))
+        e["last"] = ts; e["n"] += 1; e["freq"] = freq
+        if level is not None: e["level"] = max(level, e["level"]) if e["level"] is not None else level
+        for k in KEEP:
+            if k in p: e["v"][k] = (p[k], ts)
+        if p.get("pos"): e["pos"] = (*p["pos"], ts); e["hint"] = None
         return a
 
     def _agrees(self, e, k, val, ts):
@@ -159,9 +171,9 @@ class Tracker:
     def forget(self, now):
         for a in [a for a, e in self.ac.items() if now - e["last"] > FORGET_S]: del self.ac[a]
 
-    def report(self, since):
-        """What to store for every aircraft heard since `since`, in decoded.store's form."""
-        return [item(a, e) for a, e in self.ac.items() if e["last"] >= since and e["n"] >= 2]
+    def report(self, since, least=2):
+        """What to store for every aircraft heard since `since`, in decoded.store's form. `least`: messages needed."""
+        return [item(a, e) for a, e in self.ac.items() if e["last"] >= since and e["n"] >= least]
 
 
 def item(a, e):
@@ -170,7 +182,7 @@ def item(a, e):
     alert = v.get("emergency") or modes.SQUAWK_ALERT.get(v.get("squawk"))
     if alert: v["emergency"] = alert
     reg, land, line = registration(a), country(a), airline(v.get("callsign"))
-    d = dict(ts=now, freq_mhz=modes.FREQ, kind="aircraft", model="Aircraft", id=a, title=v.get("callsign") or reg or a, line=brief(v),
+    d = dict(ts=now, freq_mhz=e.get("freq", modes.FREQ), kind="aircraft", model="Aircraft", id=a, title=v.get("callsign") or reg or a, line=brief(v),
              rssi=e["level"], snr=e["snr"], data=dict(v, messages=e["n"], **{k: x for k, x in (("registration", reg), ("country", land), ("airline", line)) if x}))
     f = {}
     if alert: f["Emergency"] = alert
