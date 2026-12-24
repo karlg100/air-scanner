@@ -90,6 +90,8 @@ def describe(kind, i):
     if i.get("emergency"): out.append("EMERGENCY")
     if i.get("control"): out.append("control channel")
     if i.get("system"): out.append(f"system {i['system']}" + (f" site {i['site']}" if i.get("site") else ""))
+    if i.get("grants"):
+        G = list(i["grants"]); out.append("calls on talkgroup" + ("s " if len(G) > 1 else " ") + ", ".join(map(str, G[-6:])))
     if i.get("tg") is not None: out.append(f"talkgroup {i['tg']}")
     if i.get("to") is not None: out.append(f"to radio {i['to']}")
     if i.get("unit"): out.append(f"radio {i['unit']}")

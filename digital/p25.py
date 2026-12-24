@@ -58,7 +58,7 @@ class Decoder:
         k = np.arange(n); lv = s.read(t0, n, off, dev)[k % 36 != 35][56:]
         self.nacs[nac] = self.nacs.get(nac, 0) + 1; self.info["nac"] = f"{max(self.nacs, key=self.nacs.get):03X}"
         if duid == TSDU: n = self._control(lv)
-        elif duid == HDU: self._header(dibits(lv))
+        elif duid == HDU: self._header(dibits(lv)); self.heard = t0 + SIZE[HDU] * SPS        # the voice after it is the same call
         elif duid in (LDU1, LDU2): self._ldu(dibits(lv), duid, t0, out)
         else: self._end(dibits(lv), duid)
         self.next = t0 + n * SPS

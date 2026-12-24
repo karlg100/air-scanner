@@ -76,10 +76,29 @@ def test_dmr_says_who_is_talking():
         assert i["to" if k.get("private") else "tg"] == 91
 
 
+def test_two_dmr_calls_at_once_keep_their_own_numbers():
+    a, b = TX.dmr_call(91, 3101, frames=6), TX.dmr_call(92, 3102, frames=6, slot=2); x = []
+    for i in range(0, len(a), 288): x += a[i:i + 144] + b[i + 144:i + 288]
+    seen = set(); d = next(m for m in digital.modes() if m.NAME == "DMR").Decoder()
+    y = TX.modulate(x, FS, "dmr") / 5000
+    for i in range(0, len(y), 256):
+        d.feed(y[i:i + 256]); v = d.info
+        if v.get("unit"): seen.add((v.get("slot"), v.get("tg"), v["unit"], tuple(v["units"])))
+    assert seen and seen <= {(1, 91, 3101, (3101,)), (2, 92, 3102, (3102,))}
+
+
+def test_short_second_call_is_heard():
+    """After a pause, a header that says "clear" counts for the voice that follows it, even if that is a single stretch."""
+    s, pcm = hear(TX.p25_call(0x37F, 1001, 4021, VOWEL) + [0] * 3360 + TX.p25_call(0x37F, 1001, 4022, VOWEL[:9]), "p25")
+    assert len(pcm) == int(54 * 0.02 * FS) + int(9 * 0.02 * FS) and s.info["units"] == [4021, 4022]
+
+
 def test_control_channel():
     m = [(0x3B, 0xBEE00 << 36 | 0x1A2 << 24), (0x3D, 1 << 60 | 100 << 32 | int(851.00625e6 / 5)), (0, 0x1010 << 40 | 501 << 24 | 77)]
     s, _ = hear(TX.p25_control(0x1C2, m) * 8, "p25", 0.08); i = s.info
     assert i["control"] and i["system"] == "BEE00-1A2" and i["grants"][501] == {"mhz": 851.20625, "unit": 77, "enc": False}
+    import follow
+    assert follow.public(i)["grants"] == [{"mhz": 851.20625, "unit": 77, "enc": False, "tg": 501}] and "calls on talkgroup 501" in digital.describe("P25", i)
 
 
 def test_listening_swaps_the_buzz_for_speech():

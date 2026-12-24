@@ -79,7 +79,9 @@ REST = {"digital": 5, "other tone": 5, "encrypted": 15, "data": 30, "control": 9
 
 def public(i):
     """What to show and store of a digital call."""
-    return {k: i[k] for k in ("nac", "cc", "slot", "tg", "to", "unit", "units", "enc", "alg", "emergency", "control", "system", "site", "voice") if i.get(k) is not None}
+    out = {k: i[k] for k in ("nac", "cc", "slot", "tg", "to", "unit", "units", "enc", "alg", "emergency", "control", "system", "site", "voice") if i.get(k) is not None}
+    if i.get("grants"): out["grants"] = [dict(g, tg=tg) for tg, g in i["grants"].items()]          # calls a control channel announced
+    return out
 
 
 class Follower:
