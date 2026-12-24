@@ -135,23 +135,35 @@ Then:
   waterfall show that.
 - Below about 10 dB SNR, bursts come out as "unknown modulation".
 
-## Bands without a dedicated classifier
+## The `classifiers/` folder
 
-The classifier knows 2.4 GHz, 5 GHz, DECT and n41 in detail. Every other band (the sub-GHz ISM bands, ADS-B, a focus
-range away from 2.4/5 GHz, bands a plugin adds) goes through `classify.generic_band()`:
+After its own 2.4 GHz, 5 GHz, DECT and n41 rules, `classify()` runs every file in `classifiers/`, in `ORDER`. A finding
+claims its frequencies, so later files only see what's left.
 
-- **Finding signals:** bins whose peak-hold stays 8 dB or more over the band's floor (20th percentile of the median
-  spectrum), joined into signals with a centre, a width, the fraction of sweeps they appear in, and whether they're
-  steady (peak ≈ average) or bursty.
-- **Naming them:** a signal matching the band's list of expected signals (`known` in `bands.add_band`: 433.92 MHz
-  remotes and sensors, Z-Wave, ADS-B, NOAA Weather Radio channels, AIS, marine channel 16, ACARS, FRS/MURS channels...)
-  gets that name, as **likely**. Labels can be templates: `{f}` is the peak frequency ("FM station 98.5 MHz") and `{tvch}`
-  the US TV channel ("Digital TV channel 15"). A steady line a few bins wide is
-  a **continuous narrowband carrier**. Anything else is an **unidentified signal**, with its measurements as evidence.
-- **Plugin classifiers** (`api.add_classifier(band, fn)`) run after the built-in logic for their band, and their
-  detections join the list.
-- **I/Q:** **Capture I/Q** and raw captures work in every band: burst inventory plus any decoder a plugin registered
-  for the band.
+| File | Finds |
+| --- | --- |
+| `spurs.py` | harmonics of the receiver's own crystal (28.8 MHz in an RTL-SDR) and of the boards beside it (40 and 48 MHz) |
+| `combs.py` | evenly spaced steady lines, as one finding: a switching supply or a clock. Bursts on top of them are still reported |
+| `blocks.py` | wide flat blocks with steep sides: LTE and 5G downlinks, also when they run into the band's edge |
+| `wifi5_occasional.py` | 5 GHz channels in use in only a few percent of the sweeps |
+| `zigbee_sparse.py` | 2 MHz bursts on an 802.15.4 channel in a few percent of the sweeps, and not beside it |
+| `pcs.py` | US phones' uplink in the DECT band |
+| `signals.py` | every other signal, steady or bursty |
+
+**How signals are measured** (`classifiers.Stats`): each bin against its own surroundings, twice.
+- **Steady:** the average spectrum against a sliding local floor. This finds weak stations and carriers whose peaks don't
+  stand out, because peak-hold noise alone sits 8–14 dB above the average.
+- **Bursts:** each sweep's peak-hold against the bin's usual level. The threshold follows the band's measured noise (6 sigma,
+  at least 5 dB). Two sweeps, or 2% of them, are enough; one is enough for a loud burst more than a bin wide.
+
+**How they're named** (`classifiers/bandplan.py`): the band's own `known` list, then the channels picked on the Police &
+Fire page, then every other band's list and a table of services, narrowest first. A custom range over 462 MHz knows about
+FRS that way. The country comes from the location set for channels or satellite passes, and keeps EU names out of the US
+and the other way round. Without a location, country-specific names are left out unless the band itself is that country's.
+A label ending in "?" is a guess from the frequency alone.
+
+**Adding one:** put a file in `classifiers/` with `applies(c)` and `find(c)`; the docstring of `classifiers/__init__.py`
+describes the context `c`. A plugin can do the same with `api.add_classifier(band, fn)`.
 
 ## 902–928 MHz: meters, LoRa, mesh networks and Wi-Fi HaLow
 
@@ -159,7 +171,7 @@ A single sweep can't show a frequency-hopping network: it lights a different nar
 `classify.ism900()` looks across the window's sweeps instead. A hit is a bin 12 dB or more over that sweep's own
 peak-hold median; lower thresholds let RTL-SDR noise fake a hopping pattern.
 
-- **Hopping:** many different narrow channels (≤ 400 kHz), each lit now and then, spread over 2 MHz or more. Always-on
+- **Hopping:** many different narrow channels (≤ 700 kHz; the two tones of a wide FSK burst count as one channel), each lit now and then, spread over 2 MHz or more. Always-on
   carriers are left out. The pattern is then named from its grid and widths:
   - **LoRa / LoRaWAN / Meshtastic** if the channels sit on LoRaWAN's US uplink grid (902.3 + 0.2 n MHz) at 125 kHz chirp widths;
   - **utility meters, ERT-style** if they're narrow and within 910–920 MHz (Itron ERT gas, water and electric meters;

@@ -2,6 +2,16 @@
 
 The full narrative, with measurements and dead ends, is in [docs/history.md](docs/history.md).
 
+## Unreleased
+- **Classifiers find what they were missing on every band.** Each signal is now measured against its own surroundings
+  instead of one floor for the whole band:
+  - weak FM stations, NOAA Weather Radio and pagers show up; a run of stations is no longer one 4 MHz wide "station";
+  - 5 GHz networks that are only busy now and then, and Zigbee networks a sweep rarely catches;
+  - interference combs and crystal spurs are one labelled finding each, not a list of carriers;
+  - LTE carriers in the sub-GHz bands, and US phones in the DECT band. EU DECT labels no longer appear in the US;
+  - one decoded meter no longer renames a whole hopping network.
+- **Modular:** new classifiers are files in `classifiers/` (see `docs/identification.md`).
+
 ## v1.1.0 — 2026-12-24
 **Updating a Pi that runs v1.0.0:** run `scripts/install.sh` once instead of `scripts/deploy.sh`. It replaces the two capture
 services with `airscan-rx` and installs librtlsdr, rtl_433 and the new Python packages. History and settings are kept.

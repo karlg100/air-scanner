@@ -30,10 +30,10 @@ jobs:
           curl -fsSL -o tests/data/acurite_00275rm_ext.cu8 \
             https://raw.githubusercontent.com/merbanan/rtl_433_tests/master/tests/acurite/Acurite_00275rm/ext.cu8 || true
       - name: Compile every Python file
-        run: python -m compileall -q *.py receivers tools scripts tests
+        run: python -m compileall -q *.py receivers classifiers tools scripts tests
       - name: Pyflakes (undefined names and other real errors)
         run: |
-          python -m pyflakes *.py receivers tools scripts tests | grep -E "undefined name|syntax|invalid|referenced before assignment" && exit 1 || true
+          python -m pyflakes *.py receivers classifiers tools scripts tests | grep -E "undefined name|syntax|invalid|referenced before assignment" && exit 1 || true
       - name: Shellcheck
         run: shellcheck -S warning scripts/*.sh tools/*.sh radio.sh
       - name: Unit tests
