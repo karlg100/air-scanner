@@ -486,26 +486,10 @@ class Worker:
         secs = float(self.settings.get("listen_s") or 0); every = float(self.settings.get("listen_every_s") or 60)
         L = self.listen_state
         if not secs or time.monotonic() - L["last"] < every: return
-        jobs = [j for j in self.listeners(mine) if not getattr(j[2], "schedule", None)]
+        jobs = [(b, name, fn) for b in mine for name, fn in receivers.LISTENERS.get(b, [])
+                if getattr(fn, "available", lambda: True)()]
         if not jobs: return
         b, name, fn = jobs[L["i"] % len(jobs)]; L["i"] += 1; L["last"] = time.monotonic()
-        self.listen_to(b, name, fn, secs)
-
-    def listeners(self, mine):
-        return [(b, name, fn) for b in mine for name, fn in receivers.LISTENERS.get(b, []) if getattr(fn, "available", lambda: True)()]
-
-    def listen_scheduled(self, mine):
-        """Listeners with a schedule of their own (fn.schedule: the settings for how long and how often), when they're due.
-        Asked between bands too: with many bands a cycle takes longer than aircraft can wait."""
-        for b, name, fn in self.listeners(mine):
-            sch = getattr(fn, "schedule", None)
-            if not sch: continue
-            secs, every = (float(self.settings.get(k) or 0) for k in sch); last = self.listen_state.get(name, float("-inf"))
-            if not secs or time.monotonic() - last < every or self.wanted(): continue
-            self.listen_state[name] = time.monotonic()
-            self.listen_to(b, name, fn, secs)
-
-    def listen_to(self, b, name, fn, secs):
         g0 = getattr(self.rx, "gain", None); lg = self.settings.get("listen_gain", 49.6)
         rtl433.learn(unknowns.rules(self.db))
         hush = BD.BANDS[b]["f_lo"] < SCREEN_NOISE_MHZ
@@ -854,7 +838,6 @@ class Worker:
             times[band] = round(time.monotonic() - t_b, 2)
             if band == "wifi5": self.sched.update_busy5(x)
             self.capture_unknown(band, x)
-            self.listen_scheduled(mine)
         self.ctx.bands = mine
         replaced = False
         for job in self.rx.jobs():
