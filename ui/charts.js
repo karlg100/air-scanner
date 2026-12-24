@@ -67,7 +67,7 @@ function crop(){
 }
 function newTex(){
   const bw = binS(), [a, b] = win(), m = SPAN * (SPAN > 90000 ? .3 : 1);
-  return {key: texKey(), band: BAND, kind: KIND, bw, b0: Math.floor((a - m) / bw), H: Math.ceil((b - a + 2 * m) / bw), W: 0, crop: crop(), data: null, lo: 0, hi: 60, gap: 4};
+  return {key: texKey(), band: BAND, kind: KIND, bw, b0: Math.floor((a - m) / bw), H: Math.ceil((b - a + 2 * m) / bw), W: 0, asked: 0, crop: crop(), data: null, lo: 0, hi: 60, gap: 4};
 }
 function alloc(X_, W){ X_.W = W; X_.data = new Uint8Array(X_.H * W).fill(255); X_.has = new Uint8Array(X_.H); X_.got = new Uint8Array(X_.H);
   X_.cv = document.createElement("canvas"); X_.cv.width = W; X_.cv.height = X_.H; X_.g = X_.cv.getContext("2d"); }
@@ -97,17 +97,19 @@ async function ensure(tail){
   const seek = (hi, lo) => { let e = hi; while (e >= lo && got[e]) e--; if (e < lo) return null; let s = e; while (s > lo && !got[s - 1] && e - s < most) s--; return [s, e + 1]; };
   const seekUp = (lo, hi) => { let s = lo; while (s <= hi && got[s]) s++; if (s > hi) return null; let e = s + 1; while (e <= hi && !got[e] && e - s < most) e++; return [s, e]; };
   let r = seek(vb, va);
-  if (r && !tail && r[0] >= last - 1 && X_.data && X_.has[r[0]]) r = null;          // only the newest, still filling row: leave it to the timer
+  // the newest rows are still filling: once asked for they are left to the timer, and what's older on screen comes next
+  if (r && !tail && r[0] > last - 2 - Math.ceil(3 / X_.bw) && X_.b0 + r[0] < X_.asked) r = seek(r[0] - 1, va);
   if (!r) r = seek(va - 1, Math.max(0, bin(a - m), bin(nowS() - KEEP_S))) || (vb < last ? seekUp(vb + 1, Math.min(last, bin(b + m))) : null);
   if (!r) { $("#plot").classList.remove("loading"); return; }
-  const ctl = new AbortController(), me = loading = {key, ctl}, now = nowS(), t0 = (X_.b0 + r[0]) * X_.bw, t1 = (X_.b0 + r[1]) * X_.bw;
+  const base = X_.b0, ctl = new AbortController(), me = loading = {key, ctl}, now = nowS(), t0 = (X_.b0 + r[0]) * X_.bw, t1 = (X_.b0 + r[1]) * X_.bw;
   if (r[1] - r[0] > 20) $("#plot").classList.add("loading");
   try {
     const cols = clamp(Math.round((G.x1 - G.x0) * Math.min(G.dpr, 1.5)), 300, 1600);
     const res = await fetch(`/api/waterfall?band=${X_.band}&t0=${t0.toFixed(3)}&t1=${t1.toFixed(3)}&rows=${r[1] - r[0]}&kind=${X_.kind}&cols=${cols}` + (X_.crop ? `&f0=${X_.crop[0]}&f1=${X_.crop[1]}` : ""), {signal: ctl.signal});
     if (!res.ok) throw new Error(res.status);
     const D = await res.json(); if (loading !== me) return;
-    loadErr = 0; take(X_, D, r, t0, now);
+    r = r.map(b => b + base - X_.b0);                        // panning meanwhile may have moved the texture
+    loadErr = 0; X_.asked = Math.max(X_.asked, X_.b0 + r[1]); take(X_, D, r, t0, now);
     if (texKey() === key) { if (T !== X_) T = X_; TEX.delete(key); TEX.set(key, X_); while (TEX.size > 6) TEX.delete(TEX.keys().next().value); }
     if (!isLive()) viewSpec(); showEmpty(); draw();
     loading = null; setTimeout(ensure, 0);
@@ -121,7 +123,7 @@ function take(X_, D, [b0, b1], t0, now){
   const first = !X_.data || X_.W !== W && rows.length; if (first) alloc(X_, W);
   if (D.step) { X_.f_lo = D.f_lo; X_.step = D.step; } else if (!X_.step || first) { const B = bandOf(X_.band); X_.f_lo = B.f_lo; X_.step = B.step; }
   for (const [b, v] of rows) if (v.length === W) { X_.data.set(v, b * W); X_.has[b] = 1; }
-  for (let b = b0; b < b1; b++) if ((X_.b0 + b + 1) * X_.bw < now - 3) X_.got[b] = 1;     // rows still filling are asked for again
+  for (let b = Math.max(0, b0); b < Math.min(b1, X_.H); b++) if ((X_.b0 + b + 1) * X_.bw < now - 3) X_.got[b] = 1;     // rows still filling are asked for again
   if (!rows.length) return paint(X_, b0, b1);
   // rows further apart than this are an outage, not just a band swept every few seconds
   const at = []; for (let b = 0; b < X_.H; b++) if (X_.has[b]) at.push(b);

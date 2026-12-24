@@ -2588,7 +2588,8 @@ class H(BaseHTTPRequestHandler):
                 elif u.path == "/api/waterfall":
                     band = q.get("band", "wifi")
                     if band not in BD.BANDS and band != "focus": return self.send(400, "bad band", "text/plain")
-                    t0, t1 = win_of(q, 3600)
+                    # a window given exactly is kept, even if it ends in the future: its rows are the page's time grid
+                    t0, t1 = sorted((float(q["t0"]), float(q["t1"]))) if "t0" in q and "t1" in q else win_of(q, 3600)
                     res = waterfall(c, t0, t1, min(max(int(q.get("rows", 300)), 1), 2000), q.get("kind", "max"), band)
                     res = wf_crop(res, band, q)
                 elif u.path == "/api/latest":
