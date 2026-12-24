@@ -23,6 +23,7 @@ if HERE not in sys.path: sys.path.insert(0, HERE)
 import bands as BD
 import rawjobs
 import receivers
+import screenctl
 import unknowns
 from receivers import hostdsp, rtl433
 from receivers.base import DeviceGone, NotAnswering, COMMON_SETTINGS
@@ -39,6 +40,8 @@ BB_KEEP = int(os.environ.get("AIRSCAN_BASEBAND_KEEP", "3"))        # recordings 
 IQ_KEEP = 40
 MIN_CYCLE_S = float(os.environ.get("AIRSCAN_MIN_CYCLE_S", "2"))   # fast receivers: don't sweep (and write) more often than this
 MAX_FAILS = 6                                                        # present but not answering this often: exit, get restarted
+SCREEN_NOISE_MHZ = 450.0                                             # below this, the touchscreen's redraws are heard while listening
+HUSH_LEAD_S = 0.7                                                    # the touchscreen looks for a hold every 0.5 s; a redraw takes 0.1
 GENERIC = ("dwell_ms", "extra_every", "raw_every")
 
 log = logging.getLogger("airscan")
@@ -488,10 +491,13 @@ class Worker:
         b, name, fn = jobs[L["i"] % len(jobs)]; L["i"] += 1; L["last"] = time.monotonic()
         g0 = getattr(self.rx, "gain", None); lg = self.settings.get("listen_gain", 49.6)
         rtl433.learn(unknowns.rules(self.db))
+        hush = BD.BANDS[b]["f_lo"] < SCREEN_NOISE_MHZ
         try:
+            if hush: screenctl.hold(os.path.dirname(DB_PATH), self.dev, secs + 5); time.sleep(HUSH_LEAD_S)     # let a redraw finish
             if g0 is not None and lg not in (None, ""): self.rx.set_gain(float(lg))
             decs = fn(self.rx, b, secs)
         finally:
+            if hush: screenctl.release(os.path.dirname(DB_PATH), self.dev)
             if g0 is not None: self.rx.set_gain(g0)
             self.rx.set_bandwidth(self.rx.caps.bw_max)
         rtl433.store(self.db, self.dev, b, decs, source=name)

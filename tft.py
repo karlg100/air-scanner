@@ -22,6 +22,7 @@ W, H = 480, 320
 DATA_DIR = os.environ.get("AIRSCAN_DATA", os.path.expanduser("~/air-scanner/data"))
 STATE_FILE = os.path.join(DATA_DIR, "tft_state.json")
 CALIB_FILE = os.path.join(DATA_DIR, "touch_calib.json")
+TOUCH_AWAKE_S = 10                                   # keep redrawing this long after a touch, whatever else asks for quiet
 OUT = os.environ.get("AIRSCAN_TFT_OUT", "")          # "png:/path/prefix" for testing without hardware
 
 # ---------------- colours ----------------
@@ -237,6 +238,7 @@ class App:
         self.panel = None                 # None | "chans" | "more" | "confirm:<what>"
         self.confirm = None; self.toast = None; self.toast_t = 0
         self.screen_off = False; self.dirty = True
+        self.t_touch = -1e9; self.t_quiet = -1e9; self.quiet = False
         self.press = None                 # (x, y, t) of current touch-down
         self.cal_pts = None               # calibration in progress
         self.sdr_dismissed = None         # outage key the user dismissed
@@ -940,15 +942,25 @@ class App:
         try: screenctl.set_screen(on)          # both backlight signals (see screenctl.py)
         except Exception as e: print(f"tft: backlight: {e}", flush=True)
 
+    def keep_quiet(self):
+        """Skip redraws now? Each one is heard by an SDR beside the display (see screenctl.py): none while the screen is
+        dark (switched off here or on the web page) or while a receiver listens for sensors. A touch always gets a picture."""
+        now = time.monotonic()
+        if self.press or now - self.t_touch < TOUCH_AWAKE_S: return False
+        if now - self.t_quiet >= 0.5:
+            self.t_quiet = now; self.quiet = bool(screenctl.dark()) or screenctl.held(DATA_DIR)
+        return self.quiet
+
     def loop(self):
         last = 0
         while True:
             for kind, rx, ry in self.touch.events():
-                self.last_raw = (rx, ry)
+                self.last_raw = (rx, ry); self.t_touch = time.monotonic()
                 x, y = self.touch.map(rx, ry)
                 (self.on_down if kind == "down" else self.on_move if kind == "move" else self.on_up)(x, y)
             now = time.time()
-            if self.dirty and now - last > (0.08 if self.press else 0.25) or now - last > (1 if self.quiet_left() > 0 else 5):
+            due = self.dirty and now - last > (0.08 if self.press else 0.25) or now - last > (1 if self.quiet_left() > 0 else 5)
+            if due and not self.keep_quiet():
                 self.dirty = False; last = now; self.render()
             time.sleep(0.02)
 

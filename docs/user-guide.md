@@ -291,4 +291,6 @@ keeps recording, and a timer turns the radios back on even if the web server sto
   - reset zoom;
   - mark event;
   - receiver ON/OFF (ESP32, ESP32-C5).
+- **Standing still:** the picture pauses for a few seconds while the dongle listens for 315, 345 and 433 MHz sensors, because
+  redraws are radio noise to it. Touch the screen to wake it.
 - **Dialogs:** receiver-offline and new-board dialogs appear here too.
