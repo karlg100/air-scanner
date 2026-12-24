@@ -182,7 +182,19 @@ returns decodes as dicts with `model`, `id`, `freq_mhz`, `ts` and any readings. 
 and `web.py` marks the matching detections **decoded ✓**. Give the function an `available()` attribute if it depends
 on an external program.
 
-The built-in one is `receivers/rtl433.py`: it pipes the I/Q as cu8 into `rtl_433 -r cu8:- -F json` for the 433, 868
+Optional attributes of the function:
+
+| Attribute | Effect |
+| --- | --- |
+| `fn.schedule = ("air_s", "air_every_s")` | Its own clock instead of a turn in the shared rotation. Names two receiver settings: seconds per turn, and seconds between turns. 0 or missing turns it off. Checked between bands; it gives way to anyone who wants the receiver. |
+| `fn.gain = "own"` | It sets the gain itself. Otherwise the receiver's `listen_gain` is used. The sweep gain is restored either way. |
+| `fn.decode(recording, state)` | `fn(rx, band, seconds, state)` then only records and returns something picklable (or None), and `decode` makes the decodes in the decoder process. `state` is a JSON dict kept between turns; both may change it. |
+
+`receivers/radio.py` uses all three: it records 2 MHz of the FM band for 12 s, and the decoder process then reads the RDS
+(`rds.py`) and HD Radio (`nrsc5`, a separate GPL-3 program) of every station in it. `POST /api/listen/now {"band": "fm"}` runs a
+band's scheduled listeners turn after turn, at once.
+
+The first built-in one is `receivers/rtl433.py`: it pipes the I/Q as cu8 into `rtl_433 -r cu8:- -F json` for the 433, 868
 and 915 MHz bands. rtl_433 is GPL-2.0 and runs as a separate process, so nothing of it is linked in.
 
 ```python

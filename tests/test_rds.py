@@ -1,0 +1,148 @@
+"""RDS and HD Radio: a made-up FM station, from bits to the names on the page."""
+import os, sys, types
+
+import numpy as np
+import pytest
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import rds
+from receivers import radio
+
+PI = 0x54A8 + 0 * 676 + 1 * 26 + 2                 # WABC
+
+
+def group(a, b, c, d, cc="C"): return [rds.encode(w, o) for w, o in zip((a, b, c, d), ("A", "B", cc, "D"))]
+
+
+def station_bits(text="Now: Blue Train by John Coltrane", name="JAZZ 88 ", plus=((1, 5, 10), (4, 19, 13)), pi=PI, repeat=4):
+    """Name in 0A groups, text in 2A, the RadioText+ announcement in 3A and its tags in 11A."""
+    pty = 14 << 5; t = (text + "\r").ljust((len(text) + 4) // 4 * 4)[:64]; w = []
+    for _ in range(repeat):
+        for i in range(4): w += group(pi, 0 << 12 | pty | i, 0xE0E0, ord(name[2 * i]) << 8 | ord(name[2 * i + 1]))
+        w += group(pi, 3 << 12 | pty | 11 << 1, 0, rds.RTP_AID)
+        for i in range(len(t) // 4):
+            q = [ord(x) for x in t[4 * i:4 * i + 4]]; w += group(pi, 2 << 12 | pty | i, q[0] << 8 | q[1], q[2] << 8 | q[3])
+        (c1, s1, n1), (c2, s2, n2) = plus
+        v = 1 << 35 | c1 << 29 | s1 << 23 | (n1 - 1) << 17 | c2 << 11 | s2 << 5 | (n2 - 1)
+        w += group(pi, 11 << 12 | pty | v >> 32, v >> 16 & 0xFFFF, v & 0xFFFF)
+    return np.array([x >> k & 1 for x in w for k in range(25, -1, -1)], np.uint8)
+
+
+def fm_station(bits, fs=240e3, ppm=0.0, stereo=True, noise=0.0, seed=0):
+    """FM I/Q of a station playing a tone, with a pilot and RDS."""
+    n = int(len(bits) / rds.BITRATE * fs); t = np.arange(n) / fs * (1 + ppm * 1e-6)
+    d = np.cumsum(bits) % 2 * 2.0 - 1; i = np.minimum((t * rds.BITRATE).astype(int), len(d) - 1); half = (t * rds.BITRATE) % 1 < 0.5
+    b = d[i] * np.where(half, 1, -1); K = np.hanning(int(fs / rds.BITRATE / 3)); b = np.convolve(b, K / K.sum(), "same")
+    m = 0.4 * np.sin(2 * np.pi * 700 * t) + (0.09 * np.sin(2 * np.pi * 19e3 * t) if stereo else 0) + 0.05 * b * np.cos(2 * np.pi * 57e3 * t + 0.7)
+    r = np.random.default_rng(seed); z = np.exp(2j * np.pi * 75e3 * np.cumsum(m) / fs)
+    return (z + noise * (r.standard_normal(n) + 1j * r.standard_normal(n))).astype(np.complex64)
+
+
+def test_checksums():
+    # block A of a group for PI 0: only the offset word is left; and every single and double burst is repaired
+    assert rds.encode(0, "A") == rds.OFFSETS["A"]
+    g = rds.Groups(); w = rds.encode(0x1234, "B")
+    for e in [1 << i for i in range(26)] + [3 << i for i in range(25)]:
+        g.b = np.array([(w ^ e) >> k & 1 for k in range(25, -1, -1)], np.uint8); assert g._block(0, ("B",), True) == 0x1234 and g._block(0, ("B",), False) is None
+
+
+def test_call_signs():
+    assert rds.callsign(PI) == "WABC" and rds.callsign(0x9995) == "KUT" and rds.callsign(0x54A8 + 22 * 676 + 25 * 26 + 25) == "WWZZ"
+    assert rds.callsign(0x1ABC) is None and rds.callsign(0xB205) is None and rds.callsign(None) is None        # traffic-service and network codes
+
+
+@pytest.mark.parametrize("kw", [dict(), dict(ppm=60), dict(stereo=False), dict(noise=0.12)])
+def test_station_from_the_air(kw):
+    z = fm_station(station_bits(), **kw); R = rds.Receiver(240e3)
+    for i in range(0, len(z), 31000): R.feed(z[i:i + 31000])
+    f = R.station.fields()
+    assert (f["pi"], f["call"], f["name"], f["pty"]) == (f"{PI:04X}", "WABC", "JAZZ 88", "Jazz")
+    assert f["text"] == "Now: Blue Train by John Coltrane" and (f["title"], f["artist"]) == ("Blue Train", "John Coltrane")
+    assert rds.pilot_db(rds.Discriminator(240e3)(z), 240e3) > 20 or kw.get("stereo") is False
+
+
+def test_noise_is_not_a_station():
+    r = np.random.default_rng(3); z = (r.standard_normal(2400000) + 1j * r.standard_normal(2400000)).astype(np.complex64)
+    assert rds.pilot_db(rds.Discriminator(240e3)(z), 240e3) < radio.PILOT_MIN and not rds.Receiver(240e3).feed(z).station.fields()
+
+
+def test_new_text_replaces_the_old():
+    s = rds.Station(); g = rds.Groups(); s.feed(g.feed(station_bits("First song here", repeat=3))); assert s.text == "First song here"
+    s.feed(g.feed(station_bits("Another one now, longer", repeat=3))); assert s.text == "Another one now, longer"
+
+
+def recording(fc=89.0, fs=2.4e6):
+    """A 2.4 MS/s recording with two stations, 0.7 MHz below and 0.5 above the centre."""
+    out = None
+    for off, bits in ((-0.7e6, station_bits(repeat=6)), (0.5e6, station_bits("Weather at six", "WXYZ-FM ", pi=0x54A8 + 23 * 676 + 24 * 26 + 25, repeat=9))):
+        z = fm_station(bits); N = 240000 * (len(z) // 240000); Z = np.fft.fft(z[:N]); M = N * 10; Y = np.zeros(M, complex)
+        Y[(np.fft.fftfreq(N, 1 / N).astype(int) + int(off / fs * M)) % M] = Z; y = np.fft.ifft(Y) * 10
+        out = y if out is None else out[:min(len(out), M)] + y[:min(len(out), M)]
+    r = np.random.default_rng(1); y = 30 * out + r.standard_normal(len(out)) + 1j * r.standard_normal(len(out))
+    u = np.clip(np.stack([y.real, y.imag], 1) + 127.5, 0, 255).astype(np.uint8)
+    return dict(parts=[u[i:i + 131072] for i in range(0, len(u), 131072)], fs=fs, fc=fc, key="89", chans=[round(88.1 + 0.2 * i, 1) for i in range(10)], ts=1000.0)
+
+
+def test_every_station_of_a_recording(monkeypatch):
+    monkeypatch.setattr(radio, "nrsc5", lambda: None); state = {}
+    out = {o["id"]: o for o in radio.decode(recording(), state)}
+    assert sorted(out) == ["88.3", "89.5"] and state["windows"]["89"]["n"] == 2
+    assert out["88.3"]["title"] == "WABC JAZZ 88" and out["88.3"]["line"] == "John Coltrane, Blue Train" and out["88.3"]["ts"] == 1000.0
+    assert out["89.5"]["title"] == "WXYZ" and out["89.5"]["line"] == "Weather at six" and out["89.5"]["kind"] == "station"
+
+
+LOG = """18:26:48 Synchronized
+18:26:48 Station name: ABCD
+18:26:48 Country: AB, FCC facility ID: 21
+18:26:49 MER: 13.4 dB (lower), 12.4 dB (upper)
+18:26:49 Audio service 0: public, type: Rock, codec: 0, blend: 2, gain: 0 dB, delay: 96, latency: 8
+18:26:49 Audio service 1: public, type: None, codec: 0, blend: 0, gain: 0 dB, delay: 0, latency: 8
+18:26:49 Title: A Song: Part 2
+18:26:49 Artist: Somebody
+18:26:49 Station name: WXYZ-FM
+18:26:50 Station name: WXYZ-FM
+18:26:50 Slogan: The best
+"""
+
+
+def test_hd_radio(monkeypatch):
+    h = radio.hd_parse(LOG)
+    assert h["name"] == "WXYZ-FM" and "facility" not in h and h["title"] == "A Song: Part 2" and h["services"] == {0: "Rock", 1: ""} and h["mer"] == 13.4
+    monkeypatch.setattr(radio, "hd_run", lambda iq, n: h if n == 0 else dict(sync=True, services={}, title="Other", artist="Band"))
+    i = radio.item(95.7, dict(pi="1234", text="old text"), radio.hd_decode(np.ones(100, np.complex64)))
+    assert i["title"] == "WXYZ" and i["line"] == "Somebody, A Song: Part 2" and i["fields"]["HD2 now"] == "Band, Other" and i["fields"]["HD Radio"] == "HD1 Rock, HD2"
+    monkeypatch.setattr(radio, "hd_run", lambda iq, n: radio.hd_parse("")); assert radio.hd_decode(np.ones(100, np.complex64)) is None
+
+
+def test_turns_cover_the_band_and_skip_empty_parts():
+    W = radio.windows(); assert len(W) == 10 and W[0][0] == 89.0 and W[-1][1][-1] == 107.9
+    st = {}; now = 1e9; seen = []
+    for k in range(40):
+        w = radio.next_window(st, now); seen.append(w[0]); st["windows"][f"{w[0]:g}"] = dict(ts=now, n=0 if w[0] > 100 else 3); now += 90
+    assert len(set(seen[:10])) == 10 and all(seen[10:].count(w[0]) < 3 for w in W if w[0] > 100) and all(seen[10:].count(w[0]) >= 4 for w in W if w[0] < 100)
+
+
+def test_worker_runs_scheduled_listeners(tmp_path, monkeypatch):
+    """A listener on its own clock: outside the shared turns, off at 0, gives way, keeps its own gain, decoded in two steps."""
+    import scanner
+    monkeypatch.setattr(scanner, "DB_PATH", str(tmp_path / "a.db")); monkeypatch.setattr(scanner, "HUSH_LEAD_S", 0); db = scanner.open_db()
+    gains, ran = [], []
+    rx = types.SimpleNamespace(gain=20.0, caps=types.SimpleNamespace(bw_max=2), set_bandwidth=lambda b: None, set_gain=gains.append)
+    def fn(rx, b, secs, state): state["n"] = state.get("n", 0) + 1; ran.append(secs); return "recording"
+    fn.schedule = ("radio_s", "radio_every_s"); fn.gain = "own"
+    def decode(rec, state): assert rec == "recording"; state["d"] = state["n"]; return [dict(ts=1.0, freq_mhz=89.5, model="WXYZ", id="89.5", line="Song")]
+    fn.decode = decode; monkeypatch.setitem(scanner.receivers.LISTENERS, "fm", [("radio", fn)])
+    ctx = types.SimpleNamespace(pending=lambda: 0, submit=lambda f, *a: f(*a)); busy = [False]
+    w = types.SimpleNamespace(settings=dict(listen_s=5), listen_state=dict(i=0, last=-1e9), db=db, dev="rtl0", rx=rx, ctx=ctx, wanted=lambda: busy[0])
+    scanner.Worker.listen(w, ["fm"]); assert not ran                                     # its settings are missing: off
+    w.settings.update(radio_s=12, radio_every_s=90); busy[0] = True; scanner.Worker.listen(w, ["fm"]); assert not ran
+    busy[0] = False; scanner.Worker.listen(w, ["fm"]); scanner.Worker.listen_own(w, ["fm"]); assert ran == [12] and gains == [20.0]
+    assert scanner.meta_get(db, "listen:rtl0:fm:radio") == dict(n=1, d=1) and scanner.meta_get(db, "listen_stats")["rtl0:fm"]["decodes"] == 1
+    assert db.execute("SELECT source, freq, model, dev_id FROM decodes").fetchall() == [("radio", 89.5, "WXYZ", "89.5")]
+    scanner.meta_set(db, "listen_now", dict(band="fm", turns=3)); scanner.Worker.listen(w, ["fm"]); assert len(ran) == 4 and not scanner.meta_get(db, "listen_now")
+
+
+def test_live_while_listening():
+    L = radio.Live(89.5, 240e3); z = fm_station(station_bits(repeat=3))
+    for i in range(0, len(z), 32768): L.t = 0.0; L.feed(z[i:i + 32768])
+    assert L.item["title"] == "WABC JAZZ 88" and L.due()["line"] == L.item["line"] and L.due() is None
