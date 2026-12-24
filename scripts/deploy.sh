@@ -7,7 +7,7 @@ SRC="$(cd "$(dirname "$0")/.." && pwd)"
 CHANGED=$(rsync -ai --checksum \
   --include='/*.py' --include='/index.html' --include='/radio.sh' --include='/ap_*.example.json' \
   --include='/tools/***' --include='/firmware/***' --include='/ui/***' --include='/receivers/***' --include='/plugins/***' --include='/classifiers/***' --exclude='*' \
-  "$SRC/" "$HOST:air-scanner/" | awk '$1 ~ /^>f/ {print $2}')
+  "$SRC/" "$HOST:air-scanner/" | awk '$1 ~ /^[<>]f/ {print $2}')     # a push lists sent files as <f
 [ -z "$CHANGED" ] && { echo "nothing changed"; exit 0; }
 echo "$CHANGED"
 [ "$RESTART" = 1 ] || exit 0
