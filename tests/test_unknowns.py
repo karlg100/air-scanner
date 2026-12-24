@@ -230,3 +230,19 @@ def test_packet_length_is_the_real_one_not_the_stored_previews():
     assert len(f["packets"][0]["bits"]) == 512 and U.summarise([f])["packets"][0]["n_bits"] == 800
     q = dict(modulation="ook")
     assert U.segment_misfit(dict(q, min_bits=700), f) is None and U.segment_misfit(dict(q, max_bits=600), f)
+
+
+@pytest.mark.parametrize("auto", [True, False])
+def test_captures_of_a_case_hold_bursts_not_noise(db, monkeypatch, auto):
+    k = a_case(db); w = worker(db, FakeRx(bursts434()), monkeypatch); quiet = caps(None, 40, seed=9); loud = w.rx.c
+    w.rx.c = [loud[i] if i % 5 == 0 else quiet[i] for i in range(40)]                       # one look in five has the burst
+    q = dict(U.request(db, k, 1.92, scanner.IQ_DIR, "rtl0"), seconds=1.0, n=24, auto=auto); w.run_iq(q)
+    res = json.load(open(os.path.join(scanner.IQ_DIR, q["id"] + ".json")))
+    assert 0 < res["active_captures"] <= w.rx.i // 5 + 1
+    assert U.case(db, k["id"])["result"]["pulse_us"][0] in range(130, 151)
+
+
+def test_a_few_noise_pulses_of_the_right_width_dont_fit_a_rule():
+    seg = lambda *w: dict(mode="ook", pulse_widths_us=[dict(us=u, n=n) for u, n in w]); q = dict(modulation="ook", pulse_us=[140, 300])
+    assert U.segment_misfit(q, seg((139, 200), (302, 80), (20, 9))) is None
+    assert "widths listed" in U.segment_misfit(q, seg((8, 90), (20, 70), (60, 40), (142, 5), (290, 2)))

@@ -673,7 +673,9 @@ class Worker:
         q = unknowns.request(self.db, k, self.rx.caps.bw_max, IQ_DIR, self.dev)
         log.info("unknown signal %d at %.3f MHz on %s: capturing it", k["id"], k["center"], band)
         try:
-            if not self.run_iq(q): unknowns.release(self.db, q); unknowns.missed(self.db, k["id"])
+            if not self.run_iq(q):
+                unknowns.release(self.db, q); unknowns.missed(self.db, k["id"])
+                log.info("unknown signal %d: nothing there now; will try again later", k["id"])
         except Interrupted:
             unknowns.release(self.db, q, retry=True); self.unknown_at = float("-inf")
             log.info("unknown signal %d: gave way; will try again", k["id"])
@@ -706,8 +708,8 @@ class Worker:
                 x = x.astype(np.complex64); ts = time.time()
                 y = x * np.exp(-2j * np.pi * off * np.arange(len(x)) / fs).astype(np.complex64)
                 if span < fs * 0.9: y = iqanalyse._lowpass(y, fs, span)
-                # nobody looks at an automatic capture first, so it averages longer: single noise peaks must not pass for bursts
-                ps = iqanalyse._movavg(np.abs(y) ** 2, max(4, int(fs * 2e-6), int(8 * fs / span) if q.get("auto") else 0))
+                # a case's capture is decoded without anyone picking the bursts, so it averages longer: noise peaks must not pass for them
+                ps = iqanalyse._movavg(np.abs(y) ** 2, max(4, int(fs * 2e-6), int(8 * fs / span) if q.get("case") else 0))
                 if q.get("steady") or ps.max() > 6 * np.median(ps): caps_.append(dict(x=x, ts=ts))
                 elif len(idle) < 2: idle.append(dict(x=x, ts=ts))      # a couple of quiet ones as a noise reference
                 if tried % 5 == 0: self._iq_set(q, got=len(caps_), tried=tried)

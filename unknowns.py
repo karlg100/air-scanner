@@ -350,6 +350,9 @@ def rules(c):
             for i, n, r, k, t in c.execute("SELECT id, name, rule, case_id, created FROM learned_classifiers ORDER BY id")]
 
 
+WIDTHS_SHARE = 0.6                       # a rule's widths must account for most of a burst: noise has a few pulses of every width
+
+
 def segment_misfit(q, f):
     """Why one demodulated segment doesn't fit a rule's iq part, or None if it does."""
     tol = q.get("tolerance", 0.15); near = lambda a, b: abs(a - b) <= tol * b
@@ -358,6 +361,9 @@ def segment_misfit(q, f):
     for k, have in (("pulse_us", "pulse_widths_us"), ("gap_us", "gap_widths_us")):
         for w in q.get(k) or []:
             if not any(near(h["us"], w) for h in f.get(have) or []): return f"no {w:g} us {k[:-3]} (it has {', '.join(str(h['us']) for h in f.get(have) or []) or 'none'})"
+        if q.get(k):
+            n = sum(h["n"] for h in f[have]); fit = sum(h["n"] for h in f[have] if any(near(h["us"], w) for w in q[k]))
+            if fit < WIDTHS_SHARE * n: return f"only {100 * fit // n}% of its {k[:-3]}s have the widths listed"
     for k in ("symbol_rate_kbaud", "deviation_khz"):
         if q.get(k) and not (f.get(k) and near(f[k], q[k])): return f"{k} {f.get(k)}"
     bits = [(p["bits"], p["n_bits"]) for p in (f.get("packets") or []) + ([f] if f.get("bits") else [])]      # bits is cut short, n_bits isn't
