@@ -40,6 +40,8 @@ Each endpoint clamps the window to its own limits.
 | `GET /api/recordings` | – | The schedule (with each one's next start), presets, station settings, upcoming satellite passes, orbit ages |
 | `GET /api/baseband` | – | Raw I/Q recordings: file, mhz, fs, seconds, bytes, state (`recording`, `recorded`, `decoding`, `decoded`, `failed`), whether the file is still kept; `satdump` installed or not |
 | `GET /api/baseband/file` | `file`, `download?` | A raw recording (8-bit unsigned interleaved I/Q, `cu8`) |
+| `POST /api/audio/start` {`mode`: `aircraft`} | JSON | Stay on 1090 MHz and store aircraft every 5 s: for 45 s, extended by `POST /api/audio/keep` {`id`}, or for `minutes` |
+| `GET /api/aircraft` | – | For the map: the scanner's position if set, receivers that can stream 1090 MHz, how often they listen, the live session |
 | `GET /api/audio/stream` | `id` | The audio: raw 16-bit little-endian mono PCM, `X-Audio-Rate` (31250) header, for as long as you read it |
 | `GET /api/tokens` | – | MCP API tokens: `{tokens: [{id, name, hint, scope, created, last_used, last_ip}], required}` (never the tokens themselves) |
 | `GET /api/hw` | `force=1` to refresh | Hardware chips (receivers also carry `ranges` `[[lo, hi], …]` MHz and `range_label`, plus "Can scan" and "Bands it can sweep" detail rows): every receiver (`receiver: true`, built from its plugin's status, settings form and actions), devices the plugins found that aren't receivers yet (`candidate: true`, e.g. a new ESP32 to flash; `prompt: true` asks the user), Bluetooth, Pi Wi-Fi, touchscreen, power, USB; each with details, config fields, actions and a running `job` |
