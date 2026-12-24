@@ -14,6 +14,8 @@ The full narrative, with measurements and dead ends, is in [docs/history.md](doc
     their own. On phones these are in a bar at the bottom.
   - Links to `#full-wifi`, `#media` and `#safety` still work.
 - **Fix: `scripts/deploy.sh` said "nothing changed" and restarted nothing** after copying new files to the Pi.
+- **Fix: plugging in a new receiver stopped the sweeps of your own ranges**, Police & Fire ones included. They stayed in the list
+  but no receiver was scanning them.
 - **Less to download:** `/api/waterfall` can send only the frequencies and columns a screen shows (`f0`, `f1`, `cols`).
 - **`tools/demo_db.py`** makes a database of made-up signals, for working on the page without a Pi. It replaces `api_snapshot.py` and
   `snapshot_server.py`.

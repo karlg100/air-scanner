@@ -112,7 +112,8 @@ class Supervisor:
         new = [rid for rid in ids.values() if rid not in seen and rid in BD.RECEIVERS]
         if not new: return
         m = dict(self.db.execute("SELECT key, value FROM meta"))
-        a = BD.read_assign(m)
+        BD.load_receivers(m)                                  # custom ranges too: read_assign leaves out bands it doesn't know,
+        a = BD.read_assign(m)                                 # and writing that back would stop their sweeps
         for rid in new:
             got = [b for b in BD.BAND_ORDER if a.get(b) is None and BD.support(rid, b) == "yes" and BD.BANDS[b].get("auto", True)]
             for b in got: a[b] = rid
