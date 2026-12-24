@@ -94,7 +94,7 @@ a gone device to come back, and retries a silent one before exiting for a restar
 
 ### On-hardware classification
 
-Some receivers can classify signals . The ESP32-C5's own Wi-Fi and 802.15.4 radios, for example, decode
+Some receivers can classify signals themselves. The ESP32-C5's own Wi-Fi and 802.15.4 radios, for example, decode
 beacons and frames. A receiver exposes that through `jobs()`. Each job gets a `ctx`:
 
 | `ctx` member | What it is |
