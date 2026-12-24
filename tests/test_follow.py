@@ -135,7 +135,8 @@ def test_end_to_end(tmp_path):
         assert st["name"] == "Sim Police" and st["mhz"] == 155.1                       # not Next Town, which shares it: the tone says so
         assert any(np.abs(np.frombuffer(r.read(31250), np.int16)).max() > 3000 for _ in range(40))      # silence first, then the call
         call = until(lambda: [k for k in get("channels")["calls"] if k["tone"]])[0]          # (one caught at its very end has no tone)
-        assert call["name"] == "Sim Police" and call["tone"] == 94.8 and 1 < call["secs"] < 5 and call["played"]
+        # the simulated caller runs on the clock, so following may start late in a call: 0.8 s is the least that can show a tone
+        assert call["name"] == "Sim Police" and call["tone"] == 94.8 and 0.8 <= call["secs"] < 5 and call["played"]
         ch = get("channels")["selected"]; assert next(c for c in ch if c["agency"] == "Sim Police")["tones"][0][0] == 94.8
         r.close(); post("audio/stop", {}); until(lambda: get("channels")["following"] is None and get("audio")["active"] is False)
         # stopping in the middle of a call still logs it
