@@ -13,6 +13,7 @@ The full narrative, with measurements and dead ends, is in [docs/history.md](doc
   - Signals, decoded packets, networks, noise floor and events share a side panel. Police & Fire, Media and Recordings are pages of
     their own. On phones these are in a bar at the bottom.
   - Links to `#full-wifi`, `#media` and `#safety` still work.
+- **Fix: `scripts/deploy.sh` said "nothing changed" and restarted nothing** after copying new files to the Pi.
 - **Less to download:** `/api/waterfall` can send only the frequencies and columns a screen shows (`f0`, `f1`, `cols`).
 - **`tools/demo_db.py`** makes a database of made-up signals, for working on the page without a Pi. It replaces `api_snapshot.py` and
   `snapshot_server.py`.

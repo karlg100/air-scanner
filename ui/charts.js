@@ -346,12 +346,13 @@ function drawTags(g){                                        // narrow signals h
 }
 const piDesc = e => !e ? "unknown" : e.state === "connected" ? `ch ${e.channel}${e.ap ? " · " + e.ap : ""}` : e.state === "off" ? "radio off" : e.state;
 function drawPiEvents(g, ta, tb){                            // the Pi's own Wi-Fi changing channel: it transmits right beside the receiver
-  let last = -99; g.font = "600 11px system-ui";
-  for (const e of [...PILINK.events].reverse()) {
-    if (e.ts < ta || e.ts > tb) continue;
-    const y = Yt(e.ts), s = "Pi → " + piDesc(e), w = g.measureText(s).width + 12;
-    g.strokeStyle = "rgba(255,255,255,.8)"; g.lineWidth = 1.2; g.setLineDash([2, 3]); g.beginPath(); g.moveTo(G.x0, y); g.lineTo(G.x1, y); g.stroke(); g.setLineDash([]);
-    if (y - last < 17) continue; last = y; pill(g, G.x1 - w - 4, y - 8, w, 16, "#e7eaee"); g.fillStyle = "#111"; g.textAlign = "left"; g.fillText(s, G.x1 - w + 2, y + 4);
+  const L = [...PILINK.events].reverse().filter(e => e.ts >= ta && e.ts <= tb); let last = -99; g.font = "600 11px system-ui";
+  g.strokeStyle = "rgba(255,255,255,.8)"; g.lineWidth = 1.2; g.setLineDash([2, 3]); g.beginPath();
+  for (const e of L) { const y = Yt(e.ts); if (Math.abs(y - last) < 5) continue; last = y; g.moveTo(G.x0, y); g.lineTo(G.x1, y); }
+  g.stroke(); g.setLineDash([]); last = -99; g.textAlign = "left";
+  for (const e of L) {                                       // names after all the lines, and only where there's room to read them
+    const y = Yt(e.ts), s = "Pi → " + piDesc(e), w = g.measureText(s).width + 12; if (Math.abs(y - last) < 40) continue; last = y;
+    pill(g, G.x1 - w - 4, y - 8, w, 16, "#e7eaee"); g.fillStyle = "#111"; g.fillText(s, G.x1 - w + 2, y + 4);
   }
 }
 const EV_C = "#7c3aed";
