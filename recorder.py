@@ -39,9 +39,9 @@ def occurrences(r, now):
     return None
 
 
-def pick_rx(mhz, want=None):
-    """A streaming receiver (RTL-SDR and the like) that tunes mhz; the one asked for if it can."""
-    can = [d for d, R in BD.RECEIVERS.items() if R.get("spectrum") == "host" and any(a <= mhz <= b for a, b in R.get("rx", []))]
+def pick_rx(mhz, want=None, off=()):
+    """A streaming receiver (RTL-SDR and the like) that tunes mhz and isn't in off; the one asked for if it can."""
+    can = [d for d, R in BD.RECEIVERS.items() if d not in off and R.get("spectrum") == "host" and any(a <= mhz <= b for a, b in R.get("rx", []))]
     if want in can: return want
     return can[0] if can else None
 
@@ -76,7 +76,7 @@ class Recorder:
                 finally: self.fetching = False
             threading.Thread(target=fetch, daemon=True).start()
         key = (st.get("lat"), st.get("lon"), st.get("min_el"), tuple(st.get("sat_ids") or ()))
-        if time.monotonic() - self.t_pass > 3600 or key != self.station_key:
+        if time.monotonic() - self.t_pass > 3600 or key != self.station_key or self._g("passes") is None:   # saving the location clears them
             tles = self._g("tles", {}) or {}
             if not tles: return
             self.t_pass = time.monotonic(); self.station_key = key
@@ -111,18 +111,24 @@ class Recorder:
             if c["start"] <= now < c["end"] and c["key"] not in runs: return c
         return None
 
+    def unusable(self):
+        """Receivers switched off on the page, or unplugged (they stay in the band table)."""
+        en = self._g("rx_enabled", {}) or {}
+        gone = (self._g("rx_inventory", {}) or {}).get("absent") or []
+        return {d for d, on in en.items() if on is False} | {g["id"] for g in gone if not g.get("running")}
+
     def start(self, c, now):
         cur = None
         try: cur = json.loads(self._g_raw("audio") or "null")
         except ValueError: pass
         if cur and cur.get("kind") == "rec" and float(cur.get("until") or 0) > now:
             return                                            # another recording has the receiver; this one waits its turn
-        rx = pick_rx(c["mhz"], c.get("rx"))
+        rx = pick_rx(c["mhz"], c.get("rx"), self.unusable())
         runs = self._g("rec_runs", {}) or {}
         runs = {k: v for k, v in runs.items() if v > now - 3 * 86400}
         runs[c["key"]] = now; self._s("rec_runs", runs)
         if not rx:
-            log.warning("recording %s: no streaming receiver tunes %.4f MHz", c.get("label") or c["key"], c["mhz"]); return
+            log.warning("recording %s: no streaming receiver that is on and plugged in tunes %.4f MHz", c.get("label") or c["key"], c["mhz"]); return
         req = dict(id=_uid(), rx=rx, mhz=round(c["mhz"], 6), mode=c["mode"], pi=False, squelch=None, until=c["end"],
                    started=now, kind="rec", rec=c.get("rec"), label=c.get("label"), decoder=c.get("decoder"),
                    rate=c.get("rate"), pipeline=c.get("pipeline"), sat=c.get("sat"))

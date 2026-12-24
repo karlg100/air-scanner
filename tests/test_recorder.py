@@ -59,3 +59,20 @@ def test_recorder_starts_each_occurrence_once_and_satellite_passes(monkeypatch):
     rec.tick(p["aos"] - 10)
     a = d.get(None, "audio")
     assert a["mode"] == "iq" and a["mhz"] == 137.9 and a["pipeline"] == R.METEOR_PIPELINE and a["until"] == p["los"] + 10 and a["sat"] == 57166
+
+
+def test_recording_skips_receivers_that_are_off_or_unplugged(monkeypatch):
+    for k in ("rtl7", "rtl8", "rtl9"): monkeypatch.setitem(BD.RECEIVERS, k, dict(spectrum="host", rx=[(24, 1766)], name=k))
+    d = DB(); rec = R.Recorder(d.c, d.get, d.set); now = EPOCH
+    d.set(None, "rx_enabled", {"rtl7": False}); d.set(None, "rx_inventory", dict(absent=[dict(id="rtl8", running=False)]))
+    d.set(None, "recordings", [dict(id="iss", label="iss", mhz=145.8, mode="nfm", minutes=10, at=now, rx="rtl7")])
+    rec.tick(now + 1)
+    assert d.get(None, "audio")["rx"] == "rtl9"
+
+
+def test_passes_come_back_after_the_settings_are_saved_again():
+    d = DB(); rec = R.Recorder(d.c, d.get, d.set); rec.t_tle = 1e18
+    d.set(None, "tles", {"57166": TLE}); d.set(None, "station", dict(lat=51.5, lon=-0.13, sats=True, min_el=20))
+    rec.tick(EPOCH); assert d.get(None, "passes")["passes"]
+    d.c.execute("DELETE FROM meta WHERE key = 'passes'")          # what web.station_set does
+    rec.tick(EPOCH + 5); assert d.get(None, "passes")["passes"]

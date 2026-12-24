@@ -16,6 +16,8 @@ services with `airscan-rx` and installs librtlsdr, rtl_433 and the new Python pa
   a minute. Recent calls are listed for 90 days.
 - **Fix: `scripts/deploy.sh` left services on old code** when only a newer module changed (`channels.py`, `follow.py`,
   `media.py` and others). It now restarts every service that uses a changed file.
+- **Fix: scheduled recordings** no longer go to a receiver that's switched off or unplugged when another one can do them, and
+  saving the satellite settings again no longer empties the list of passes for up to an hour.
 - **FM voice** no longer plays the CTCSS hum under the speech, and a silent carrier isn't amplified into hiss.
 - **Player bar** is one compact row on phones.
 - **Fix: Back on the Media page left the scanner** when the page had been opened from a link.
