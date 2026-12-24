@@ -50,7 +50,7 @@ Everything is listen-only.
 | Decoders | 802.11 (OFDM L-SIG/HT/VHT/HE, legacy MAC, 802.11b DSSS), BLE advertising, IEEE 802.15.4, DECT, LTE/NR numerology. All numpy-only. |
 | Radio confirmation | The C5's own Wi-Fi receiver surveys every channel (SSIDs, BSSIDs, real channel widths, BSS colour, clients, dBm). Its 802.15.4 receiver surveys Zigbee/Thread PANs. Detections the radio confirms are marked **radio ✓**. |
 | Listening and pictures | With an RTL-SDR: AM, FM and SSB audio in the browser or on the Pi's speaker; HF weather fax and SSTV decoded to pictures; a recording schedule; Meteor-M weather-satellite passes predicted and recorded (pictures via SatDump if installed). |
-| Police & Fire | With an RTL-SDR: agencies near a ZIP code or town from FCC licences (US; elsewhere by hand or CSV), ranges made for you, and a follow mode that plays or logs whichever channel is talking, with CTCSS tones. Analog only; P25 and DMR are recognised and skipped. The location stays on the Pi. See [docs/channel-list.md](docs/channel-list.md). |
+| Police & Fire | With an RTL-SDR: agencies near a ZIP code or town from FCC licences (US; elsewhere by hand or CSV), ranges made for you, and a follow mode that plays or logs whichever channel is talking, with CTCSS tones. Analog and P25 are played; DMR and encrypted calls are logged with talkgroup and radio number. The location stays on the Pi. See [docs/channel-list.md](docs/channel-list.md). |
 | I/Q capture | Select a range and choose *Capture I/Q*: bursts are measured, classified and decoded, and the samples are saved as SigMF. |
 | History | SQLite with 14-day retention. Waterfall scrolls back through history, event tags, Pi Wi-Fi link tracking, "quiet Pi radio" mode. |
 | Hardware | Status chips, per-receiver settings, flashing new ESP32 boards from the web page, receiver on/off, USB power-cycle recovery. |
@@ -305,6 +305,7 @@ The full tool reference, transport details and security notes are in [docs/mcp.m
 | [docs/architecture.md](docs/architecture.md) | Processes, file map, data flow, database tables, configuration keys, environment variables |
 | [docs/identification.md](docs/identification.md) | Classifier, packet decoders, modem layer (Wi-Fi + 802.15.4 surveys), dBm calibration, I/Q analysis, confidence tiers |
 | [docs/mcp.md](docs/mcp.md) | AI assistants: the MCP server (Claude Desktop, Claude Code), its tools, security |
+| [docs/digital-voice.md](docs/digital-voice.md) | P25 and DMR: what is decoded, what isn't and why, trunked systems, adding a system |
 | [docs/unknown-signals.md](docs/unknown-signals.md) | Signals the scanner can't name: automatic captures, working them out with an AI, learned classifiers |
 | [docs/api.md](docs/api.md) | HTTP API reference |
 | [docs/channel-list.md](docs/channel-list.md) | The US police, fire and EMS channel list: source, contents, limits |

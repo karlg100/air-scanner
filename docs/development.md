@@ -60,6 +60,7 @@ The tests need the packages in `requirements.txt`, a C compiler for the fake lib
 | `test_channels.py` | Police & Fire: the FCC list builder, finding agencies, ranges, activity (all data invented) |
 | `test_follow.py` | follow mode against a simulated band: voices with tones, a digital channel, noise |
 | `test_audio.py`, `test_imaging.py` | demodulators, weather fax and SSTV from synthetic signals |
+| `test_digital.py` | P25 and DMR calls made by `radio_tx.py`: error correction, speech codec, weak signals, encryption, call log |
 | `test_unknowns.py`, `test_unknowns_mcp.py` | unknown signals: cases, captures, decoding, learned classifiers; the whole route over MCP against a simulated scanner |
 | `test_mcp.py` | the MCP server over HTTP and stdio, against a simulated scanner |
 

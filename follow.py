@@ -2,20 +2,21 @@
 
 It listens to a couple of MHz at a time for a few hundredths of a second, sees every picked channel in there at once, moves to the
 next group, and stops on a channel that comes on the air: then it streams just that channel until it has been quiet for a while.
-On the way it notes the CTCSS ("PL") tone, which tells agencies on the same frequency apart, and recognises P25 and DMR by
-their frame sync, so they're logged and skipped instead of played as a buzz. Only numpy; times are counted in samples."""
+On the way it notes the CTCSS ("PL") tone, which tells agencies on the same frequency apart. Digital calls are read by digital/:
+P25 is played, DMR and anything encrypted is logged with who is talking and left. Only numpy; times are counted in samples."""
 import re, time
 import numpy as np
-import audio
+import audio, digital
+from digital import SyncDetector  # noqa: F401
 
 FS = audio.FS_AUDIO
 CTCSS = (67.0, 69.3, 71.9, 74.4, 77.0, 79.7, 82.5, 85.4, 88.5, 91.5, 94.8, 97.4, 100.0, 103.5, 107.2, 110.9, 114.8, 118.8, 123.0, 127.3,
          131.8, 136.5, 141.3, 146.2, 150.0, 151.4, 156.7, 159.8, 162.2, 165.5, 167.9, 171.3, 173.8, 177.3, 179.9, 183.5, 186.2, 189.9, 192.8,
          196.6, 199.5, 203.5, 206.5, 210.7, 213.8, 218.1, 221.3, 225.7, 229.1, 233.6, 237.1, 241.8, 245.5, 250.3, 254.1)
-SYNC = {"P25": ("5575F5FF77FF",), "DMR": ("755FD7DF75F7", "DFF57D75DF5D", "7F7D5DD57DFD", "D5D7F77FD757")}      # 48-bit frame syncs, 4800 baud
 LOOK_N = 65536                               # samples per look: 27 ms at 2.4 MS/s
 OPEN_DB, HANG_S, NO_VOICE_S, STUCK_S = 6.0, 2.5, 0.4, 120.0
-TONE_WAIT_S, DIGITAL_WAIT_S = 1.2, 0.45
+TONE_WAIT_S, DIGITAL_WAIT_S, DIGITAL_ONLY_WAIT_S = 1.2, 0.45, 1.5
+WHO_S = 2.0                                  # how long to stay on a digital call that can't be played, to learn who it is
 
 
 def tone_value(s):
@@ -49,32 +50,6 @@ class ToneDetector:
         return self.tone
 
 
-class SyncDetector:
-    """P25 phase 1 and DMR frame syncs in the discriminator output, by normalised correlation."""
-    def __init__(self):
-        sps = FS / 4800; self.L = int(round(24 * sps)); self.T = []
-        for kind, words in SYNC.items():
-            for w in words:
-                b = bin(int(w, 16))[2:].zfill(48); s = np.array([1.0 if b[i:i + 2] == "01" else -1.0 for i in range(0, 48, 2)])
-                t = np.convolve(s[np.minimum((np.arange(self.L) / sps).astype(int), 23)], np.ones(5) / 5, "same")
-                t -= t.mean(); self.T.append((kind, t / np.linalg.norm(t)))
-        self.tail = np.zeros(0); self.hits = {}; self.kind = None
-
-    def feed(self, d):
-        x = np.concatenate([self.tail, np.asarray(d, float)]); self.tail = x[-(self.L + 3):]
-        x = np.convolve(x, np.ones(5) / 5, "same")
-        if len(x) < self.L + 1: return self.kind
-        c1 = np.concatenate([[0], np.cumsum(x)]); c2 = np.concatenate([[0], np.cumsum(x * x)])
-        var = (c2[self.L:] - c2[:-self.L]) - (c1[self.L:] - c1[:-self.L]) ** 2 / self.L
-        nrm = np.sqrt(np.maximum(var, 1e-9))
-        for kind, t in self.T:
-            r = np.correlate(x, t, "valid") / nrm
-            if r.max() > 0.85:
-                self.hits[kind] = self.hits.get(kind, 0) + 1
-                if self.hits[kind] >= 2 or r.max() > 0.92: self.kind = kind
-        return self.kind
-
-
 def groups(freqs, fs):
     """Frequencies (MHz) -> [(tuning MHz, [frequencies])], each group inside the usable part of one tuning and off its centre."""
     use = 0.76 * fs / 1e6; out, cur = [], []
@@ -97,6 +72,14 @@ def look(x, fs, fc, freqs, n=2048):
         lv = mean(-0.005, 0.005); floor = float(np.median(S[np.abs(off) < 0.3]))
         out[c] = None if max(mean(-0.0175, -0.0075), mean(0.0075, 0.0175)) > lv else 10 * np.log10(max(lv, 1e-20) / max(floor, 1e-20))
     return out
+
+
+REST = {"digital": 5, "other tone": 5, "encrypted": 15, "data": 30, "control": 900}          # seconds to leave a channel alone after such a call
+
+
+def public(i):
+    """What to show and store of a digital call."""
+    return {k: i[k] for k in ("nac", "cc", "slot", "tg", "to", "unit", "units", "enc", "alg", "emergency", "control", "system", "site", "voice") if i.get(k) is not None}
 
 
 class Follower:
@@ -129,16 +112,28 @@ class Follower:
 
     def hold(self, c, up):
         """Stream one channel until it goes quiet. Its audio waits a moment when a tone or a digital check has to decide first."""
-        f = c["mhz"]; dem = audio.Demodulator("nfm"); dem.open = False; tone, sync = ToneDetector(), SyncDetector()
-        want = c.get("tones"); wait_dig = bool(set(c.get("modes") or "") - {"a"})
+        f = c["mhz"]; dem = audio.Demodulator("nfm"); dem.open = False; tone, dig = ToneDetector(), digital.Session()
+        want = c.get("tones"); md = set(c.get("modes") or "")
+        wait_dig = 0 if not md - {"a"} else DIGITAL_WAIT_S if "a" in md else DIGITAL_ONLY_WAIT_S
         n = opened = quiet = 0; ever = False; ok = False; held = []; why = "end"; kind = None; t_start = time.time(); s0 = self.skip()
         gen = self.rx.stream(f - dem.offset / 1e6, audio.RATE_CODE, 24 * 3600, chunk=8192)
         try:
             for x, _ in gen:
-                pcm = dem.process(x); n += len(pcm)
-                if dem.open:
-                    ever = True; opened += len(pcm); quiet = 0; tone.feed(dem.disc); kind = sync.feed(dem.disc)
-                    if kind: why = "digital"; break
+                pcm = dem.process(x); n += len(pcm); said = dig.feed(dem.disc)
+                if dig.kind:
+                    if kind is None: kind, held, idle, talked, t_dig, even = dig.kind, [], 0, 0, n, digital.Steady()
+                    i = dig.info; v = i.get("voice_s", 0); idle = 0 if v > talked else idle + len(pcm); talked = v
+                    ok = ok or len(said) > 0
+                    if ok: self.on_audio(even(said, len(pcm), dig.ended))
+                    self.on_state(state="playing", mhz=f, name=c.get("name"), tone=None, talking=idle < 0.4 * FS, level_db=dem.level_db, kind=kind, info=public(i),
+                                  text=digital.describe(kind, i))
+                    why = self.digital_done(i, idle, n - t_dig, talked) or why
+                    if self.stop(): why = "stopped"
+                    elif self.skip() != s0: why = "skipped"
+                    elif talked > STUCK_S: why = "stuck"
+                    if why != "end" or idle > HANG_S * FS: break
+                    continue
+                if dem.open: ever = True; opened += len(pcm); quiet = 0; tone.feed(dem.disc)
                 else:
                     quiet += len(pcm)
                     if not ever and n > NO_VOICE_S * FS: why = "no voice"; break
@@ -149,19 +144,31 @@ class Follower:
                 if not ever: continue
                 if not ok:
                     if want: ok = tone.tone in want
-                    else: ok = not wait_dig or opened > DIGITAL_WAIT_S * FS or quiet > 0.2 * FS
+                    else: ok = opened > wait_dig * FS or quiet > 0.2 * FS
                     if not ok and want and (tone.tone or opened > TONE_WAIT_S * FS or quiet > 0.3 * FS): why = "other tone"; break
                     held.append(pcm)
                     if not ok: continue
                     pcm = np.concatenate(held); held = []
                 self.on_audio(pcm)
-                self.on_state(state="playing", mhz=f, name=c.get("name"), tone=tone.tone, talking=dem.open, level_db=dem.level_db)
+                self.on_state(state="playing", mhz=f, name=c.get("name"), tone=tone.tone, talking=dem.open, level_db=dem.level_db, kind="analog", info=None, text=None)
         finally:
             gen.close()
         if why == "no voice":                            # noise, data or a digital mode it doesn't know: come back to it less and less
             self.strikes[f] = k = min(self.strikes.get(f, 0) + 1, 5); self.rest(f, 3 * 2 ** k); return
         self.strikes.pop(f, None)
-        if why in ("digital", "other tone"): self.rest(f, 5)
+        if why in REST: self.rest(f, REST[why])
         elif why in ("skipped", "stuck"): self.rest(f, 60)
         if opened > 0.25 * FS or kind:
-            self.on_call(dict(mhz=f, start=t_start, secs=round(opened / FS, 1), tone=tone.tone, kind=kind or "analog", up=round(up, 1), played=ok, why=why))
+            i = public(dig.info) if kind else None
+            if i and ok: i["enc"] = False                # what was heard was clear, whatever came last
+            self.on_call(dict(mhz=f, start=t_start, secs=round(talked if kind else opened / FS, 1), tone=None if kind else tone.tone, kind=kind or "analog",
+                              up=round(up, 1), played=ok, why=why, info=i))
+
+    @staticmethod
+    def digital_done(i, idle, n, talked):
+        """Why to leave a digital channel now, or None to stay: nothing more to hear or to learn."""
+        known = i.get("unit") and (i.get("tg") is not None or i.get("to") is not None)
+        if i.get("control") and not talked: return "control" if i.get("system") and n > FS or n > 3 * FS else None
+        if i.get("enc"): return "encrypted" if known or n > WHO_S * FS else None
+        if i.get("voice") and talked: return "digital" if known or n > WHO_S * FS else None
+        return "data" if not talked and idle > WHO_S * FS else None

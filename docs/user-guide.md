@@ -133,8 +133,8 @@ Meteor-M) or video (TV channels, which are digital and can't be shown here).
    town shows only "Local government", its police or fire channels are probably among those: tick them and see what is heard.
 4. The scan ranges are made, merged and removed for you. Each one adds a fraction of a second to the dongle's sweep.
 
-**Your channels** lists what was heard last at the top. ▶ **Listen** plays analog channels. Digital, trunked and encrypted
-systems show activity at most. "Heard" means a signal was on that frequency during a sweep: the dongle visits each range for a
+**Your channels** lists what was heard last at the top. ▶ **Listen** plays analog and P25 channels. DMR calls
+show who is talking, without sound; encrypted calls are only labelled ([digital-voice.md](digital-voice.md)). "Heard" means a signal was on that frequency during a sweep: the dongle visits each range for a
 moment, so short calls are missed, and another agency sharing the frequency counts too.
 
 **▶ Follow** turns the dongle into a scanner radio: it checks every picked channel several times a second, stops on one that
@@ -145,7 +145,8 @@ comes on the air, waits 2.5 s for a reply, and moves on. Play it in this browser
 - The speaker on a channel leaves it out. **Skip** leaves the current one for a minute.
 - **Tones:** many agencies send a steady low tone (CTCSS, "PL") under the speech, and neighbours sharing a frequency use
   different ones. The tones heard are shown on each channel; tap one to play only calls carrying it (they start about a second late).
-- P25 and DMR are recognised, logged and skipped. Other digital modes may buzz for a moment.
+- P25 calls play like analog ones, with talkgroup and radio number. DMR and encrypted calls are logged with what they say about
+  themselves, then left. Other digital modes may buzz for a moment.
 - The first instant of a call is lost, and only one channel plays at a time.
 
 Outside the US, or for anything missing, use **Add your own**: a frequency and a name, or a CSV file with a frequency column
