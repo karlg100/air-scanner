@@ -69,6 +69,25 @@ def test_encrypted_speech_is_never_decoded():
     assert len(pcm) == int(54 * 0.02 * FS) and s.info["enc"] and s.info["units"] == [4021, 4022]
 
 
+def test_noise_is_not_read_as_encryption():
+    from digital import p25
+    r = np.random.default_rng(3); right = wrong = 0; es = bytes(9) + bytes([0x80, 0, 0]); b = [x for v in es for x in fec.to_bits(v, 8)]
+    B = np.array([fec.to_bits(fec.P25_10.encode(v), 10) for v in fec.GF64.encode([fec.to_int(b[i:i + 6]) for i in range(0, 96, 6)], 8)])
+    for ber in (0.05, 0.2, 0.5):
+        for _ in range(200):
+            q = [fec.P25_10.decode(fec.to_int(w)) for w in B ^ (r.random(B.shape) < ber)]
+            x = p25.hexbits([v[0] if v else 0 for v in q], 8, [i for i, v in enumerate(q) if v is None])
+            right += x == es; wrong += x is not None and x != es
+    assert right > 160 and wrong <= 2
+    for nz in (0.4, 0.5):                                                    # too weak for the talkgroup, but still plainly not encrypted
+        s, pcm = hear(TX.p25_call(0x37F, 1001, 4021, VOWEL, header=False), "p25", nz); assert s.info["enc"] is False and len(pcm)
+        s, pcm = hear(TX.p25_call(0x37F, 1001, 4021, VOWEL, alg=0x84, header=False), "p25", nz); assert s.info.get("enc") is None and not len(pcm)
+    # an unknown algorithm counts once it's repeated; until then the speech waits, and it plays if the call turns out to be clear
+    d = p25.Decoder(); d._crypt(0xCE, 5); assert "enc" not in d.info
+    d._crypt(0x80, 0); assert d.info["enc"] is False
+    d._crypt(0xCE, 5); d._crypt(0xCE, 5); assert d.info["enc"] and d.info["alg"] == "algorithm CE"
+
+
 def test_dmr_says_who_is_talking():
     for k in (dict(), dict(slot=2, cc=7, header=False), dict(enc=True), dict(private=True)):
         s, pcm = hear(TX.dmr_call(91, 3101, **k), "dmr", 0.08, 500); i = s.info

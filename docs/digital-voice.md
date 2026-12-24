@@ -12,7 +12,8 @@ Follow mode, **Listen** and the Pi speaker recognise digital calls by themselves
 
 Calls and what was read from them are kept in the Police & Fire page's call log for 90 days, and MCP's `list_safety_channels` returns
 them. Speech from a P25 call starts once the call has said that it isn't encrypted: at once if its first moment was heard, up to
-0.4 s later if not, and nothing is lost. An encrypted call is left after its radio number is known, and its channel is skipped for 15 s.
+0.4 s later if not, and nothing is lost. A weak signal is never taken for an encrypted one: the label needs
+a clean read, and an algorithm that isn't in the standard's list has to be read twice. An encrypted call is left after its radio number is known, and its channel is skipped for 15 s.
 
 ## What one dongle can do
 
