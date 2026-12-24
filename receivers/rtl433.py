@@ -5,9 +5,10 @@ The scanner worker pauses sweeping for a few seconds now and then (listen_s ever
 receiver's raw I/Q into `rtl_433 -r cu8:- -F json` and stores every decode in the `decodes` table. web.py then
 marks the matching detections "decoded ✓" and lists the devices.
 
-rtl_433 runs as a separate program (GPL-2.0; sudo apt install rtl-433), so nothing of it is linked in. Any receiver
-that covers the band works, not only an RTL-SDR: the I/Q is converted to 8-bit unsigned (cu8) on the way in.
-AIRSCAN_RTL433 points at another binary.
+rtl_433 runs as a separate program (GPL-2.0), so nothing of it is linked in. The one scripts/build-rtl433.sh built is used
+first: the packaged one (sudo apt install rtl-433) is years behind and knows fewer devices. AIRSCAN_RTL433 points at
+another binary. Any receiver that covers the band works, not only an RTL-SDR: the I/Q is converted to 8-bit unsigned (cu8)
+on the way in.
 """
 import os, json, time, shutil, threading, subprocess, logging
 import numpy as np
@@ -22,15 +23,19 @@ LISTEN = {"ism433": [(433.92, 250e3)], "ism868": [(868.3, 1.024e6)],
           "ism315": [(315.0, 1.024e6)], "sec345": [(345.0, 1.024e6)]}
 # With a computer that keeps up with it (a Pi 5; a Pi 3 doesn't), the meter band is taken 2.4 MHz at a time instead:
 # the meters hop, so a window twice as wide catches twice as many of their messages.
-LISTEN_FAST = {"ism915": [(912.38, 2.4e6), (915.0, 2.4e6), (917.6, 2.4e6)]}
+# Every other turn goes to the rest of 902-928, where Landis+Gyr power meters and Badger water meters hop.
+LISTEN_FAST = {"ism915": [(f, 2.4e6) for f in (912.38, 907.6, 915.0, 920.0, 917.6, 922.4, 912.38, 905.2, 915.0, 910.0, 917.6, 924.8)]}
 NOISE_RMS = 12.0        # what the background is scaled up to, in 8-bit steps
 _turn = {}
 LEARNED = {"flex": [], "windows": []}      # decoder specs from learned classifiers (unknowns.py), and where they need listening
 STD = {"time", "model", "id", "channel", "mod", "freq", "freq1", "freq2", "rssi", "snr", "noise", "protocol"}
 
 
+OWN = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools", "rtl_433")      # scripts/build-rtl433.sh
+
+
 def binary():
-    return os.environ.get("AIRSCAN_RTL433") or shutil.which("rtl_433")
+    return os.environ.get("AIRSCAN_RTL433") or (OWN if os.access(OWN, os.X_OK) else None) or shutil.which("rtl_433")
 
 
 def available():
