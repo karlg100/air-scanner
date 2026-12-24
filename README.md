@@ -305,6 +305,7 @@ The full tool reference, transport details and security notes are in [docs/mcp.m
 | [docs/architecture.md](docs/architecture.md) | Processes, file map, data flow, database tables, configuration keys, environment variables |
 | [docs/identification.md](docs/identification.md) | Classifier, packet decoders, modem layer (Wi-Fi + 802.15.4 surveys), dBm calibration, I/Q analysis, confidence tiers |
 | [docs/mcp.md](docs/mcp.md) | AI assistants: the MCP server (Claude Desktop, Claude Code), its tools, security |
+| [docs/lightning.md](docs/lightning.md) | Lightning: how flashes are recognised, what one dongle can and can't tell |
 | [docs/digital-voice.md](docs/digital-voice.md) | P25 and DMR: what is decoded, what isn't and why, trunked systems, adding a system |
 | [docs/unknown-signals.md](docs/unknown-signals.md) | Signals the scanner can't name: automatic captures, working them out with an AI, learned classifiers |
 | [docs/api.md](docs/api.md) | HTTP API reference |

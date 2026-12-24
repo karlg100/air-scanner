@@ -190,6 +190,8 @@ Optional attributes of the function:
 | Attribute | Effect |
 | --- | --- |
 | `fn.schedule = ("air_s", "air_every_s")` | Its own clock instead of a turn in the shared rotation. Names two receiver settings: seconds per turn, and seconds between turns. 0 or missing turns it off. Checked between bands; it gives way to anyone who wants the receiver. |
+| `fn.every(db, usual)` | Seconds until the next turn, in place of the second setting: lightning listens more often during a storm. |
+| `fn.store(db, device, band, decodes, source)` | Keeps the decodes itself, in place of the usual rows in `decodes`. |
 | `fn.gain = "own"` | It sets the gain itself. Otherwise the receiver's `listen_gain` is used. The sweep gain is restored either way. |
 | `fn.decode(recording, state)` | `fn(rx, band, seconds, state)` then only records and returns something picklable (or None), and `decode` makes the decodes in the decoder process. Each half keeps its own `state`, a JSON dict, between turns; `fn` can read decode's in `state["decoded"]`. |
 
