@@ -28,6 +28,9 @@ The full narrative, with measurements and dead ends, is in [docs/history.md](doc
 - **More sensors, meters and car remotes:** the installer builds rtl_433 25.12 (`scripts/build-rtl433.sh`, about a minute), which knows
   about 60 more devices than the 23.11 that Raspberry Pi OS ships, Landis+Gyr power meters and Badger water meters among them. On a Pi 5,
   listening now covers all of 902-928 MHz, with half of the time still on the 911-919 MHz most meters use.
+- **Lightning:** with the new Lightning band assigned, an RTL-SDR listens at 53 MHz for a few seconds every 2 minutes and tags the
+  timeline when it hears flashes. Tested with simulated flashes only so far; it can notice a storm, not count strikes or say how
+  far it is ([docs/lightning.md](docs/lightning.md)).
 - **Less to download:** `/api/waterfall` can send only the frequencies and columns a screen shows (`f0`, `f1`, `cols`).
 - **`tools/demo_db.py`** makes a database of made-up signals, for working on the page without a Pi. It replaces `api_snapshot.py` and
   `snapshot_server.py`.
