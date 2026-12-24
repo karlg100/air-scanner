@@ -3,6 +3,8 @@
 The full narrative, with measurements and dead ends, is in [docs/history.md](docs/history.md).
 
 ## Unreleased
+- Short pauses while a receiver listens no longer show as "no data" stripes on the waterfall, the aircraft map stays small until an aircraft
+  sends its position, and the Media page can read all FM station names at once.
 - **Digital police and fire radio.** P25 calls are played, in follow mode, with Listen and on the Pi's speaker, and show the
   talkgroup, radio number and NAC. DMR calls show talkgroup, radio number, colour code and slot, without sound: their codec is still
   patented. Encrypted calls are labelled and never decoded. Digital-only channels can now be followed, and the call log and MCP
