@@ -3,6 +3,9 @@
 The full narrative, with measurements and dead ends, is in [docs/history.md](docs/history.md).
 
 ## Unreleased
+- **More 433 and 315 MHz remotes and doorbells are decoded.** Fixed-code remotes (PT2262, EV1527 and clones) come in many speeds, and
+  rtl_433 only knows the slower ones. The scanner now reads those with short pulses of 135 to 400 µs too, found with a real doorbell
+  at 192 µs. They have no checksum, so a code counts only after three repeats.
 - Short pauses while a receiver listens no longer show as "no data" stripes on the waterfall, the aircraft map stays small until an aircraft
   sends its position, and the Media page can read all FM station names at once.
 - **Digital police and fire radio.** P25 calls are played, in follow mode, with Listen and on the Pi's speaker, and show the

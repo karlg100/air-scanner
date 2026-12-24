@@ -340,14 +340,14 @@ def _rtl433(y, fs, fc_mhz, flex=()):
     raw = np.clip(np.round(a + 127.5), 0, 255).astype(np.uint8).tobytes()
     try:
         p = subprocess.run([b, "-r", "cu8:-", "-s", str(int(fs2)), "-f", str(int(fc_mhz * 1e6)), "-F", "json", "-M", "level",
-                            *(a for s in flex for a in ("-X", s))], input=raw, capture_output=True, timeout=20)
+                            *(a for s in [*rtl433.FIXED, *flex] for a in ("-X", s))], input=raw, capture_output=True, timeout=20)
     except (OSError, subprocess.TimeoutExpired):
         return None
     out = []
     for line in p.stdout.decode(errors="replace").splitlines():
         try: out.append(json.loads(line))
         except ValueError: pass
-    return out
+    return rtl433.plain(out)
 
 
 def demodulate(S, mode="auto", flex=(), **sel):

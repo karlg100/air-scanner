@@ -191,6 +191,8 @@ On the 433, 868 and 915 MHz bands a receiver that covers them (an RTL-SDR) liste
 minute and rtl_433 decodes what it hears: weather stations, tyre-pressure sensors, doorbells, remotes, utility meters
 and 250+ other protocols, each with a checksum or integrity check. Results go to the `decodes` table.
 
+- Fixed-code remotes and doorbells (PT2262, EV1527 and clones) on 433 and 315 MHz show as **Generic-Remote** with their house code. rtl_433 knows
+  the slower ones; the scanner adds decoders for short pulses of 135 to 400 µs. There is no checksum: a code has to come three times.
 - A detection whose frequency range covers a decoded device becomes **decoded ✓**, named after the device ("Acurite-00275rm #3253"),
   with its readings in the evidence.
 - A decoded device that no detection covers is added on its own: most sensors transmit for a few milliseconds every
