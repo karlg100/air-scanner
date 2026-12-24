@@ -248,33 +248,62 @@ def test_a_few_noise_pulses_of_the_right_width_dont_fit_a_rule():
     assert "widths listed" in U.segment_misfit(q, seg((8, 90), (20, 70), (60, 40), (142, 5), (290, 2)))
 
 
-def timeline(starts, dur=0.098, n=60, look=0.262, step=0.27):
-    """Looks as run_iq takes them (0.26 s each at 250 kS/s), with bursts at these times."""
-    out = []
+def timeline(starts, dur=0.098, n=60, look=0.262, step=0.27, db=9.0, lag=0.035, pulses=False):
+    """Looks as run_iq takes them (0.26 s each at 250 kS/s), with signals `db` over the noise at these times. The screen's own
+    noise starts `lag` after the redraw was logged. pulses: brief strong ones from something else in every look."""
+    rng = np.random.default_rng(3); fs = 20e3; out = []
     for i in range(n):
-        a = i * step; b = a + look; e = [(max(a, s), min(b, s + dur)) for s in starts if s < b and s + dur > a]
-        out.append((a, b, e[0][0], e[-1][1]) if e else (a, b, None, None))
+        a = i * step; t = a + np.arange(int(look * fs)) / fs; on = np.zeros(len(t), bool)
+        for s in starts: on |= (t >= s + lag) & (t < s + lag + dur)
+        y = (rng.normal(size=len(t)) + 1j * rng.normal(size=len(t))) * np.where(on, 10 ** (db / 20), 1)
+        if pulses: y[rng.integers(0, len(t), 3)] *= 4
+        out.append(U.levels(y, fs, a))
     return out
 
 
 DRAWN = [1.5 * i + d for i, d in enumerate((0.4, 0.85, 0.1, 0.6, 0.3, 0.75, 0.05, 0.5, 0.9, 0.2, 0.65))]                  # irregular, as asked for
 
 
-def test_bursts_that_come_with_screen_redraws_are_the_screen():
-    for lag in (0.0, 0.05):
-        m = U.screen_match(timeline([t + lag for t in DRAWN]), DRAWN); assert m["ok"] and m["bursts"] >= 9 and m["chance"] < 1e-5, m
-    assert U.screen_match(timeline(DRAWN, look=0.027, step=0.033, n=300), DRAWN)["ok"]
+def test_what_comes_with_screen_redraws_is_the_screen():
+    m = U.screen_match(timeline(DRAWN, pulses=True), DRAWN); assert m["ok"] and m["redraws_heard"] >= 9 and m["loud_at_other_moments"] == 0 and m["chance"] < 1e-5, m
+    m = U.screen_match(timeline(DRAWN, db=4), DRAWN); assert m["ok"] and 2 < m["rise_db"] < 5, m                                                # too weak to stand out as bursts
+    assert U.screen_match(timeline(DRAWN, look=0.027, step=0.033, n=300), DRAWN)["ok"]                      # short looks at a high rate
+    assert U.screen_match(timeline(DRAWN, n=27), DRAWN)["ok"]                                                # 7 s
+
+
+# Real captures beside a Pi's touchscreen, in tenths of a dB per 5 ms: the looks with a redraw in them, and a quiet one that stands for the
+# rest. At 434.35 MHz something else pulses in every look; at 162.491 MHz the screen is weak.
+REAL = {434.35: (dict(quiet="66 71 54 55 82 51 55 80 51 55 66 71 57 57 81 54 53 81 53 55 65 72 53 55 81 51 53 82 53 52 64 70 54 51 81 53 53 79 55 56 62 70 55 55 80 51 55 81 57 55 62 73"), [1478, 3089, 3819, 5593], {
+    1380: "52 78 57 52 66 71 54 54 79 59 51 78 54 52 66 71 56 54 79 57 51 78 54 52 65 70 97 123 180 193 196 202 194 187 167 149 137 141 142 137 136 141 140 116 122 121 100 55 82 53 53 79",
+    3043: "56 54 76 57 52 67 72 54 54 79 55 51 79 54 50 66 70 126 163 194 193 199 194 192 175 152 143 139 138 145 135 136 146 123 115 121 119 57 53 82 55 52 79 52 53 62 71 55 54 82 50 55",
+    3876: "192 197 195 180 162 142 140 139 138 142 135 107 147 118 116 117 117 52 57 78 54 55 80 57 53 64 74 50 53 78 53 55 77 57 51 62 72 51 54 76 51 54 78 56 52 66 73 54 57 77 54 56",
+    5546: "52 58 78 51 53 77 54 55 66 70 57 56 78 51 53 80 55 101 128 187 189 198 199 194 191 170 143 138 139 138 138 137 142 139 116 123 116 99 64 71 51 58 77 51 53 79 56 53 66 71 50 60"}),
+    162.491: (dict(quiet="7 14 0 4 5 2 6 3 2 1 0 8 7 8 4 -3 14 11 6 7 10 8 8 16 8 5 11 1 12 10 0 14 3 12 2 -1 12 -5 7 10 4 13 6 8 11 2 3 4 6 2 -1 5"), [1074, 2602, 4114, 5623], {
+    1108: "36 55 72 80 80 72 81 77 63 29 35 27 30 24 27 39 43 39 40 38 19 -7 4 -2 4 11 1 3 7 0 14 4 3 14 12 14 -1 9 -3 1 12 7 12 7 3 8 5 5 10 -6 5 8",
+    2490: "4 5 10 4 4 14 2 10 9 7 9 -2 14 5 4 14 -1 12 13 2 18 -6 6 10 7 12 2 15 9 26 42 68 80 85 76 86 69 71 28 34 33 25 38 27 29 44 28 42 29 14 11 10",
+    4148: "25 50 77 81 88 75 80 80 61 27 31 28 32 28 29 35 43 41 27 32 21 7 7 10 5 7 -2 13 7 6 7 -3 14 4 -7 10 6 12 2 5 1 -2 8 6 3 15 3 8 3 2 12 11",
+    5533: "5 5 1 8 -7 5 1 -1 9 5 10 6 6 5 2 15 -1 0 6 6 8 8 -4 5 2 40 72 74 89 80 76 80 69 45 31 27 32 29 27 27 36 33 38 32 32 8 8 6 11 4 10 2"})}
+
+
+@pytest.mark.parametrize("mhz", REAL)
+def test_the_screen_in_real_captures(mhz):
+    q, drawn, loud = REAL[mhz]; look = lambda t, s: (t / 1000, 0.005, [10 ** (int(v) / 100) for v in s.split()])
+    L = [look(t, s) for t, s in loud.items()] + [look(t, q["quiet"]) for t in range(0, 6500, 277) if all(abs(t - a) > 262 for a in loud)]
+    m = U.screen_match(L, [t / 1000 for t in drawn]); assert m["redraws_heard"] == 4 == m["redraws"] and m["loud_at_other_moments"] == 0 and m["chance"] < 1e-3, m
+    assert m["ok"] == (mhz == 434.35)                                      # the redraws of the other capture came too regularly to be sure
+    for late in (0.3, 0.5, 0.7): assert not U.screen_match(L, [t / 1000 + late for t in drawn])["ok"]
 
 
 def test_other_signals_are_not_taken_for_the_screen():
     r = np.random.default_rng(1); ok = lambda *a, **k: U.screen_match(timeline(*a, **k), DRAWN)["ok"]
-    assert not ok([0], dur=99)                                                          # there all the time
+    assert not ok([]) and not ok([], pulses=True) and not ok([0], dur=99)                              # nothing, brief pulses, there all the time
     assert not ok(np.arange(0.9, 16, 1.5)) and not ok(np.arange(0.1, 16, 0.3))           # as often at other moments; often enough to hit every redraw
-    even = [0.4 + 1.5 * i for i in range(11)]; step = [t + 0.05 for t in even]                              # a transmitter in step with the screen
-    assert not U.screen_match(timeline(step), even)["ok"] and not ok(step)
+    assert not ok([t + 0.4 for t in DRAWN])                                                       # the redraw times, but late
+    even = [0.4 + 1.5 * i for i in range(11)]                                                         # a transmitter in step with the screen
+    assert not U.screen_match(timeline(even), even)["ok"] and not ok(even)
     assert not ok(DRAWN[:2])                                                            # too few to tell
     assert U.screen_match(timeline(DRAWN), []) is None                                  # no touchscreen
-    assert sum(ok(np.sort(r.uniform(0, 16, r.integers(3, 12)))) for _ in range(1000)) <= 5
+    assert sum(ok(np.sort(r.uniform(0, 16, r.integers(3, 14))), dur=r.uniform(0.02, 0.4)) for _ in range(400)) <= 2
 
 
 def test_other_frequencies_the_screen_is_heard_on_get_checked(db):
@@ -294,6 +323,23 @@ def test_a_hopping_network_opens_only_a_few_cases(db):
     b = [box(f, f + 0.05, "Unidentified signal (bursts)", "unknown_burst") for f in np.arange(903, 927, 1.0)]
     U.observe(db, "ism915", b); assert len(U.cases(db)) == U.HOP_OPEN
     U.observe(db, "ism915", [box(915.5, 915.55, "Unidentified steady signal", "unknown_burst", duty=1.0)]); assert len(U.cases(db)) == U.HOP_OPEN + 1
+
+
+def test_a_hopping_signal_is_captured_with_both_tones_and_read(tmp_path):
+    """38.4 kbaud packets of 2 ms with tones 158 kHz apart, as a meter network sends; the sweep showed only the lower tone."""
+    import datasignals as S
+    import iqanalyse
+    k = dict(center=921.171, lo=921.15, hi=921.19); lo, hi = U.selection(k, 1.92); assert lo < 921.25 - 0.1 and hi > 921.25 + 0.1
+    assert U.selection(dict(center=434.35, lo=434.34, hi=434.36), 1.92) == (434.3, 434.4)
+    fs = 1.024e6; fc = 921.0; rng = np.random.default_rng(1); head = "01" * 12 + "0011001111110010001110"; C = []
+    for i in range(6):
+        s = S.fm(79e3 * S.nrz([int(b) for b in head] + list(rng.integers(0, 2, 33)), 38400, fs), fs)
+        C.append(dict(x=S.on_air(s, fs, (921.25 - fc) * 1e6, 22, 158e3, 0.02, 0.041, seed=i)[:65536], ts=time.time() + i))
+    iqanalyse.write_sigmf(str(tmp_path / "20260101-000000"), C, fs, fc, dict(lo=lo, hi=hi))
+    with open(tmp_path / "20260101-000000.json", "w") as f: json.dump(iqanalyse.analyse(C, fs, fc, lo, hi), f, default=str)
+    feats, _ = U.demodulate(str(tmp_path), "20260101-000000", lo, hi); m = U.summarise(feats)
+    assert m["mode"] == "fsk" and m["symbol_rate_kbaud"] == pytest.approx(38.4, rel=0.01) and m["deviation_khz"] == pytest.approx(79, rel=0.15), m
+    assert sum("0011001111110010001110" in f.get("bits", "") for f in feats) >= 4
 
 
 def test_a_capture_too_weak_to_read_is_tried_again(db):
@@ -325,7 +371,7 @@ def test_a_capture_of_the_screen_is_named_and_not_captured_again(db, monkeypatch
     drawn = [t0 + 1.2 * i + 0.6 * (i * 7 % 10) / 10 for i in range(12)]; monkeypatch.setattr(screenctl, "redraws", lambda a, b: [t for t in drawn if a <= t <= b])
     def look(fc, code, n):
         a = time.time(); time.sleep(0.027); w.rx.i += 1
-        return (loud if any(t - 0.005 < a < t + 0.098 for t in drawn) else quiet)["x"][5000:11750], FS, None       # 27 ms of it
+        return (loud if any(t + 0.02 < a < t + 0.125 for t in drawn) else quiet)["x"][5000:11750], FS, None       # 27 ms of it
     monkeypatch.setattr(w.rx, "capture_iq", look); w.capture_unknown("ism433", sweep())
     k = U.case(db, k["id"]); assert k["state"] == "identified" and k["result"].get("label") == U.SCREEN, k["result"].get("screen")
     d = U.annotate([box()], U.cases(db))[0]; assert d["label"] == U.SCREEN and not U.is_unknown(d)
