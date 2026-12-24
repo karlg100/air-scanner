@@ -116,9 +116,9 @@ def test_hd_radio(monkeypatch):
 
 def test_turns_cover_the_band_and_skip_empty_parts():
     W = radio.windows(); assert len(W) == 10 and W[0][0] == 89.0 and W[-1][1][-1] == 107.9
-    st = {}; now = 1e9; seen = []
+    st = dict(decoded=dict(windows={})); now = 1e9; seen = []
     for k in range(40):
-        w = radio.next_window(st, now); seen.append(w[0]); st["windows"][f"{w[0]:g}"] = dict(ts=now, n=0 if w[0] > 100 else 3); now += 90
+        w = radio.next_window(st, now); seen.append(w[0]); st["windows"][f"{w[0]:g}"] = dict(ts=now); st["decoded"]["windows"][f"{w[0]:g}"] = dict(n=0 if w[0] > 100 else 3); now += 90
     assert len(set(seen[:10])) == 10 and all(seen[10:].count(w[0]) < 3 for w in W if w[0] > 100) and all(seen[10:].count(w[0]) >= 4 for w in W if w[0] < 100)
 
 
@@ -130,14 +130,14 @@ def test_worker_runs_scheduled_listeners(tmp_path, monkeypatch):
     rx = types.SimpleNamespace(gain=20.0, caps=types.SimpleNamespace(bw_max=2), set_bandwidth=lambda b: None, set_gain=gains.append)
     def fn(rx, b, secs, state): state["n"] = state.get("n", 0) + 1; ran.append(secs); return "recording"
     fn.schedule = ("radio_s", "radio_every_s"); fn.gain = "own"
-    def decode(rec, state): assert rec == "recording"; state["d"] = state["n"]; return [dict(ts=1.0, freq_mhz=89.5, model="WXYZ", id="89.5", line="Song")]
+    def decode(rec, state): assert rec == "recording"; state["d"] = state.get("d", 0) + 1; return [dict(ts=1.0, freq_mhz=89.5, model="WXYZ", id="89.5", line="Song")]
     fn.decode = decode; monkeypatch.setitem(scanner.receivers.LISTENERS, "fm", [("radio", fn)])
     ctx = types.SimpleNamespace(pending=lambda: 0, submit=lambda f, *a: f(*a)); busy = [False]
     w = types.SimpleNamespace(settings=dict(listen_s=5), listen_state=dict(i=0, last=-1e9), db=db, dev="rtl0", rx=rx, ctx=ctx, wanted=lambda: busy[0])
     scanner.Worker.listen(w, ["fm"]); assert not ran                                     # its settings are missing: off
     w.settings.update(radio_s=12, radio_every_s=90); busy[0] = True; scanner.Worker.listen(w, ["fm"]); assert not ran
     busy[0] = False; scanner.Worker.listen(w, ["fm"]); scanner.Worker.listen_own(w, ["fm"]); assert ran == [12] and gains == [20.0]
-    assert scanner.meta_get(db, "listen:rtl0:fm:radio") == dict(n=1, d=1) and scanner.meta_get(db, "listen_stats")["rtl0:fm"]["decodes"] == 1
+    assert scanner.meta_get(db, "listen:rtl0:fm:radio") == dict(n=1) and scanner.meta_get(db, "listen:rtl0:fm:radio:decoded") == dict(d=1) and scanner.meta_get(db, "listen_stats")["rtl0:fm"]["decodes"] == 1
     assert db.execute("SELECT source, freq, model, dev_id FROM decodes").fetchall() == [("radio", 89.5, "WXYZ", "89.5")]
     scanner.meta_set(db, "listen_now", dict(band="fm", turns=3)); scanner.Worker.listen(w, ["fm"]); assert len(ran) == 4 and not scanner.meta_get(db, "listen_now")
 
@@ -146,3 +146,8 @@ def test_live_while_listening():
     L = radio.Live(89.5, 240e3); z = fm_station(station_bits(repeat=3))
     for i in range(0, len(z), 32768): L.t = 0.0; L.feed(z[i:i + 32768])
     assert L.item["title"] == "WABC JAZZ 88" and L.due()["line"] == L.item["line"] and L.due() is None
+
+
+def test_runs_on_a_pi5_and_a_pc_but_not_an_old_pi(monkeypatch):
+    for model, want in (("Raspberry Pi 5 Model B", True), ("", True), ("Raspberry Pi 3 Model B", False)):
+        monkeypatch.setattr(radio.usbutil, "pi_model", lambda: model); assert radio.available() is want

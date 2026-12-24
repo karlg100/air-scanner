@@ -231,6 +231,7 @@ _DEC_KEYS = (("temperature_C", "{:.1f} °C"), ("temperature_F", "{:.1f} °F"), (
              ("state", "{}"), ("button", "button {}"), ("cmd", "cmd {}"), ("code", "code {}"), ("consumption_data", "{} units"))
 
 def _dec_brief(data):
+    if data.get("summary"): return str(data["summary"])        # the scanner's own decoders (datamodes/) write the line themselves
     out = []
     for k, f in _DEC_KEYS:
         if k not in data: continue

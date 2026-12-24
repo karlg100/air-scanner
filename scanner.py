@@ -21,11 +21,12 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path: sys.path.insert(0, HERE)
 
 import bands as BD
+import datamodes
 import rawjobs
 import receivers
 import screenctl
 import unknowns
-from receivers import hostdsp, rtl433
+from receivers import datarx, hostdsp, radio, rtl433
 from receivers.base import DeviceGone, NotAnswering, COMMON_SETTINGS
 
 DB_PATH = os.environ.get("AIRSCAN_DB", os.path.expanduser("~/air-scanner/data/airscan.db"))
@@ -245,7 +246,7 @@ def listen_decode(dev, band, name, recording, secs, db_path):
     """Runs in the decoder process: the second half of a listener that records first (fn.decode)."""
     fn = dict(receivers.LISTENERS.get(band, []))[name]; c = sqlite3.connect(db_path, timeout=30)
     try:
-        key = f"listen:{dev}:{band}:{name}"; state = meta_get(c, key, {}) or {}
+        key = f"listen:{dev}:{band}:{name}:decoded"; state = meta_get(c, key, {}) or {}
         try: decs = fn.decode(recording, state)
         except Exception: log.exception("%s on %s: decoding failed", name, band); return
         meta_set(c, key, state); listen_store(c, dev, band, name, decs, secs)
@@ -514,8 +515,10 @@ class Worker:
         shared = [(b, name, fn) for b in mine for name, fn in receivers.LISTENERS.get(b, [])
                   if not getattr(fn, "schedule", None) and getattr(fn, "available", lambda: True)()]
         secs = float(self.settings.get("listen_s") or 0); every = float(self.settings.get("listen_every_s") or 60)
-        if not secs or not shared or time.monotonic() - L["last"] < every: return
-        b, name, fn = shared[L["i"] % len(shared)]; L["i"] += 1; L["last"] = time.monotonic()
+        if not secs or time.monotonic() - L["last"] < every: return
+        shared = [j for j in shared if time.monotonic() - L.get(j[:2], float("-inf")) >= getattr(j[2], "every_s", 0)]
+        if not shared: return
+        b, name, fn = shared[L["i"] % len(shared)]; L["i"] += 1; L["last"] = L[(b, name)] = time.monotonic()
         Worker._listen_to(self, b, name, fn, secs)
 
     def listen_own(self, mine):
@@ -547,13 +550,14 @@ class Worker:
 
     def _listen_to(self, b, name, fn, secs):
         """One turn of one listener: fn(rx, band, seconds) -> decodes. With fn.decode it only records, and fn.decode(recording, state)
-        makes the decodes in the decoder process, so the receiver is free meanwhile; `state` (JSON) is kept between turns."""
+        makes the decodes in the decoder process, so the receiver is free meanwhile. Each half keeps a `state` (JSON) of its own between turns; fn finds decode's in state["decoded"]."""
         own_gain = getattr(fn, "gain", None) == "own"; later = getattr(fn, "decode", None)
         if later and self.ctx.pending() >= 3: return                # the decoder is behind: a recording would be thrown away
         g0 = getattr(self.rx, "gain", None); lg = self.settings.get("listen_gain", 49.6)
         rtl433.learn(unknowns.rules(self.db))
         hush = BD.BANDS[b]["f_lo"] < SCREEN_NOISE_MHZ
-        skey = f"listen:{self.dev}:{b}:{name}"; state = (meta_get(self.db, skey, {}) or {}) if later else None
+        skey = f"listen:{self.dev}:{b}:{name}"; state = None
+        if later: state = dict(meta_get(self.db, skey, {}) or {}, decoded=meta_get(self.db, skey + ":decoded", {}) or {})
         try:
             if hush: screenctl.hold(os.path.dirname(DB_PATH), self.dev, secs + 5); time.sleep(HUSH_LEAD_S)     # let a redraw finish
             if g0 is not None and lg not in (None, "") and not own_gain: self.rx.set_gain(float(lg))
@@ -563,7 +567,7 @@ class Worker:
             if g0 is not None: self.rx.set_gain(g0)
             self.rx.set_bandwidth(self.rx.caps.bw_max)
         if later:
-            meta_set(self.db, skey, state)
+            state.pop("decoded", None); meta_set(self.db, skey, state)         # the decoder process writes its own part, maybe right now
             if decs is not None: self.ctx.submit(listen_decode, self.dev, b, name, decs, secs, DB_PATH)
         else: listen_store(self.db, self.dev, b, name, decs, secs)
 
@@ -598,8 +602,7 @@ class Worker:
             dec = imaging.Decoder(a["decoder"], IMG_DIR, str(a["id"]), a["mhz"],
                                   on_done=lambda m: log.info("picture %s: %s, %d lines", m["id"], m.get("mode"), m["lines"]))
         live = None; todo = []
-        if mode == "wfm" and rate == audio.RATE_CODE and rtl433.fast():      # who's on, from the same I/Q (a Pi 3 has no time for it)
-            from receivers import radio
+        if mode == "wfm" and rate == audio.RATE_CODE and radio.listen.available():      # who's on, from the same I/Q (a Pi 3 has no time for it)
             live = radio.Live(a["mhz"], self.rx.caps.rates[rate])
         def tick(c):
             while todo: rtl433.store(c, self.dev, "fm", [todo.pop(0)], source="radio")
@@ -608,6 +611,8 @@ class Worker:
         self.state("listening", info=f"{a['mhz']:g} MHz {mode}" + (f" ({a.get('label') or a['decoder']})" if dec else ""))
         st = dict(id=a["id"], rx=self.dev, mhz=a["mhz"], mode=mode, state="playing", pi=bool(play), started=time.time(),
                   decoder=a.get("decoder"), label=a.get("label"), rec=a.get("rec"))
+        same = datamodes.same
+        alerts = same.Watch(audio.FS_AUDIO) if mode == "nfm" and any(abs(f - a["mhz"]) < 0.005 for f in same.CHANNELS) else None
         t_check = 0.0; n_out = 0; watch = SessionWatch(self, a, st, tick=tick if live else None)
         try:
             t_run = time.monotonic(); busy = 0.0; n_in = 0
@@ -616,6 +621,9 @@ class Worker:
                 pcm16 = dem.process(x); pcm = pcm16.tobytes(); n_out += len(pcm) // 2
                 if dec: dec.feed(pcm16)
                 if live: live.feed(x)
+                for al in alerts.feed(dem.disc) if alerts and dem.disc is not None else ():
+                    log.info("weather alert on %.3f MHz: %s", a["mhz"], al["summary"])
+                    al.pop("t"); rtl433.store(self.db, self.dev, "noaawx", [dict(al, ts=time.time(), freq_mhz=float(a["mhz"]))], source="SAME")
                 for i in range(0, len(pcm), 8192): sock.sendto(head + pcm[i:i + 8192], dst)
                 if play:
                     try: play.stdin.write(pcm)
@@ -826,6 +834,9 @@ class Worker:
                 if q.get("steady") or burst: caps_.append(dict(x=x, ts=ts))
                 elif len(idle) < 2: idle.append(dict(x=x, ts=ts))      # a couple of quiet ones as a noise reference
                 if tried % 5 == 0: self._iq_set(q, got=len(caps_), tried=tried)
+            data = []
+            if q.get("case") and caps_ and datamodes.covers((lo + hi) / 2) and fs <= 1.1e6 and not (q.get("auto") and self.wanted()):
+                data = datarx.identify(self.rx, fc, code)            # packets longer than one look
         finally:
             self.rx.set_bandwidth(caps.bw_max)
         if q.get("auto") and not caps_: return False
@@ -836,7 +847,8 @@ class Worker:
         self._iq_set(q, state="analysing", got=len(caps_), tried=tried)
         log.info("I/Q dwell: %d of %d captures had activity; analysing", len(caps_), tried)
         job = dict(q)
-        if q.get("case") and looks: job.update(looks=looks, redraws=drawn())
+        if q.get("case") and looks:
+            job.update(looks=looks, redraws=drawn(), data=[d for d in data if lo - 0.01 <= d["freq"] <= hi + 0.01])
         pool(); _POOL["pending"].append(_POOL["ex"].submit(iq_store, job, allc, fs, fc, meta, self.dev, DB_PATH))
         return True
 
