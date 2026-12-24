@@ -287,6 +287,10 @@ def cross_check_decoded(dets, band, t0, t1):
                              (f", RSSI {e['rssi']:.1f} dB" if e.get("rssi") is not None else "") + "; too brief to show in the sweeps", decoded=[e]))
     return _dets_sorted(dets)
 
+def on_aircraft_channel(d, f):
+    """A detection that aircraft can be the source of: their pulses are 1-2 MHz wide and often found in pieces."""
+    return d["lo"] <= f + 0.7 and d["hi"] >= f - 0.7 and d["hi"] - d["lo"] <= 3
+
 def name_by_data(dets, band, t0, t1):
     """Signals that say who they are carry that name: a station its call sign; the aircraft channel, how many are on it."""
     at = lambda d, f: d["lo"] - 0.03 <= f <= d["hi"] + 0.03 and d["hi"] - d["lo"] <= 1.5 and d["kind"] not in ("comb", "spur", "cell")
@@ -298,7 +302,7 @@ def name_by_data(dets, band, t0, t1):
     if air:
         f = air[0]["freq"]; txt = f"{len(air)} aircraft"
         ev = f"{sum(e['n'] for e in air)} reports decoded: " + ", ".join(e["title"] for e in air[:8]) + ("…" if len(air) > 8 else "") + ". "
-        hit = [d for d in dets if d["lo"] <= f + 0.7 and d["hi"] >= f - 0.7 and d["hi"] - d["lo"] <= 3]        # pulses 1-2 MHz wide, often found in pieces
+        hit = [d for d in dets if on_aircraft_channel(d, f)]
         for d in hit: d.update(label=txt, confidence="decoded", decoded=air[:20], evidence=ev + d.get("evidence", ""))
         if not hit: dets.append(clf._det("decoded", txt, f - 0.5, f + 0.5, "decoded", ev, decoded=air[:20]))
     return dets
@@ -306,7 +310,7 @@ def name_by_data(dets, band, t0, t1):
 def name_boxes(boxes, band, t0, t1):
     """The same for the timeline, where a sensor also names the signal it was read from."""
     air = decoded_devices(band, t0, t1, "aircraft")
-    if air and not any(b["lo"] <= air[0]["freq"] + 0.7 and b["hi"] >= air[0]["freq"] - 0.7 for b in boxes):
+    if air and not any(on_aircraft_channel(b, air[0]["freq"]) for b in boxes):
         boxes.append(dict(clf._det("decoded", "", air[0]["freq"] - 0.5, air[0]["freq"] + 0.5, "decoded", ""), t0=min(e["first"] for e in air),
                           t1=max(e["last"] for e in air) + 1, chunks=1, wide=False))
     name_by_data(boxes, band, t0, t1)
@@ -785,7 +789,8 @@ def media_page():
                   live=z > now - 400, receivers=tuners(f, f), station=near(f)) for t, mo, de, f, b, l, a, z, n, p in seen]
     keep = []                                                 # one FM station, however its centre was measured: the frequency it was seen on most
     for h in sorted(heard, key=lambda h: -h["times"]):
-        k = next((k for k in keep if h["mode"] == "wfm" and k["mode"] == "wfm" and abs(k["mhz"] - h["mhz"]) < 0.15), None)
+        k = next((k for k in keep if h["mode"] == "wfm" and k["mode"] == "wfm" and abs(k["mhz"] - h["mhz"]) < 0.15
+                  and (not (h["station"] and k["station"]) or h["station"]["title"] == k["station"]["title"])), None)       # two names are two stations
         if not k: keep.append(h); continue
         k.update(times=k["times"] + h["times"], first=min(k["first"], h["first"]), last=max(k["last"], h["last"]), live=k["live"] or h["live"],
                  peak_db=max(k["peak_db"] or 0, h["peak_db"] or 0), station=k["station"] or h["station"])
