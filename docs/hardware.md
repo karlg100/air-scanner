@@ -105,6 +105,9 @@ or repeating signals show clearly. Very rare short bursts can be missed.
 - **What's identified:** the generic classifier finds signals in any band (width, duty cycle, steady or bursty) and
   names them from the band's list of expected signals (433.92 MHz remotes, Z-Wave, LoRaWAN channels, ADS-B). **Capture
   I/Q** works as on the ESP32s.
+- **Radio stations:** with the FM band assigned, every `radio_every_s` (90 s) the dongle records 2 MHz of it for `radio_s` (12 s), at
+  a gain it finds itself, and every station in there is read: RDS always, HD Radio with `scripts/install-nrsc5.sh`. A Pi 5 or
+  a PC is needed; a Pi 3 or 4 leaves this off.
 - **rtl_433 decoding:** every `listen_every_s` (60 s) the dongle stops sweeping for `listen_s` (10 s) and listens on
   433.92, 868.3 or 915 MHz (one assigned band per turn), streaming its I/Q into rtl_433. Every sensor, remote or meter
   rtl_433 recognises (250+ protocols) is stored with its readings; the matching detection becomes **decoded ✓** and

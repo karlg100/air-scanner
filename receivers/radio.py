@@ -1,0 +1,222 @@
+"""Broadcast radio stations on the FM band: who they are and what's playing, from RDS (rds.py) and HD Radio (nrsc5).
+
+One turn records a couple of MHz for some seconds and gives the receiver back; the decoder process then takes every
+station in the recording apart. So ten turns cover the whole band, however many stations there are.
+
+HD Radio (NRSC-5, the digital signal either side of a US station) is decoded by nrsc5 (github.com/theori-io/nrsc5,
+GPL-3), a separate program like rtl_433: nothing of it is linked in, and without it RDS still works.
+scripts/install-nrsc5.sh builds it. AIRSCAN_NRSC5 points at another binary. AIRSCAN_RADIO_REGION=eu switches to
+100 kHz channels and European programme types.
+"""
+import logging, os, re, shutil, subprocess, time
+
+import numpy as np
+
+import rds
+from receivers import usbutil
+from receivers.rtl433 import fast
+
+log = logging.getLogger("airscan.radio")
+US = os.environ.get("AIRSCAN_RADIO_REGION", "us").lower() != "eu"
+FS_RDS, FS_HD = 240e3, 1488375 / 2
+MIN_S = 12.0                     # a 64-character text takes about 5 s to send, and it has to come twice
+SPAN = 2.0                       # MHz of stations taken from one tuning at 2.4 MS/s
+PILOT_MIN = 12.0                 # dB: weaker than this isn't worth decoding
+EMPTY_EVERY = 6                  # a part of the band with no stations is looked at again every so many rounds
+
+
+def available():
+    """A Pi 5, or any other computer; the older Pis are too slow."""
+    return fast() or not usbutil.pi_model()
+
+
+def nrsc5(): return os.environ.get("AIRSCAN_NRSC5") or shutil.which("nrsc5")
+
+
+def channels(lo, hi):
+    """The band's channels (MHz): 88.1, 88.3 ... 107.9 in the US, every 100 kHz elsewhere."""
+    return [round(88.1 + 0.2 * i, 1) for i in range(100)] if US else [round(87.6 + 0.1 * i, 1) for i in range(204)]
+
+
+def windows():
+    """[(centre MHz, [channels])]: the centre is between two channels, away from the dongle's DC spike."""
+    C = channels(0, 0); n = int(round(SPAN / (C[1] - C[0])))
+    return [(round((c[0] + c[-1]) / 2, 3), c) for c in (C[i:i + n] for i in range(0, len(C), n))]
+
+
+def next_window(state, now=None):
+    """The part of the band to record next: the one waiting longest, parts without stations less often."""
+    W = state.setdefault("windows", {}); D = state.get("decoded", {}).get("windows", {}); now = now or time.time()
+    def due(w):
+        e = W.get(f"{w[0]:g}")
+        if not e: return 1e12 - w[0]
+        return (now - e["ts"]) / (EMPTY_EVERY if D.get(f"{w[0]:g}", {}).get("n") == 0 else 1)
+    return max(windows(), key=due)
+
+
+# ---- recording ----
+def set_level(rx, code, start):
+    """Highest gain at which the strongest station doesn't overload the 8-bit converter."""
+    lo, hi, _ = rx.caps.gain; g = min(max(start, lo), hi); tried = set()
+    for _ in range(8):
+        rx.set_gain(g); tried.add(round(g)); x, _fs, _ = rx.capture_iq(None, code, 65536)
+        if x is None: return g
+        top = float(np.mean(np.maximum(np.abs(x.real), np.abs(x.imag)) >= 126)); rms = float(np.sqrt(np.mean(np.abs(x) ** 2) / 2))
+        g2 = g - 5 if top > 1e-3 or rms > 45 else g + 4 if rms < 18 else g
+        g2 = min(max(g2, lo), hi)
+        if g2 == g or (g2 > g and round(g2) in tried): break
+        g = g2
+    rx.set_gain(g); return g
+
+
+def listen(rx, band, seconds, state=None):
+    """Record one part of the band. Returns what decode() needs."""
+    state = {} if state is None else state
+    rates = sorted(((v, k) for k, v in rx.caps.rates.items() if v >= SPAN * 1.15e6)) or None
+    if not rates: return None
+    fs, code = rates[0]; fc_want, chans = next_window(state)
+    e = state["windows"].setdefault(f"{fc_want:g}", {}); e["ts"] = time.time()
+    fc = rx.tune(fc_want); rx.capture_iq(None, code, 4096)                      # (sets the rate, so the level is measured as recorded)
+    e["gain"] = set_level(rx, code, e.get("gain", 30))
+    t0 = time.time(); parts = []
+    for x, raw in rx.stream(None, code, max(seconds, MIN_S)):
+        parts.append(np.array(raw) if raw is not None and raw.dtype == np.uint8 else x.astype(np.complex64))
+    return dict(parts=parts, fs=fs, fc=fc, key=f"{fc_want:g}", chans=chans, ts=t0)
+
+
+# ---- HD Radio ----
+HD_LINE = re.compile(r"^\d\d:\d\d:\d\d (.*)$")
+
+
+def hd_parse(text):
+    """nrsc5's log -> fields. Only what came through its checksums is logged, but a first, half-synchronised frame can still
+    be wrong, so a name counts from the second time on."""
+    o = dict(sync=False, services={}); seen = {}
+    for ln in text.splitlines():
+        m = HD_LINE.match(ln)
+        if not m: continue
+        t = m.group(1); k, _, v = t.partition(": "); v = v.strip()
+        if t == "Synchronized": o["sync"] = True
+        elif k == "MER":
+            q = [float(x) for x in re.findall(r"-?\d+\.\d+", v)]
+            if q: o["mer"] = max(q)
+        elif k in ("Station name", "Slogan", "Message", "Title", "Artist", "Album", "Genre", "Alert"):
+            if k in ("Title", "Artist", "Album", "Genre") or seen.get((k, v)) or k in ("Slogan", "Message", "Alert"): o[k.lower().replace("station name", "name")] = v
+            seen[(k, v)] = True
+        elif k.startswith("Audio service "):
+            ty = re.search(r"type: ([^,]+)", v); n = int(k.split()[-1]); o["services"][n] = ty.group(1) if ty and ty.group(1) != "None" else ""
+        elif k.startswith("Country"):
+            f = re.search(r"FCC facility ID: (\d+)", t)
+            if f and seen.get(f.group(1)): o["facility"] = int(f.group(1))
+            if f: seen[f.group(1)] = True
+    return {k: v for k, v in o.items() if v not in ("", None)}
+
+
+def hd_run(iq, program):
+    """Decode one programme from I/Q (int16 pairs at 744187.5 S/s)."""
+    try:
+        p = subprocess.run([nrsc5(), "-r", "-", "--iq-input-format", "cs16", "-t", "raw", "-o", os.devnull, str(program)], input=iq,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=60)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        log.warning("nrsc5: %s", e); return dict(sync=False, services={})
+    return hd_parse(p.stderr.decode(errors="replace"))
+
+
+def hd_decode(z):
+    """Channel I/Q -> dict(name, slogan, programs: {1: {title, artist, ...}}), or None if there's no HD signal."""
+    s = 8000.0 / (float(np.sqrt(np.mean(np.abs(z) ** 2))) + 1e-9)
+    a = np.empty(2 * len(z), np.int16); a[0::2] = np.clip(z.real * s, -32767, 32767); a[1::2] = np.clip(z.imag * s, -32767, 32767); iq = a.tobytes()
+    r = hd_run(iq, 0)
+    if not r["sync"] or not (r["services"] or r.get("name")): return None
+    prog = {1: r}
+    for n in sorted(r["services"]):
+        if 0 < n < 8: prog[n + 1] = hd_run(iq, n)
+    return dict(name=r.get("name"), slogan=r.get("slogan"), message=r.get("message"), alert=r.get("alert"), facility=r.get("facility"), mer=r.get("mer"),
+                programs={k: dict(type=r["services"].get(k - 1, ""), **{f: v[f] for f in ("title", "artist", "album", "genre") if v.get(f)}) for k, v in prog.items()})
+
+
+# ---- what to show ----
+CALL = re.compile(r"\b([KW][A-Z]{2,3})(?:-(?:FM|HD\d?|LP))?\b")
+
+
+def now_line(d):
+    return ", ".join(x for x in (d.get("artist"), d.get("title")) if x) or None
+
+
+def item(mhz, r, hd=None, snr=None, ts=None):
+    """One station as a decoded item (see decoded.py): what it is, what's on, and every field it sent."""
+    f = f"{mhz:.1f}"; r = r or {}; h1 = (hd or {}).get("programs", {}).get(1, {})
+    m = CALL.search((hd or {}).get("name") or ""); call = m.group(1) if m else r.get("call")
+    names = r.get("names") or []
+    name = names[0] if names and (len(names) <= 2 or (call and call in names[0].upper())) else None      # more: the name is used as a ticker
+    song = dict(h1) if h1.get("title") else dict(title=r.get("title"), artist=r.get("artist"), album=r.get("album"))
+    F = {"Call sign": call, "Name": name, "Song": song.get("title"), "Artist": song.get("artist"), "Album": song.get("album"), "Text": r.get("text"),
+         "Slogan": (hd or {}).get("slogan"), "Message": (hd or {}).get("message"), "Programme": r.get("pty"), "Host": r.get("host"), "PI code": r.get("pi")}
+    if hd:
+        F["HD Radio"] = ", ".join(f"HD{n}" + (f" {p['type']}" if p.get("type") else "") for n, p in sorted(hd["programs"].items()))
+        F.update({f"HD{n} now": now_line(p) for n, p in sorted(hd["programs"].items()) if n > 1})
+        F["Alert"] = hd.get("alert")
+    title = call or name or f"FM {f}"
+    if call and name and call not in name.upper(): title = f"{call} {name}"
+    return dict(kind="station", ts=ts or time.time(), freq_mhz=round(mhz, 3), id=f, model=title, title=title, line=now_line(song) or r.get("text") or (hd or {}).get("message"),
+                fields={k: v for k, v in F.items() if v}, snr=round(snr, 1) if snr is not None else None)
+
+
+def decode(cap, state):
+    """A recording from listen() -> decoded items. Runs in the decoder process."""
+    fs, fc = cap["fs"], cap["fc"]; off = {c: (c - fc) * 1e6 for c in cap["chans"]}
+    to_iq = lambda p: rds_iq(p) if p.dtype == np.uint8 else p
+    # a second first: which channels hold a station
+    x = np.concatenate([to_iq(p) for p in cap["parts"][:max(1, int(np.ceil(1.2 * fs / len(cap["parts"][0]))))]])
+    look = rds.Channelizer(fs, {c: (o, FS_RDS, 95e3, 20e3) for c, o in off.items()}).feed(x)
+    on = {c: q for c, q in ((c, rds.pilot_db(rds.Discriminator(FS_RDS)(z), FS_RDS)) for c, z in look.items()) if q >= PILOT_MIN}
+    out = []; hd_on = bool(nrsc5()) and US
+    if on:
+        want = {c: (off[c], FS_RDS, 95e3, 20e3) for c in on}
+        if hd_on: want.update({("hd", c): (off[c], FS_HD, 205e3, 40e3) for c in on})
+        ch = rds.Channelizer(fs, want); R = {c: rds.Receiver(FS_RDS, US) for c in on}; H = {c: [] for c in on}
+        for p in cap["parts"]:
+            y = ch.feed(to_iq(p))
+            for c in on:
+                if len(y[c]): R[c].feed(y[c], cap["ts"])
+                if hd_on: H[c].append(y[("hd", c)])
+        for c in on:
+            f = R[c].station.fields(); hd = hd_decode(np.concatenate(H.pop(c))) if hd_on else None
+            if f.get("pi") or hd: out.append(item(c, f, hd, on[c], cap["ts"]))
+    state.setdefault("windows", {}).setdefault(cap["key"], {}).update(ts=cap["ts"], n=len(on), decoded=len(out))
+    state.setdefault("pilots", {}).update({f"{c:.1f}": round(q, 1) for c, q in on.items()})
+    log.info("radio %.1f MHz: %d station(s) heard, %d identified: %s", fc, len(on), len(out), ", ".join(f"{o['id']} {o['title']}" for o in out))
+    return out
+
+
+def rds_iq(p):
+    a = p.reshape(-1).astype(np.float32) - 127.5
+    return a.view(np.complex64)
+
+
+class Live:
+    """RDS while someone listens to a station: feed the listening I/Q, read .item (it changes as the station sends)."""
+    def __init__(self, mhz, fs):
+        self.mhz = round(mhz, 1); self.rx = rds.Receiver(fs, US); self.t = 0.0; self.item = None; self.stored = None; self.t_stored = 0.0
+
+    def feed(self, x):
+        self.rx.feed(x - x.mean())
+        if time.monotonic() - self.t >= 1.0:
+            self.t = time.monotonic(); f = self.rx.station.fields()
+            if f.get("pi"): self.item = item(self.mhz, f)
+
+    def due(self):
+        """The item, when it's worth storing: something changed, or five minutes went by."""
+        i = self.item; k = i and (i["title"], i["line"], str(i["fields"]))
+        if not i or (k == self.stored and time.monotonic() - self.t_stored < 300): return None
+        self.stored, self.t_stored = k, time.monotonic(); return dict(i, ts=time.time())
+
+
+listen.gain = "own"                              # broadcast stations overload the gain rtl_433 wants
+listen.schedule = ("radio_s", "radio_every_s")   # its own clock, from these two receiver settings
+listen.decode = decode
+listen.available = available
+
+
+def register(api):
+    api.add_listener("fm", "radio", listen)
