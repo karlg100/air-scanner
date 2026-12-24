@@ -51,7 +51,7 @@ DECT_EU = [1881.792 + 1.728 * n for n in range(10)]
 COLORS = {"wifi": "#2563eb", "wifi_dsss": "#0891b2", "ble_adv": "#db2777", "bt_hop": "#9333ea",
           "zigbee": "#16a34a", "cw": "#dc2626", "wideband": "#ea580c", "microwave": "#b45309",
           "spur": "#64748b", "dect": "#7c3aed", "cell": "#0369a1", "unknown_burst": "#a16207",
-          "halow": "#0ea5e9", "comb": "#b91c1c", "hop": "#65a30d", "meter": "#4d7c0f", "lora": "#84cc16", "known": "#475569"}
+          "halow": "#0ea5e9", "comb": "#b91c1c", "hop": "#65a30d", "meter": "#4d7c0f", "lora": "#84cc16", "known": "#475569", "learned": "#0f766e"}
 
 
 def lin(db):
@@ -107,10 +107,11 @@ def _det(kind, label, lo, hi, conf, evidence, **kw):
     return d
 
 
-def classify(mean, mx, f_lo, step, ts=None, band="wifi", aps=None, region=None, xtals=(), names=()):
+def classify(mean, mx, f_lo, step, ts=None, band="wifi", aps=None, region=None, xtals=(), names=(), learned=()):
     """mean, mx: arrays (sweeps x bins) of dB. Returns dict(floor, detections=[...]).
     region: "US" or "EU" if known, to choose between frequency plans; xtals: crystal frequencies (MHz) to distrust, the
-    receiver's own first; names: [(MHz, label)] of channels the user picked."""
+    receiver's own first; names: [(MHz, label)] of channels the user picked;
+    learned: unknowns.rules(), the classifiers added while running."""
     M = np.asarray(mean, float); X = np.asarray(mx, float)
     if M.ndim != 2 or M.shape[0] < 3:
         return dict(floor=None, detections=[], sweeps=int(M.shape[0]) if M.ndim == 2 else 0)
@@ -456,7 +457,7 @@ def classify(mean, mx, f_lo, step, ts=None, band="wifi", aps=None, region=None, 
             dets.append(d)
     # ---------- the classifiers/ folder: crystals, combs, cell carriers, sparse networks, then every other signal ----------
     import classifiers
-    classifiers.run(classifiers.Ctx(g, M, X, ts, band, dets, claim, is_claimed, _det, region=region, xtals=xtals, names=names))
+    classifiers.run(classifiers.Ctx(g, M, X, ts, band, dets, claim, is_claimed, _det, region=region, xtals=xtals, names=names, learned=learned))
     # ---------- plugin classifiers (receivers.CLASSIFIERS) ----------
     try:
         import receivers

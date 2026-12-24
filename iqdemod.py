@@ -328,7 +328,7 @@ def _fsk(z, fs, bw, smooth=None):
     return out
 
 
-def _rtl433(y, fs, fc_mhz):
+def _rtl433(y, fs, fc_mhz, flex=()):
     b = os.environ.get("AIRSCAN_RTL433") or shutil.which("rtl_433")
     if not b: return None
     D = max(1, int(fs // 250e3)); z = y[::D]; fs2 = fs / D
@@ -338,8 +338,8 @@ def _rtl433(y, fs, fc_mhz):
     a = np.empty(2 * len(z), np.float32); a[0::2] = z.real; a[1::2] = z.imag
     raw = np.clip(np.round(a + 127.5), 0, 255).astype(np.uint8).tobytes()
     try:
-        p = subprocess.run([b, "-r", "cu8:-", "-s", str(int(fs2)), "-f", str(int(fc_mhz * 1e6)), "-F", "json", "-M", "level"],
-                           input=raw, capture_output=True, timeout=20)
+        p = subprocess.run([b, "-r", "cu8:-", "-s", str(int(fs2)), "-f", str(int(fc_mhz * 1e6)), "-F", "json", "-M", "level",
+                            *(a for s in flex for a in ("-X", s))], input=raw, capture_output=True, timeout=20)
     except (OSError, subprocess.TimeoutExpired):
         return None
     out = []
@@ -349,7 +349,8 @@ def _rtl433(y, fs, fc_mhz):
     return out
 
 
-def demodulate(S, mode="auto", **sel):
+def demodulate(S, mode="auto", flex=(), **sel):
+    """flex: extra rtl_433 decoder specs (-X) to try as well."""
     cap, a, b, cmhz, bw, label = pick(S, **sel)
     fs = S["fs"]; seg = S["segs"][cap]
     x = segment(S, cap)[a:b]
@@ -384,7 +385,9 @@ def demodulate(S, mode="auto", **sel):
     out["mode"] = mode
     out["envelope_cv"] = round(ecv, 3)
     if mode in ("ook", "ask"):
-        r = _ook(env, fs_o, thr, sm)
+        # a low threshold catches the filter's slopes as well and reads short pulses 20-30 us too long: with signal to spare,
+        # measure at half height
+        r = _ook(env, fs_o, max(thr, 0.5 * top) if snr >= 20 else thr, sm)
         out.update(r or dict(note="fewer than two pulses: not on-off keyed, or the burst is cut off"))
     elif mode in ("fsk", "fm"):
         M = []                                              # join on-runs split by brief dropouts, keep the longest
@@ -402,6 +405,38 @@ def demodulate(S, mode="auto", **sel):
         out["note"] = "amplitude-modulated or noise-like (OFDM, QAM, analogue AM...): see the envelope trace and get_iq_capture's analysis"
     out["envelope_trace"] = [round(100 * v / max(top, 1e-9), 1) for v in _trace(env)]
     if mode in ("ook", "ask", "fsk") and bw <= 500:
-        dec = _rtl433(y, fs_o, cmhz)
+        dec = _rtl433(y, fs_o, cmhz, flex)
         if dec is not None: out["rtl_433"] = dec[:20] or "rtl_433 ran on this burst and recognised no device"
     return out
+
+
+# ---------------- a picture ----------------
+def picture(S, **sel):
+    """The selected samples as a grey picture (uint8 rows): spectrogram, then signal strength, then frequency over time.
+    -> (rows, notes for reading it)"""
+    import iqanalyse
+    cap, a, b, cmhz, bw, label = pick(S, **sel); fs = S["fs"]
+    y, fs_o, _ = channelise(segment(S, cap)[a:b], fs, S["segs"][cap]["fc"], cmhz, bw)
+    if len(y) < 512: raise DemodError("too few samples for a picture; choose a longer stretch or a wider bandwidth")
+    W, H = 1000, 160
+    nfft = 256 if len(y) > 60000 else 128 if len(y) > 4000 else 64
+    sg = iqanalyse.spectrogram(y, fs_o, nfft, max_cols=W)
+    lo, hi = np.percentile(sg, 10), sg.max()
+    top = np.clip((sg - lo) / max(hi - lo, 1e-6) * 255, 0, 255).astype(np.uint8)
+    top = np.repeat(top[:, np.linspace(0, top.shape[1] - 1, W).astype(int)], 2 if nfft == 256 else 4 if nfft == 128 else 8, axis=0)
+    edges = np.linspace(0, len(y) - 1, W + 1).astype(int)
+
+    def plot(v, vlo, vhi):
+        """Each column shows the range the trace covers there, so narrow pulses aren't lost."""
+        g = np.zeros((H, W), np.uint8); r = np.clip((vhi - v) / max(vhi - vlo, 1e-9) * (H - 1), 0, H - 1).astype(int)
+        for i, (p, q) in enumerate(zip(edges[:-1], edges[1:])):
+            s = r[p:max(q, p + 1)]
+            if len(s): g[s.min():s.max() + 1, i] = 255
+        return g
+    env = np.abs(y); ifr = np.append(np.angle(y[1:] * np.conj(y[:-1])) * fs_o / 2e3 / np.pi, 0.0)
+    ifr[env < 0.3 * np.percentile(env, 98)] = -bw / 2                     # no signal, no frequency: on the bottom line
+    bar = np.full((6, W), 90, np.uint8)
+    rows = np.vstack([top, bar, plot(env, 0.0, float(env.max())), bar, plot(ifr, -bw / 2, bw / 2)])
+    return rows, dict(cap=cap, label=label, center_mhz=round(cmhz, 6), t_start_us=round(a / fs * 1e6, 1), width_us=round(len(y) / fs_o * 1e6, 1),
+                      top=f"spectrogram, {cmhz + fs_o / 2e6:.4f} MHz at the top to {cmhz - fs_o / 2e6:.4f} MHz at the bottom",
+                      middle="signal strength from 0 to its peak", bottom=f"frequency, +{bw / 2:g} kHz at the top to -{bw / 2:g} kHz; on the bottom line where there's no signal")

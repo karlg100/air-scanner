@@ -48,16 +48,20 @@ def lum(f):
 
 
 # ---------------- PNG (no imaging library on the Pi) ----------------
-def write_png(path, rows, rgb=False):
-    """rows: uint8 array (h, w) or (h, w, 3). Written atomically (readers never see half a file)."""
+def png(rows, rgb=False):
+    """rows: uint8 array (h, w) or (h, w, 3). -> PNG bytes"""
     a = np.ascontiguousarray(rows, np.uint8)
     h, w = a.shape[:2]
     raw = b"".join(b"\x00" + a[i].tobytes() for i in range(h))
     chunk = lambda t, d: struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xffffffff)
-    png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2 if rgb else 0, 0, 0, 0)) + \
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2 if rgb else 0, 0, 0, 0)) + \
           chunk(b"IDAT", zlib.compress(raw, 6)) + chunk(b"IEND", b"")
+
+
+def write_png(path, rows, rgb=False):
+    """Written atomically (readers never see half a file)."""
     tmp = path + ".tmp"
-    with open(tmp, "wb") as f: f.write(png)
+    with open(tmp, "wb") as f: f.write(png(rows, rgb))
     os.replace(tmp, path)
 
 

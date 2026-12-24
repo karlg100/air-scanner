@@ -149,6 +149,7 @@ claims its frequencies, so later files only see what's left.
 | `zigbee_sparse.py` | 2 MHz bursts on an 802.15.4 channel in a few percent of the sweeps, and not beside it |
 | `pcs.py` | US phones' uplink in the DECT band |
 | `signals.py` | every other signal, steady or bursty |
+| `learned.py` | renames what's still unknown from classifiers added over MCP or the API ([unknown-signals.md](unknown-signals.md)) |
 
 **How signals are measured** (`classifiers.Stats`): each bin against its own surroundings, twice.
 - **Steady:** the average spectrum against a sliding local floor. This finds weak stations and carriers whose peaks don't

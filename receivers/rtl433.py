@@ -25,6 +25,7 @@ LISTEN = {"ism433": [(433.92, 250e3)], "ism868": [(868.3, 1.024e6)],
 LISTEN_FAST = {"ism915": [(912.38, 2.4e6), (915.0, 2.4e6), (917.6, 2.4e6)]}
 NOISE_RMS = 12.0        # what the background is scaled up to, in 8-bit steps
 _turn = {}
+LEARNED = {"flex": [], "windows": []}      # decoder specs from learned classifiers (unknowns.py), and where they need listening
 STD = {"time", "model", "id", "channel", "mod", "freq", "freq1", "freq2", "rssi", "snr", "noise", "protocol"}
 
 
@@ -68,7 +69,7 @@ def _pick(rates, want):
 def decode_stream(chunks, fs, fc, timeout=15):
     """Feed I/Q chunks [(x, raw)] to rtl_433; returns its decodes (dicts, with ts and absolute freq in MHz)."""
     p = subprocess.Popen([binary(), "-r", "cu8:-", "-s", str(int(fs)), "-f", str(int(round(fc * 1e6))), "-F", "json",
-                          "-M", "level", "-M", "protocol"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+                          "-M", "level", "-M", "protocol", *(a for s in LEARNED["flex"] for a in ("-X", s))], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     out = []
 
     def reader():
@@ -96,9 +97,25 @@ def decode_stream(chunks, fs, fc, timeout=15):
     return out
 
 
+def learn(rules):
+    """Use the decoders of learned classifiers (unknowns.rules()) from now on."""
+    import unknowns
+    R = [r["rule"] for r in rules if r["rule"].get("flex")]
+    LEARNED.update(flex=[unknowns.flex_spec(r) for r in R], windows=[f for r in rules if r["rule"].get("flex") for f in r["confirmed"]])
+
+
+def extra_windows(band, opts):
+    """Listening windows for learned decoders whose signal is in this band but outside the usual windows."""
+    import bands
+    B = bands.BANDS[band]; out = []
+    for f in LEARNED["windows"]:
+        if B["f_lo"] <= f <= B["f_hi"] and not any(abs(f - fc) <= 0.4 * fs / 1e6 for fc, fs in opts + out): out.append((round(f + 0.03, 4), 250e3))
+    return out
+
+
 def listen(rx, band, seconds):
     """Tune `rx` to the band's rtl_433 frequency and decode for `seconds`."""
-    opts = (LISTEN_FAST if fast() else {}).get(band) or LISTEN[band]; i = _turn.get(band, 0); _turn[band] = i + 1
+    opts = (LISTEN_FAST if fast() else {}).get(band) or LISTEN[band]; opts = opts + extra_windows(band, opts); i = _turn.get(band, 0); _turn[band] = i + 1
     fc_want, fs_want = opts[i % len(opts)]
     code, fs = _pick(rx.caps.rates, fs_want)
     fc = rx.tune(fc_want)

@@ -47,6 +47,10 @@ Each endpoint clamps the window to its own limits.
 | `GET /api/iq/result` | `id` | The full analysis of one I/Q session |
 | `GET /api/iq/demod` | `id`; a burst: `group` and `example` (from the analysis), or `cap`, `start`, `n`; optional `center_mhz`, `bw_khz`, `burst_only=1`, `mode=auto\|ook\|fsk\|fm\|am` | Demodulate a burst to pulses, symbols and bits (see [mcp.md](mcp.md): the `demodulate` tool) |
 | `GET /api/iq/samples` | as `/api/iq/demod`, plus `format=pairs\|base64`, `max_samples`, `raw=1` | Raw I/Q of a burst: tuned, filtered and decimated, or as captured |
+| `GET /api/iq/picture` | as `/api/iq/demod` without `mode`; `json=1` for base64 with notes | PNG: spectrogram, strength and frequency over time |
+| `GET /api/unknowns` | optional `state`, `band` | Unknown signals and counts per state ([unknown-signals.md](unknown-signals.md)) |
+| `GET /api/unknowns/one` | `id` | One, with its captures and what they demodulated to |
+| `GET /api/classifiers` | – | Learned classifiers |
 | `GET /api/iq/file` | `id`, `ext=sigmf-meta\|sigmf-data` | Download the SigMF files |
 
 ## Changing things
@@ -62,6 +66,11 @@ Each endpoint clamps the window to its own limits.
 | `POST /api/netlabel` | JSON `{kind, key, owner?, name?}` | Label a network: `kind` `ap` (key = `ap_id` from `owners.aps`), `ssid` or `bssid`; `owner` `mine`, `neighbour` or `auto`; `name` (`""` clears it) |
 | `POST /api/hw/config` | JSON `{device, key, value}` | `enabled` (receiver on/off), `bands` (assignment), `antenna` (a preset), `antenna_cm` (the length a telescopic antenna is set to, or null), or any key in that receiver's settings form (validated against the plugin's min/max; e.g. `gain`, `dwell_ms`, `raw_every`, the C5's survey intervals, the RTL-SDR's `ppm` and `bias_tee`) |
 | `POST /api/audio/start` | JSON `{mhz, mode?, rx?, pi?, minutes?, squelch?, decoder?}` | Start playing a station: `mode` `auto`, `am`, `wfm`, `nfm`, `usb` or `lsb`. `pi: true` plays on the Pi for `minutes`; otherwise read `/api/audio/stream`. `decoder` `wefax`, `sstv` or `auto` also makes pictures. Refused while a scheduled recording runs (`force: true` overrides) |
+| `POST /api/unknowns/capture` | JSON `{id, seconds?, n?}` | Capture an unknown signal now; then as `POST /api/iq` |
+| `POST /api/unknowns/state` | JSON `{id, state: "dismissed"\|"waiting", note?}` | Dismiss one, or queue it for a new capture |
+| `POST /api/classifiers/test` | JSON `{rule, case?}` | Try a classifier without saving it |
+| `POST /api/classifiers` | JSON `{rule, case?}` | Add a classifier; 400 if it doesn't fit that case's captures |
+| `POST /api/classifiers/delete` | JSON `{id}` | Remove one |
 | `POST /api/recordings` | JSON `{label?, mhz, mode, decoder?, minutes, daily ("HH:MM" UTC) or at (unix time), rx?, id?}` | Add (or, with `id`, change) a scheduled recording. `mode: "iq"` records raw I/Q |
 | `POST /api/recordings/delete` | JSON `{id}` | Remove one |
 | `POST /api/recordings/enable` | JSON `{id, enabled}` | Turn one on or off |

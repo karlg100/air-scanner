@@ -16,6 +16,13 @@ The full narrative, with measurements and dead ends, is in [docs/history.md](doc
 - **Less to download:** `/api/waterfall` can send only the frequencies and columns a screen shows (`f0`, `f1`, `cols`).
 - **`tools/demo_db.py`** makes a database of made-up signals, for working on the page without a Pi. It replaces `api_snapshot.py` and
   `snapshot_server.py`.
+- **Unknown signals are captured and worked out.** When a sweep shows a signal the classifier can't name, sweeping pauses for
+  a few seconds to record it, and every decoder tries it. What nothing decodes waits for an AI assistant, which can look at
+  the capture, test a classifier against it and add it over MCP, optionally with an rtl_433 decoder that reads the message
+  ([docs/unknown-signals.md](docs/unknown-signals.md)). Listening, following and recordings always come first.
+- **Background detection covers every band without the page open.** After a restart it only looked at the Wi-Fi bands until someone
+  opened the web page.
+- **`demodulate` measures pulse widths at half height** when the signal is strong enough; short pulses read 20–30 µs too long.
 - **Classifiers find what they were missing on every band.** Each signal is now measured against its own surroundings
   instead of one floor for the whole band:
   - weak FM stations, NOAA Weather Radio and pagers show up; a run of stations is no longer one 4 MHz wide "station";

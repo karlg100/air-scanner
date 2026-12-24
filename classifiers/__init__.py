@@ -75,7 +75,7 @@ class Stats:
 
 
 class Ctx:
-    def __init__(self, g, M, X, ts, band, dets, claim, is_claimed, make, region=None, xtals=(), names=()):
+    def __init__(self, g, M, X, ts, band, dets, claim, is_claimed, make, region=None, xtals=(), names=(), learned=()):
         import bands as BD
         from . import bandplan
         self.g, self.f, self.step, self.M, self.X, self.ts, self.band = g, g.f, g.step, M, X, ts, band
@@ -83,6 +83,7 @@ class Ctx:
         self.xtals = tuple(x for x in xtals if x)                  # this receiver's crystal first, then its neighbours'
         self.B = BD.BANDS.get(band) or {}
         self.chan = self.B.get("chan") or 0.0
+        self.learned = learned                                     # unknowns.rules(): classifiers added while running
         self.claim, self.is_claimed, self.det = claim, is_claimed, make
         self.expected = bandplan.expected(band, float(g.f[0]), float(g.f[-1]), region, names)
         self.lines = np.zeros(len(g.f), bool)                      # bins of steady lines already explained; bursts there still count

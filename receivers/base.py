@@ -86,6 +86,12 @@ class Job:
         return dict(state=self.state, pct=self.pct, msg=self.msg, log=self.lines)
 
 
+# Settings every receiver has, whatever its driver; the scanner itself acts on them.
+COMMON_SETTINGS = [dict(key="unknown_iq", label="Capture unknown signals", type="toggle", default=True,
+                        help="When a sweep shows a signal the scanner can't name, pause sweeping for up to 20 s to record and "
+                             "decode it. Waits while you listen, follow or record.")]
+
+
 class Driver:
     """One family of hardware. Subclasses override what applies; the defaults say "not supported"."""
     name = "base"                     # short id, used in device uids and plugin settings
