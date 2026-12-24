@@ -246,3 +246,49 @@ def test_a_few_noise_pulses_of_the_right_width_dont_fit_a_rule():
     seg = lambda *w: dict(mode="ook", pulse_widths_us=[dict(us=u, n=n) for u, n in w]); q = dict(modulation="ook", pulse_us=[140, 300])
     assert U.segment_misfit(q, seg((139, 200), (302, 80), (20, 9))) is None
     assert "widths listed" in U.segment_misfit(q, seg((8, 90), (20, 70), (60, 40), (142, 5), (290, 2)))
+
+
+def timeline(on, n=300, look=0.027, step=0.033):
+    """Looks as run_iq takes them, a burst wherever on(start, end) says so."""
+    return [(i * step, i * step + look, bool(on(i * step, i * step + look))) for i in range(n)]
+
+
+DRAWN = [0.4, 1.9, 3.5, 5.0, 6.6, 8.1, 9.5]
+near = lambda ts, lag=0.0: lambda a, b: any(a < t + lag + 0.098 and b > t + lag for t in ts)
+
+
+def test_bursts_that_come_with_screen_redraws_are_the_screen():
+    assert U.screen_match(timeline(near(DRAWN)), DRAWN)["ok"] and U.screen_match(timeline(near(DRAWN, 0.05)), DRAWN)["ok"]
+    m = U.screen_match(timeline(near(DRAWN)), DRAWN); assert m["bursts"] == m["with_a_redraw"] == 7 and m["chance"] < 1e-5
+
+
+def test_other_signals_are_not_taken_for_the_screen():
+    r = np.random.default_rng(1)
+    assert not U.screen_match(timeline(lambda a, b: True), DRAWN)["ok"]                                    # there all the time
+    assert not U.screen_match(timeline(near(np.arange(0.9, 10, 1.5))), DRAWN)["ok"]                        # as often, at other moments
+    assert not U.screen_match(timeline(near(np.arange(0.1, 10, 0.3))), DRAWN)["ok"]                        # often enough to hit every redraw
+    assert not U.screen_match(timeline(near(DRAWN[:2])), DRAWN)["ok"]                                      # too few to tell
+    assert U.screen_match(timeline(near(DRAWN)), []) is None                                               # no touchscreen
+    wrong = sum(U.screen_match(timeline(near(np.sort(r.uniform(0, 10, r.integers(3, 9))))), DRAWN)["ok"] for _ in range(2000))
+    assert wrong <= 4
+
+
+def test_a_capture_of_the_screen_is_named_and_not_captured_again(db, monkeypatch):
+    import screenctl
+    k = a_case(db); w = worker(db, FakeRx(bursts434()), monkeypatch); quiet = caps(None, 1)[0]; loud = w.rx.c[0]; t0 = time.time() + 0.2
+    drawn = [t0 + 0.6 * i for i in range(12)]; monkeypatch.setattr(screenctl, "redraws", lambda a, b: [t for t in drawn if a <= t <= b])
+    def look(fc, code, n):
+        a = time.time(); time.sleep(0.027); w.rx.i += 1
+        return (loud if any(a < t + 0.098 and a + 0.027 > t for t in drawn) else quiet)["x"][5000:11750], FS, None       # 27 ms of it
+    monkeypatch.setattr(w.rx, "capture_iq", look); w.capture_unknown("ism433", sweep())
+    k = U.case(db, k["id"]); assert k["state"] == "identified" and k["result"]["label"] == U.SCREEN, k["result"]
+    d = U.annotate([box()], U.cases(db))[0]; assert d["label"] == U.SCREEN and not U.is_unknown(d)
+    assert U.due(db, "ism433", *(__import__("bands").BANDS["ism433"]["freq"], sweep())) is None
+
+
+def test_redraw_times_are_shared_between_processes(tmp_path, monkeypatch):
+    import screenctl
+    monkeypatch.setattr(screenctl, "REDRAWS", str(tmp_path / "r")); assert screenctl.redraws(0, 1e12) == []
+    log = []
+    for t in (1000.0, 1001.5, 1200.25): screenctl.redrawn(t, log)
+    assert screenctl.redraws(0, 1e12) == [1200.25] and screenctl.redraws(0, 1100) == []

@@ -27,6 +27,7 @@ The full narrative, with measurements and dead ends, is in [docs/history.md](doc
   opened the web page.
 - **Fix: captures asked for on an unknown signal could be all noise**, and a classifier's pulse widths matched noise. The widths listed
   must now cover most of the pulses.
+- **Unknown signals that are the Pi's own touchscreen are recognised**: their bursts are compared with the times of its redraws.
 - **`demodulate` measures pulse widths at half height** when the signal is strong enough; short pulses read 20–30 µs too long.
 - **Classifiers find what they were missing on every band.** Each signal is now measured against its own surroundings
   instead of one floor for the whole band:

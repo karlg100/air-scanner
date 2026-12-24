@@ -3,7 +3,8 @@
 The life of a case:
   waiting     the classifier can't name a signal (web.py's background pass opens a case). The scanner worker captures I/Q in the
               same cycle as the next sweep that shows the signal, so short transmissions are caught while they last
-  identified  a decoder recognised the capture: a packet with a valid checksum, a device rtl_433 knows, or a cyclic prefix
+  identified  a decoder recognised the capture: a packet with a valid checksum, a device rtl_433 knows, or a cyclic prefix.
+              Or its bursts come with the redraws of the Pi's own touchscreen, which is interference (screen_match)
   needs_ai    nothing did. The capture and everything measured from it are kept for the MCP tools (docs/unknown-signals.md)
   solved      a learned classifier names it
   dismissed   not worth it; the signal doesn't open a case again
@@ -11,7 +12,7 @@ The life of a case:
 A learned classifier is data, never code: a frequency range, what the capture has to look like, and optionally an rtl_433
 decoder spec that reads the message. So an assistant can add one over the network without being able to run anything here.
 """
-import json, os, re, subprocess, time
+import json, math, os, re, subprocess, time
 from collections import Counter
 import numpy as np
 
@@ -244,6 +245,34 @@ def verdict(res, lo, hi, decs, slugs=()):
     return None
 
 
+SCREEN = "This Pi's touchscreen (interference)"
+REDRAW_S = 0.12                          # a burst starts within this long of the redraw that makes it
+
+
+def screen_match(looks, redraws):
+    """Is it the Pi's own touchscreen? Each redraw sends the whole picture to the display, and a receiver beside it hears
+    that. looks: every moment the receiver looked, (start, end, burst?), quiet ones included. -> what was compared, with
+    ok when the bursts come with the redraws, far more often than looking at random moments would."""
+    drawn = lambda a, b: next((r for r in redraws if a <= r + REDRAW_S and b >= r), None)
+    seen = [drawn(a, b) for a, b, _ in looks]; bursts = []
+    for (a, b, on), r in zip(looks, seen):
+        if not on: continue
+        if bursts and a - bursts[-1]["end"] < 0.05: bursts[-1]["end"] = b           # the same burst goes on
+        else: bursts.append(dict(end=b, redraw=r))
+    if not bursts or not redraws: return None
+    during = {r for r in seen if r is not None}; heard = {r for (_, _, on), r in zip(looks, seen) if on and r is not None}
+    n, hit = len(bursts), len({b["redraw"] for b in bursts} - {None}); p = sum(r is not None for r in seen) / len(looks)
+    chance = sum(math.comb(n, i) * p ** i * (1 - p) ** (n - i) for i in range(hit, n + 1))
+    return dict(bursts=n, with_a_redraw=hit, redraws=len(during), redraws_heard=len(heard), chance=float(f"{chance:.2g}"),
+                ok=hit >= 3 and hit >= 0.8 * n and len(heard) >= 0.7 * len(during) and chance < 0.005)
+
+
+def screen_undecided(looks, redraws):
+    """Could it be the screen, with too few bursts so far to be sure?"""
+    m = screen_match(looks, redraws) if redraws else None
+    return bool(m) and not m["ok"] and m["bursts"] < 10 and m["with_a_redraw"] >= 0.8 * m["bursts"]
+
+
 def finish(c, q, res, iq_dir):
     """A case's capture has been analysed (decoder process): try everything on it and settle the case's state."""
     k = case(c, q["case"]); R = rules(c); lo, hi = q["lo"], q["hi"]; flexed = [r for r in R if r["rule"].get("flex")]
@@ -254,6 +283,9 @@ def finish(c, q, res, iq_dir):
                rtl_433_unproven=sorted({str(d.get("model")) for d in decs if not solid(d) and d.get("model") not in slugs}) or None)
     hit = next((r for r in R if covers(r["rule"], k["center"]) and (r["rule"].get("iq") or r["rule"].get("flex")) and judge(r["rule"], feats, decs)["ok"]), None)
     v = verdict(res, lo, hi, decs, slugs); kw = dict(tries=k["tries"] + 1)
+    scr = screen_match(q["looks"], q["redraws"]) if q.get("looks") else None
+    if scr: out["screen"] = scr
+    if scr and scr["ok"] and not v: v = SCREEN, f"{scr['with_a_redraw']} of {scr['bursts']} bursts came with a redraw of the screen"
     if v: out.update(label=v[0], how=v[1])
     if k["state"] not in ("solved", "dismissed"):                 # a person or an assistant has settled those
         if v: kw["state"] = "identified"

@@ -20,13 +20,19 @@ for an AI assistant (or you) to work out. What's learned becomes a classifier, s
 | State | Meaning |
 | --- | --- |
 | `waiting` | not captured yet |
-| `identified` | a decoder proved what it is: a valid checksum, or a cyclic prefix. The detection takes that name |
+| `identified` | a decoder proved what it is: a valid checksum, or a cyclic prefix. Or it's the Pi's own touchscreen (below). The detection takes that name |
 | `needs_ai` | captured, but nothing decoded it |
 | `solved` | a learned classifier names it |
 | `dismissed` | not worth it; it won't be captured again |
 
 An rtl_433 match without a checksum doesn't count as proof, because a stray pattern can pass for some device. It's listed
 as `rtl_433_unproven`.
+
+**The Pi's own touchscreen:** every redraw of a PiTFT is a 0.1 s burst of radio noise that a receiver beside it hears, on several
+frequencies. The touchscreen app notes when it redraws. If a capture has at least three bursts and they come with the redraws,
+the signal is named *This Pi's touchscreen (interference)* and isn't captured again. A real device on the same frequency would
+carry that name too in the detections; its decoded packets still show up. Signals captured before this check existed need a new
+capture (`capture_unknown_signal`).
 
 **Turning it off:** *Capture unknown signals* in each receiver's settings (`unknown_iq`). `AIRSCAN_UNKNOWN_EVERY_S` changes the
 3 minutes, and `AIRSCAN_UNKNOWN_KEEP` how many of these captures stay on disk (40, up to 3 MB each). They don't count towards

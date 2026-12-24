@@ -156,12 +156,13 @@ class Output:
         else:
             buf = np.dstack([a[..., 2], a[..., 1], a[..., 0], np.full(a.shape[:2], 255, np.uint8)])
         rowbytes = buf.shape[1] * buf.itemsize * (1 if buf.ndim == 2 else buf.shape[2])
-        raw = np.ascontiguousarray(buf).tobytes()
+        raw = np.ascontiguousarray(buf).tobytes(); t = time.time()
         if self.stride == rowbytes:
             os.pwrite(self.fb, raw, 0)
         else:
             for y in range(buf.shape[0]):
                 os.pwrite(self.fb, raw[y * rowbytes:(y + 1) * rowbytes], y * self.stride)
+        screenctl.redrawn(t)
 
 # ---------------- touch: STMPE610 via evdev, affine calibration ----------------
 class Touch:

@@ -87,3 +87,28 @@ def set_screen(on):
         done[f"gpio{BL_GPIO}"] = _run(["pinctrl", "set", BL_GPIO, "ip", "pn"] if on else ["pinctrl", "set", BL_GPIO, "op", "dl"])
     if not done: raise RuntimeError("no backlight control found")
     return done
+
+
+# ---- when the touchscreen was redrawn: each redraw is a burst of radio noise, which unknowns.py looks for in captures ----
+REDRAWS = os.environ.get("AIRSCAN_REDRAWS", "/dev/shm/airscan-redraws")          # in memory: written with every redraw
+REDRAWS_KEEP_S = 120
+
+
+def redrawn(t, log=[]):
+    """tft.py: a redraw started at t (wall clock, like the captures' times)."""
+    log.append(t)
+    while log[0] < t - REDRAWS_KEEP_S: log.pop(0)
+    try:
+        with open(REDRAWS + ".tmp", "w") as f: f.write("\n".join(f"{x:.4f}" for x in log))
+        os.replace(REDRAWS + ".tmp", REDRAWS)
+    except OSError:
+        pass
+
+
+def redraws(t0, t1):
+    """Start times of the redraws in t0..t1; [] without a touchscreen."""
+    try:
+        with open(REDRAWS) as f: v = [float(x) for x in f.read().split()]
+    except (OSError, ValueError):
+        return []
+    return [x for x in v if t0 <= x <= t1]
