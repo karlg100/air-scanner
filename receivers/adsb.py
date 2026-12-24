@@ -37,7 +37,7 @@ def rate(rx):
 def listen(rx, band, seconds):
     code = rate(rx)
     if code is None: return []
-    now = time.time(); TRACK.forget(now)
+    now = time.time(); TRACK.forget(now); TRACK.home = getattr(rx, "home", None)
     fc = rx.tune(modes.FREQ)
     if abs(fc - modes.FREQ) > 0.3: log.warning("asked for %.1f MHz, got %.3f", modes.FREQ, fc)
     receive(rx.stream(None, code, seconds), rx.caps.rates[code], TRACK, now)
