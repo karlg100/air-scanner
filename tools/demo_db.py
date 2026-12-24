@@ -1,0 +1,159 @@
+#!/usr/bin/env python3
+"""A made-up scanner database, to work on the web page (or take its screenshots) without a Pi or anyone's real data.
+
+  python3 tools/demo_db.py /tmp/demo/airscan.db [--hours 6] [--live]
+  AIRSCAN_DB=/tmp/demo/airscan.db AIRSCAN_HTTP_PORT=8099 python3 web.py
+
+Three receivers (two ESP32s and an RTL-SDR) with plausible sweeps of nine bands, networks with invented names, Bluetooth
+devices, sensors, event tags and an I/Q capture. --live keeps adding sweeps so the page behaves as it does on a running scanner.
+"""
+import argparse, json, os, sys, time
+import numpy as np
+
+HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.dirname(HERE))
+RNG = np.random.default_rng(7)
+APS = [("Lighthouse", "02:00:5e:10:00:01", 6, 36, -47, "Office"), ("Lighthouse", "02:00:5e:77:20:11", 11, 149, -58, "Garden"), ("Harbor Cafe", "06:31:c0:20:00:01", 1, 44, -71, None),
+       ("Maple 12", "0a:52:7d:30:00:01", 6, 157, -77, None), ("Birdhouse", "0e:73:19:40:00:01", 1, 100, -80, None), ("printer-setup", "12:94:e4:50:00:01", 11, None, -66, None)]
+FM = [(88.5, 30), (90.9, 38), (92.9, 47), (94.5, 26), (96.9, 41), (98.5, 52), (100.7, 45), (103.3, 36), (104.1, 29), (105.7, 49), (106.7, 33)]
+SWEEP_S = {"wifi": 6, "wifi5": 9, "dect": 20, "n41": 24, "fm": 12, "airband": 15, "noaawx": 12, "ism433": 12, "ism915": 12, "adsb": 15}
+RECEIVERS = {"sdr24": ("wifi", "dect", "n41"), "sdr5": ("wifi5",), "rtl": ("fm", "airband", "noaawx", "ism433", "ism915", "adsb")}
+
+
+def bump(f, fc, half, level, edge=1.0):
+    """A flat-topped channel: `level` dB inside fc +- half MHz, falling off over `edge` MHz."""
+    return level * np.clip((half + edge - np.abs(f - fc)) / edge, 0, 1)
+
+
+def ofdm(f, fc, level):
+    """A 20 MHz Wi-Fi channel as its transmit mask shapes it: flat, then steep shoulders and long skirts."""
+    return level + np.interp(np.abs(f - fc), [0, 8.5, 9.5, 11, 20, 30, 60], [0, 0, -8, -20, -28, -40, -60])
+
+
+def iq_capture(data_dir, ts):
+    """A finished "Capture I/Q" on 2440 MHz: Wi-Fi packets with short Bluetooth-like ones between them."""
+    import iqanalyse, scanner
+    fs, n, caps = 20e6, 16380, []
+    scanner.IQ_DIR = os.path.join(data_dir, "iqdwell"); os.makedirs(scanner.IQ_DIR, exist_ok=True)
+    for k in range(8):
+        x = 2.0 * (RNG.normal(size=n) + 1j * RNG.normal(size=n)); used = np.r_[1:27, 38:64]; at = 600 + 300 * k
+        for symbols, level in ((40, 9), (90, 6)):
+            packet = []
+            for _ in range(symbols):
+                X = np.zeros(64, complex); X[used] = RNG.choice([-1, 1], 52) + 1j * RNG.choice([-1, 1], 52)
+                s = np.fft.ifft(X) * 20 * level / 9; packet.append(np.r_[s[-16:], s])
+            packet = np.concatenate(packet); x[at:at + len(packet)] += packet * 9; at += len(packet) + 1500
+        bits = np.repeat(RNG.choice([-1, 1], 126), 20); a = 200 + 1500 * (k % 3)
+        x[a + 11000:a + 11000 + len(bits)] += 35 * np.exp(2j * np.pi * np.cumsum(250e3 * bits + (k - 4) * 1e6) / fs)[:max(0, n - a - 11000)]
+        caps.append(dict(x=x.astype(np.complex64), ts=ts + 2 * k))
+    q = dict(id=time.strftime("%Y%m%d-%H%M%S", time.localtime(ts)), ts=ts, lo=2430.0, hi=2446.0, n=len(caps), seconds=20, device="sdr24")
+    iqanalyse.write_sigmf(os.path.join(scanner.IQ_DIR, q["id"]), caps, fs, 2438.0, dict(lo=q["lo"], hi=q["hi"], hw="made up"))
+    scanner.iq_store(q, caps, fs, 2438.0, {}, "sdr24", os.path.join(data_dir, "airscan.db"))
+
+
+def peak(f, fc, width, level):
+    return level / (1 + ((f - fc) / width) ** 2)
+
+
+def sweep(band, f, ts):
+    """(average, peak) of one sweep in dB."""
+    n = len(f); tilt = 2 * np.sin(np.linspace(0, 5, n) + len(band))
+    mean = 20 + tilt + RNG.normal(0, .5, n); top = mean + 6 + RNG.gamma(2, .8, n)
+    def add(shape, duty=1.0):
+        nonlocal mean, top
+        rough = shape * (1 + RNG.normal(0, .04, n)); top = np.maximum(top, 20 + tilt + np.maximum(rough, 0))
+        mean = np.maximum(mean, 20 + tilt + np.maximum(0, rough + 10 * np.log10(max(duty, 1e-3))))
+    busy = .55 + .45 * np.sin(ts / 2400) ** 2
+    if band == "wifi":
+        for _, _, ch, _, rssi, _ in APS:
+            if RNG.random() < .5 + .5 * busy: add(ofdm(f, 2407 + 5 * ch, (rssi + 97) * RNG.uniform(.85, 1.02)), RNG.uniform(.08, .5) * busy)
+        for fc in (2402, 2426, 2480): add(peak(f, fc, .9, RNG.uniform(18, 34)), .05)
+        for _ in range(RNG.integers(1, 5)): add(peak(f, RNG.uniform(2403, 2479), .7, RNG.uniform(8, 24)), .02)
+        if 40 * 60 < ts % 9000 < 46 * 60: add(30 * np.exp(-((f - 2457 - 6 * np.sin(ts)) / 14) ** 2), .5)          # a microwave oven
+    elif band == "wifi5":
+        for _, _, _, ch, rssi, _ in APS:
+            if ch and RNG.random() < .4 + .6 * busy:
+                wide = 40 if ch != 100 else 20; lo = 5000 + 5 * ch - 10
+                add(bump(f, lo + wide, wide - 1, (rssi + 96) * RNG.uniform(.8, 1)) if RNG.random() < .4 else bump(f, lo + 10, 9, (rssi + 98) * RNG.uniform(.85, 1)), .3 * busy)
+    elif band == "dect":
+        for k in (0, 3): add(bump(f, 1921.536 + 1.728 * k, .6, RNG.uniform(22, 30), .4), .1)
+    elif band == "n41":
+        add(bump(f, 2546, 49, 17 + 6 * RNG.random()), .7); add(bump(f, 2660, 19, 12 + 5 * RNG.random()), .6)
+    elif band == "fm":
+        for fc, lv in FM: add(bump(f, fc, .06, lv + RNG.normal(0, 1), .07 + .03 * RNG.random()), .8)
+    elif band == "airband":
+        add(peak(f, 124.4, .006, 26), .6)
+        for fc, p in ((118.25, .1), (120.6, .22), (127.2, .08), (133.0, .12)):
+            if RNG.random() < p: add(peak(f, fc, .01, RNG.uniform(18, 34)), .5)
+    elif band == "noaawx":
+        add(peak(f, 162.475, .004, 40 + RNG.normal(0, 1)), .9); add(peak(f, 162.55, .004, 17 + RNG.normal(0, 1)), .9)
+    elif band == "ism433":
+        if ts % 48 < 13: add(peak(f, 433.92, .02, RNG.uniform(30, 44)), .15)
+        if RNG.random() < .08: add(peak(f, 434.42, .015, 22), .1)
+    elif band == "ism915":
+        for _ in range(RNG.integers(1, 7)): add(peak(f, RNG.uniform(903, 927), .05, RNG.uniform(14, 38)), .08)
+        if ts % 36 < 13: add(peak(f, 915.0, .06, 33), .1)
+    elif band == "adsb":
+        if RNG.random() < .8: add(peak(f, 1090, .7, RNG.uniform(14, 32)), .05)
+    return np.maximum(mean, 5), np.maximum(top, mean + 1)
+
+
+def survey(ch, five, ts):
+    bss = [dict(bssid=mac if not five else mac[:-2] + "a" + mac[-1], ssid=ssid, ds_channel=ch, width=80 if five else 20, block=None, color=(i * 7 + 3) % 63, he=True, interval_tu=100,
+                rssi=int(rssi + RNG.integers(-2, 3) - (6 if five else 0)), rssi_max=rssi + 3) for i, (ssid, mac, c2, c5, rssi, _) in enumerate(APS) if (c5 if five else c2) == ch]
+    addrs = [dict(addr=f"02:00:5e:aa:{ch % 250:02x}:{k:02x}", role="s", bssid=b["bssid"], frames=int(RNG.integers(3, 80)), rssi=int(b["rssi"] - 6 * k)) for b in bss for k in range(1, 4 if b["ssid"] == "Lighthouse" else 2)]
+    return dict(totals=dict(frames=300, bad_fcs=12, data=140, noise_floor=-96, formats={}), bss=bss, addrs=addrs, dwell_ms=250)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("db"); ap.add_argument("--hours", type=float, default=6); ap.add_argument("--live", action="store_true")
+    a = ap.parse_args(); path = os.path.abspath(a.db)
+    if os.path.exists(path): sys.exit(f"{path} exists: remove it first, or name another file")
+    os.environ["AIRSCAN_DB"] = path
+    import bands as BD, scanner
+    scanner.DB_PATH = path; db = scanner.open_db()
+
+    class Quiet:                                             # store_band commits each sweep; here once at the end is enough
+        execute, executemany, commit = db.execute, db.executemany, staticmethod(lambda: None)
+    caps = {"rtl": dict(name="RTL-SDR", chip="R820T2", bw_max=2.4, xtal=28.8, rx=[[24, 1766]], rates={"2400000": 2400000.0}, meta="rx:rtl", cfg="rx_cfg:rtl", driver="rtlsdr", profile="rtlsdr", spectrum="host", features=[])}
+    assign = {b: None for b in BD.BANDS}; assign.update({b: r for r, bs in RECEIVERS.items() for b in bs})
+    for k, v in dict(rx_caps=caps, rx_ids={"rtl:demo": "rtl"}, rx_seen=["rtl"], band_assign=assign, band_times={b: dict(s=round(s / 5, 2), rx=r, ts=time.time()) for r, bs in RECEIVERS.items() for b in bs for s in [SWEEP_S[b]]}).items():
+        scanner.meta_set(db, k, v)
+    for r, cfg in dict(sdr24={"antenna": "wifi"}, sdr5={"antenna": "wifi"}, rtl={"antenna": "dipole", "antenna_cm": 40}).items(): scanner.meta_set(db, BD.meta_keys(r)[1], cfg)
+
+    def status(now):
+        scanner.meta_set(db, "rxd", dict(pid=os.getpid(), ts=now, drivers=["esp_sdr", "rtlsdr"], plugins=[]), commit=False)
+        scanner.meta_set(db, "pi_link_now", dict(freq=2437, channel=6, bssid=APS[0][1], ap="Office", signal=-47, state="connected"), commit=False)
+        scanner.meta_set(db, "rx_inventory", dict(ts=now, devices=[dict(uid=f"demo:{r}", id=r, driver="demo", title=t, cand=dict(state="ready", summary="receiving (demo)", details=[["What", "made-up signals"]], usb="", info={}), running=True, pid=os.getpid(), restarts=0, last_exit=None, settings=[])
+                                                                   for r, t in (("sdr24", "ESP32 SDR"), ("sdr5", "ESP32-C5 SDR"), ("rtl", "RTL-SDR"))]), commit=False)
+        for r in RECEIVERS:
+            st = dict(state="ok", since=now - 86400, last_ok=now, updated=now, device=r, driver="demo", port_present=True, bands=RECEIVERS[r], gain=30.0)
+            scanner.meta_set(db, BD.meta_keys(r)[0], st, commit=False)
+
+    def step(t, prev):
+        for b, s in SWEEP_S.items():
+            if int(t / s) != int(prev / s): scanner.store_band(Quiet, b, t + .01 * len(b), *sweep(b, BD.BANDS[b]["freq"], t))
+        if int(t / 120) != int(prev / 120):
+            for five in (False, True):
+                for ch in sorted({x[3 if five else 2] for x in APS} - {None}):
+                    db.execute("INSERT OR REPLACE INTO modem_survey VALUES (?,?,?,?,?)", (t + ch / 1000, ch, 250, json.dumps(survey(ch, five, t)), "sdr5"))
+        if int(t / 48) != int(prev / 48):
+            db.execute("INSERT INTO decodes VALUES (?,?,?,?,?,?,?,?,?,?)", (t, "rtl", "ism433", "rtl_433", 433.92, "Acurite-Tower", "4711", -7.5, 24.0, json.dumps(dict(model="Acurite-Tower", id=4711, temperature_C=21.4, humidity=43))))
+
+    now = time.time(); start = now - a.hours * 3600; t = start
+    while t < now: step(t, t - 3); t += 3
+    db.executescript("""CREATE TABLE IF NOT EXISTS ble_dev (addr TEXT PRIMARY KEY, addr_type INTEGER, first_seen REAL, last_seen REAL, name TEXT, company INTEGER, vendor TEXT, kind TEXT, adv_type TEXT,
+                          rssi_last INTEGER, rssi_max INTEGER, count INTEGER); CREATE TABLE IF NOT EXISTS ble_stats (ts REAL PRIMARY KEY, reports INTEGER, devices INTEGER);""")
+    for i, (name, vendor, kind) in enumerate([("Demo Watch", "Garmin", "watch"), (None, "Apple", "phone or tablet"), (None, "Apple", "phone or tablet"), ("Kitchen scale", "Unknown", "scale"), (None, "Samsung", "TV"), ("Bike light", "Nordic", "light")]):
+        db.execute("INSERT INTO ble_dev VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", (f"02:00:5e:bb:00:{i:02x}", 1, start, now, name, 0, vendor, kind, "ADV_IND", -52 - 5 * i, -50 - 4 * i, 900 - 90 * i))
+    for k in range(30): db.execute("INSERT OR REPLACE INTO ble_stats VALUES (?,?,?)", (now - 60 * k, 420, 6))
+    for ago, text in ((24, "turned off the flood lights"), (51, "moved the RTL-SDR antenna to the window"), (150, "microwave on")):
+        db.execute("INSERT INTO events (ts, text, created, source) VALUES (?,?,?,?)", (now - ago * 60, text, now, "web"))
+    status(now); db.commit(); iq_capture(os.path.dirname(path), now - 240)
+    print(f"{path}: {a.hours:g} h of made-up sweeps")
+    while a.live:
+        time.sleep(3); prev, now = now, time.time(); step(now, prev); status(now); db.commit()
+
+
+if __name__ == "__main__":
+    main()

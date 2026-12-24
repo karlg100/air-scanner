@@ -26,7 +26,8 @@ mkdir -p "$DEST/data" "$DEST/logs" "$DEST/tools"
 cp "$SRC"/*.py "$SRC"/index.html "$SRC"/radio.sh "$SRC"/ap_*.example.json "$DEST/"
 # ap_names.json / ap_radios.json are optional (your APs are found automatically and named on the web page); an existing
 # one is kept, and never overwritten
-mkdir -p "$DEST/receivers" "$DEST/plugins" "$DEST/classifiers"
+mkdir -p "$DEST/receivers" "$DEST/plugins" "$DEST/ui" "$DEST/classifiers"
+cp "$SRC"/ui/*.css "$SRC"/ui/*.js "$DEST/ui/"
 cp "$SRC"/classifiers/*.py "$DEST/classifiers/"
 cp "$SRC"/receivers/*.py "$DEST/receivers/"
 [ -d "$SRC/plugins" ] && cp "$SRC"/plugins/*.py "$DEST/plugins/" 2>/dev/null || true

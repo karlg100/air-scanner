@@ -18,13 +18,12 @@ def test_markdown_links_resolve():
 
 
 @pytest.mark.skipif(not shutil.which("node"), reason="node not installed")
-def test_index_html_script_parses(tmp_path):
-    s = open(os.path.join(ROOT, "index.html")).read()
-    blocks = re.findall(r"<script>(.*?)</script>", s, re.S)
-    assert len(blocks) >= 2                                   # the server-filled AIRSCAN_GENERIC list, then the page
-    for i, js in enumerate(blocks):
-        p = tmp_path / f"page{i}.js"; p.write_text(js)
-        r = subprocess.run(["node", "--check", str(p)], capture_output=True, text=True)
+def test_web_page_scripts_parse():
+    page = open(os.path.join(ROOT, "index.html")).read()
+    scripts = re.findall(r'<script src="/ui/([^"]+)"></script>', page)
+    assert "start.js" in scripts and sorted(scripts) == sorted(os.path.basename(f) for f in glob.glob(os.path.join(ROOT, "ui", "*.js")))
+    for name in scripts:
+        r = subprocess.run(["node", "--check", os.path.join(ROOT, "ui", name)], capture_output=True, text=True)
         assert r.returncode == 0, r.stderr
 
 

@@ -94,7 +94,12 @@ The worker knows nothing about the hardware; everything goes through the `Receiv
 | `phydect.py` | DECT decoder: S-field sync, A-field CRC, RFPI. |
 | `burstclass.py` | Burst inventory for raw captures; LTE/NR numerology check. |
 | `web.py` | HTTP server and JSON API, plus summaries and cross-checks: decoders, radio (Wi-Fi and 802.15.4), dBm calibration, hardware status and actions, I/Q requests. |
-| `index.html` | The whole web UI (one file, no build step, no external libraries). |
+| `index.html`, `ui/` | The web page: the markup, one stylesheet and plain scripts that share one scope, loaded in the order `index.html` lists them. No build step, no external libraries. |
+| `ui/core.js` | State and helpers: settings, polling, the time window, bands and channels, dialogs, which page shows. |
+| `ui/charts.js` | Spectrum and waterfall. The waterfall is decoded once into an off-screen texture and drawn from it, so scrolling costs one image copy per frame. |
+| `ui/onair.js` | The side panel. |
+| `ui/bands.js`, `ui/antenna.js` | The band dialog with its frequency map, and the antenna dialog. `ui/antmodel.js` is the antenna estimate, the same as `antennas.py`. |
+| `ui/hardware.js`, `ui/listen.js`, `ui/pages.js`, `ui/start.js` | Receivers and alerts; the player; Police & Fire, Media and Recordings; start-up, channel chips, keys and refresh times. |
 | `tft.py` | PiTFT UI: pygame drawn offscreen, written to `/dev/fb1` as RGB565, touch through evdev. |
 | `ble_scan.py` | Passive BLE scanner over raw HCI (root). Writes `ble_dev` and `ble_stats`. |
 | `espflash.py` | (used by the esp_sdr plugin and `scripts/flash.py`) identification (esptool) and ESP-SDR flashing (chunked for native USB). |

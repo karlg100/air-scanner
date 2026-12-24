@@ -294,7 +294,7 @@ def iq_selection(q):
     return out
 
 
-# ---- custom ranges and the band catalogue (the page's Bands dialog, band cards, MCP) ----
+# ---- custom ranges and the band catalogue (the band dialog, MCP) ----
 _CUST = {"t": 0.0}
 
 
@@ -388,6 +388,12 @@ def antenna_of(m, dev):
     return v or antennas.DEFAULT_BY_DRIVER.get((BD.RECEIVERS.get(dev) or {}).get("driver"), "unknown")
 
 
+def antenna_cm(m, dev):
+    """The length (cm) a receiver's telescopic antenna is set to, when the user has said so."""
+    try: return float(json.loads(m.get(BD.meta_keys(dev)[1]) or "{}").get("antenna_cm") or 0) or None
+    except (ValueError, KeyError, TypeError): return None
+
+
 def sweep_cost(m, dev, band, measured=None):
     """Seconds one sweep of `band` takes on `dev`: measured when the scanner has timed it, else estimated."""
     if measured and measured.get("rx") == dev: return dict(s=measured["s"], measured=True)
@@ -403,7 +409,7 @@ def sweep_cost(m, dev, band, measured=None):
 
 
 def bands_catalogue():
-    """Everything the Bands dialog needs: every band with its group, range, which receivers can hear it, who sweeps
+    """Everything the band dialog needs: every band with its group, range, which receivers can hear it, who sweeps
     it, what it costs per sweep on each receiver, and when it was last swept; plus the receivers and their cycles."""
     sync_custom()
     c = db()
@@ -429,7 +435,7 @@ def bands_catalogue():
                           lo=B["f_lo"], hi=B["f_hi"], step=B["step"], about=B.get("about", ""), color=B.get("color"),
                           auto=B.get("auto", True), custom=k in BD.CUSTOM, every_s=B.get("every_s"), assigned=a.get(k),
                           support=sup, notes={d: BD.support_note(d, k) for d, v in sup.items() if v == "partial"},
-                          antenna={d: antennas.fit(antenna_of(m, d), B["f_lo"], B["f_hi"]) for d, v in sup.items() if v != "no"},
+                          antenna={d: antennas.fit(antenna_of(m, d), B["f_lo"], B["f_hi"], antenna_cm(m, d)) for d, v in sup.items() if v != "no"},
                           cost=cost, last_sweep=last.get(k)))
     receivers = []
     for d in rxs:
@@ -437,11 +443,12 @@ def bands_catalogue():
         mine = [b for b in bands if b["assigned"] == d]
         est = sum((b["cost"].get(d) or {}).get("s", 0) for b in mine if not b["every_s"])
         receivers.append(dict(id=d, name=R.get("name", d), ranges=[list(r) for r in R.get("rx", [])], state=st.get("state"),
-                              antenna=antenna_of(m, d), antenna_label=antennas.PRESETS.get(antenna_of(m, d), ("?",))[0],
+                              antenna=antenna_of(m, d), antenna_cm=antenna_cm(m, d), antenna_label=antennas.PRESETS.get(antenna_of(m, d), ("?",))[0],
                               streams=R.get("spectrum") == "host",
                               bands=[b["id"] for b in mine], cycle_est_s=round(est, 1),
                               cycle_s=((bt.get("_cycle") or {}).get(d) or {}).get("s")))
-    return dict(bands=bands, receivers=receivers, groups=BD.GROUP_ORDER, now=time.time(), antenna_options=antennas.options())
+    return dict(bands=bands, receivers=receivers, groups=BD.GROUP_ORDER, now=time.time(), antenna_options=antennas.options(),
+                antennas=antennas.profiles())
 
 
 _OV = {}
@@ -449,7 +456,7 @@ _OV = {}
 
 def band_overview(seconds=900):
     """One summary per band being swept or with recent data: receiver, timing, floor and peak, a small average
-    spectrum, the classifier's findings and decodes. Cached 20 s; the page's band cards."""
+    spectrum, the classifier's findings and decodes. Cached 20 s; for the band dialog and MCP."""
     seconds = min(max(float(seconds), 60), 86400)
     hit = _OV.get(int(seconds))
     if hit and time.time() - hit[0] < 20: return hit[1]
@@ -2063,7 +2070,7 @@ def hw_status(force=False):
                        help="Off: not used, no 'offline' warnings, and the scanner never power-cycles USB for it. Its bands stay assigned for when it's back."),
                   band_pills(rid),
                   dict(key="antenna", label="Antenna", type="select", value=antenna_of(m, rid), options=antennas.options(),
-                       help="Which antenna is connected. The Bands dialog and band cards then show how well it suits each band "
+                       help="Which antenna is connected. The band dialog and the antenna dialog then show how well it suits each band "
                             "(and, for a telescopic dipole, how long to set the arms).")] if rid in BD.RECEIVERS else []
         for f in schema:
             v = cfgv.get(f["key"], f.get("default"))
@@ -2217,12 +2224,29 @@ def hw_config(body):
         try:
             r = c.execute("SELECT value FROM meta WHERE key = ?", (ck,)).fetchone()
             cfg = json.loads(r[0]) if r else {}
+            if cfg.get("antenna") != val: cfg.pop("antenna_cm", None)       # a length belongs to the antenna it was set for
             cfg["antenna"] = val
             c.execute("INSERT OR REPLACE INTO meta VALUES (?,?)", (ck, json.dumps(cfg))); c.commit()
         finally:
             c.close()
         _HW["t"] = 0; _OV.clear()
         return dict(ok=True, note=f"antenna: {antennas.PRESETS[val][0]}")
+    if dev in BD.RECEIVERS and key == "antenna_cm":
+        good = antennas.PRESETS[antenna_of(m, dev)][1]
+        if not isinstance(good, tuple): raise ValueError("this antenna's length can't be set")
+        cm = float(val) if val not in (None, "") else None
+        if cm is not None and not good[1] <= cm <= good[2]: raise ValueError(f"length must be {good[1]:g}–{good[2]:g} cm")
+        ck = BD.meta_keys(dev)[1]
+        c = db_rw()
+        try:
+            r = c.execute("SELECT value FROM meta WHERE key = ?", (ck,)).fetchone()
+            cfg = json.loads(r[0]) if r else {}
+            cfg["antenna_cm"] = cm
+            c.execute("INSERT OR REPLACE INTO meta VALUES (?,?)", (ck, json.dumps(cfg))); c.commit()
+        finally:
+            c.close()
+        _HW["t"] = 0; _OV.clear()
+        return dict(ok=True, note=f"length: {cm:g} cm" if cm else "length: set for each band")
     if dev in BD.RECEIVERS:
         sch = _schema(m, dev).get(key)
         if not sch: raise ValueError("unknown setting")
@@ -2285,65 +2309,18 @@ def hw_action(body):
     raise ValueError("unknown device or action")
 
 BUILTIN_BANDS = ("wifi", "wifi5", "dect", "n41")
+UI_DIR = os.path.join(HERE, "ui")
+UI_TYPES = {".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8"}
 
-def generic_bands(m):
-    """Bands beyond the four the page knows by heart that are worth a panel: some receiver sweeps them, or they have data."""
-    _load_rx(m)
-    a = BD.read_assign(m); out = []
-    for k in BD.BAND_ORDER:
-        if k in BUILTIN_BANDS: continue
-        B = BD.BANDS[k]
-        if not a.get(k):
-            try:
-                if not dbq("SELECT 1 FROM band_sweeps WHERE band = ? LIMIT 1", (k,)): continue
-            except Exception:
-                continue
-        out.append(dict(id=k, label=B["label"], short=B["short"], f_lo=B["f_lo"], f_hi=B["f_hi"], color=B.get("color"), about=B.get("about", ""),
-                        regions={str(c): list(r) for c, r in B["regions"].items()}))
-    return out
-
-def _panel_html(g):
-    from html import escape as e
-    b = g["id"]; lab = e(g["label"]); sh = e(g["short"])
-    return f"""<div id="panel-{b}" class="bandblk" data-band="{b}" hidden>
-<section>
-  <h2>{lab} · {g['f_lo']:g}–{g['f_hi']:g} MHz</h2>
-  <p class="sub">{e(g.get('about') or '')} <span class="mutedc">Swept by a receiver plugin.</span></p>
-  <div class="chart"><canvas id="spec-{b}" data-h="200"></canvas><div class="tip"></div></div>
-</section>
-<div class="wfwrap">
-<section id="wfsec-{b}" class="wfstick" data-band="{b}">
-  <div class="chart minispec"><canvas id="spec-{b}-mini" data-h="96"></canvas><div class="tip"></div></div>
-  <h2>{sh} · waterfall</h2>
-  <div class="chart"><canvas id="wf-{b}" data-h="150" data-full="260"></canvas><div class="tip"></div></div>
-</section>
-<section>
-  <h2>What's on the air · {sh} <span class="hnote airwin"></span></h2>
-  <div class="iqbox" data-band="{b}"></div>
-  <div id="dets-{b}" class="detlist"><span class="mutedc">analysing…</span></div>
-  <h3 style="margin:12px 0 6px">Decoded from raw captures</h3><div id="dec-{b}"><span class="mutedc">waiting…</span></div>
-</section>
-</div>
-<section id="floor-{b}">
-  <h2>{sh} · noise floor <span class="hnote">quietest level (10th percentile); a rising floor means interference or constant traffic</span></h2>
-  <div class="cards" id="cards-{b}"></div>
-  <div class="chart"><canvas id="trend-{b}" data-h="180"></canvas><div class="tip"></div></div>
-  <div class="legend" id="trlegend-{b}"></div>
-</section>
-</div>
-"""
+def ui_file(path):
+    """A file of the web page (/ui/name.js or .css) -> (bytes, type), or None."""
+    name = path[len("/ui/"):]
+    ctype = UI_TYPES.get(os.path.splitext(name)[1])
+    if not ctype or not re.fullmatch(r"[a-z0-9_-]+\.[a-z]+", name) or not os.path.isfile(os.path.join(UI_DIR, name)): return None
+    with open(os.path.join(UI_DIR, name), "rb") as f: return f.read(), ctype
 
 def page_html():
-    """index.html with panels for the plugin bands that are in use."""
-    with open(os.path.join(HERE, "index.html"), encoding="utf-8") as f: html = f.read()
-    try:
-        m = dict(dbq("SELECT key, value FROM meta"))
-        gb = generic_bands(m)
-    except Exception:
-        gb = []
-    html = html.replace("<!--GENERIC_PANELS-->", "".join(_panel_html(g) for g in gb), 1)
-    html = html.replace("/*GENERIC_JSON*/[]", json.dumps(gb).replace("</", "<\\/"), 1)
-    return html.encode("utf-8")
+    with open(os.path.join(HERE, "index.html"), "rb") as f: return f.read()
 
 def my_ap_blocks5():
     """Your APs' 5 GHz channel blocks [[first, last], ...] as their beacons announce them (for the touchscreen)."""
@@ -2451,6 +2428,31 @@ def waterfall(c, t0, t1, rows, kind, band="wifi"):
         out.append([float(edges[b]), float(edges[b + 1]), enc(v)])
     return dict(t0=t0, t1=t1, rows=out)
 
+def wf_crop(res, band, q):
+    """Fewer columns for a waterfall: only f0..f1 MHz, and at most `cols` of them (neighbours merged, keeping the
+    strongest), so a wide band sends what a screen can show instead of tens of MB. Adds f_lo and step (MHz) of the
+    columns sent. Does nothing unless cols, f0 or f1 is asked for."""
+    if not any(k in q for k in ("cols", "f0", "f1")) or not res["rows"]: return res
+    B = BD.BANDS.get(band)
+    if B: lo, step = B["f_lo"], B["step"]
+    else:
+        g = json.loads(dict(dbq("SELECT key, value FROM meta WHERE key = 'focus_grid'")).get("focus_grid") or "{}")
+        lo, step = g["f_lo"], g["step"]
+    n = len(base64.b64decode(res["rows"][0][2]))
+    a = max(0, min(n - 1, int(np.floor((float(q.get("f0", lo)) - lo) / step))))
+    b = max(a + 1, min(n, int(np.ceil((float(q.get("f1", lo + step * n)) - lo) / step)) + 1))
+    k = max(1, int(np.ceil((b - a) / min(max(int(q.get("cols", 4096)), 16), 4096))))
+    m = -(-(b - a) // k)
+    for r in res["rows"]:
+        v = np.frombuffer(base64.b64decode(r[2]), np.uint8)[a:b]
+        if k > 1:
+            v = np.where(v == 255, -1, v.astype(np.int16))                 # 255: no data, must not win the maximum
+            v = np.pad(v, (0, m * k - len(v)), constant_values=-1).reshape(m, k).max(1)
+            v = np.where(v < 0, 255, v).astype(np.uint8)
+        r[2] = base64.b64encode(v.tobytes()).decode()
+    return dict(res, f_lo=lo + a * step + (k - 1) * step / 2, step=step * k)
+
+
 def survey_waterfall(c, t0, t1, rows, kind, band):
     """The survey's own sweeps (every few minutes, whole range) with the bands being swept inside it filled in at their
     own times: a row where only those bands were swept shows them, and leaves the rest empty (255 = no data)."""
@@ -2512,14 +2514,15 @@ def spectrum_at(c, band, t0, t1):
     return dict(t0=float(min(x[0] for x in r)), t1=float(max(x[0] for x in r)), sweeps=len(r),
                 mean_avg=enc(10 * np.log10((10 ** (mean / 10)).mean(0))), max_hold=enc(mx.max(0)))
 
-def metrics(c, t0, t1, buckets):
+def metrics(c, t0, t1, buckets, chans=None):
     seconds = t1 - t0
     width = max(seconds / buckets, 1)
     out = {}
+    only = f" AND ch IN ({','.join('?' * len(chans))})" if chans else ""
     # one range scan on the (ts, ch) primary key; "SELECT DISTINCT ch" first would read the whole table every poll
-    for ch, b, f, l, p in c.execute("""SELECT ch, CAST((ts - ?) / ? AS INT) AS b, avg(floor), avg(level), max(peak)
-                                       FROM metrics WHERE ts >= ? AND ts <= ? GROUP BY ch, b ORDER BY ch, b""",
-                                    (t0, width, t0, t1)):
+    for ch, b, f, l, p in c.execute(f"""SELECT ch, CAST((ts - ?) / ? AS INT) AS b, avg(floor), avg(level), max(peak)
+                                       FROM metrics WHERE ts >= ? AND ts <= ?{only} GROUP BY ch, b ORDER BY ch, b""",
+                                    (t0, width, t0, t1, *(chans or []))):
         out.setdefault(str(ch), []).append([t0 + (b + 0.5) * width, round(f, 2), round(l, 2), round(p, 2)])
     return dict(t0=t0, t1=t1, series=out)
 
@@ -2619,6 +2622,9 @@ class H(BaseHTTPRequestHandler):
         try:
             if u.path in ("/", "/index.html"):
                 return self.send(200, page_html(), "text/html; charset=utf-8")
+            if u.path.startswith("/ui/"):
+                f = ui_file(u.path)
+                return self.send(200, *f) if f else self.send(404, "not found", "text/plain")
             c = db()
             try:
                 if u.path == "/api/meta":
@@ -2626,8 +2632,10 @@ class H(BaseHTTPRequestHandler):
                 elif u.path == "/api/waterfall":
                     band = q.get("band", "wifi")
                     if band not in BD.BANDS and band != "focus": return self.send(400, "bad band", "text/plain")
-                    t0, t1 = win_of(q, 3600)
-                    res = waterfall(c, t0, t1, min(int(q.get("rows", 300)), 1200), q.get("kind", "max"), band)
+                    # a window given exactly is kept, even if it ends in the future: its rows are the page's time grid
+                    t0, t1 = sorted((float(q["t0"]), float(q["t1"]))) if "t0" in q and "t1" in q else win_of(q, 3600)
+                    res = waterfall(c, t0, t1, min(max(int(q.get("rows", 300)), 1), 2000), q.get("kind", "max"), band)
+                    res = wf_crop(res, band, q)
                 elif u.path == "/api/latest":
                     band = q.get("band", "wifi")
                     if band not in BD.BANDS and band != "focus": return self.send(400, "bad band", "text/plain")
@@ -2708,7 +2716,7 @@ class H(BaseHTTPRequestHandler):
                     res = quiet_list(min(float(q.get("seconds", 86400)), 14 * 86400))
                 elif u.path == "/api/metrics":
                     t0, t1 = win_of(q, 86400)
-                    res = metrics(c, t0, t1, min(int(q.get("buckets", 300)), 2000))
+                    res = metrics(c, t0, t1, min(int(q.get("buckets", 300)), 2000), [int(x) for x in q.get("ch", "").split(",") if x][:200])
                 elif u.path == "/api/spectrum_at":
                     band = q.get("band", "wifi")
                     if band not in BD.BANDS and band != "focus": return self.send(400, "bad band", "text/plain")

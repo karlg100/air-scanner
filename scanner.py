@@ -764,7 +764,7 @@ class Worker:
 
     def record_times(self, times, cycle_s):
         """meta band_times: {band: {s: seconds per sweep (smoothed), rx, ts}} plus this receiver's cycle time, for the
-        page's Bands dialog and band cards. Written every 5th cycle to spare the database."""
+        page's band dialog. Written every 5th cycle to spare the database."""
         T = self.times
         for b, s_ in times.items():
             T[b] = round(0.7 * T[b] + 0.3 * s_, 2) if b in T else s_

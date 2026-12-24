@@ -82,7 +82,7 @@ can see when each was last used and revoke one without touching the others.
 | --- | --- | --- |
 | `get_status` | Receivers and their health, band assignment, last sweep, scan mode, dBm calibration, power warnings | |
 | `list_bands` | Every band: range, bin width, who sweeps it, who could, group, region, custom | |
-| `get_band_overview` | One summary per band (the page's band cards): receiver, last sweep, sweep time, peak, busy share, detections by confidence, decodes; receivers' cycle times | |
+| `get_band_overview` | One summary per band: receiver, last sweep, sweep time, peak, busy share, detections by confidence, decodes; receivers' cycle times | |
 | `add_scan_range` | Define your own band (name, lo, hi MHz, optional step and receiver) | yes |
 | `play_on_pi_speaker` | Demodulate a station (AM, FM broadcast, FM voice, USB, LSB; auto by frequency) and play it on the Pi's headphone jack, optionally decoding pictures | yes |
 | `stop_audio` | Stop whatever is playing | yes |

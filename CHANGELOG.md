@@ -3,6 +3,19 @@
 The full narrative, with measurements and dead ends, is in [docs/history.md](docs/history.md).
 
 ## Unreleased
+- **New web page.** One screen for one band at a time, always as large as the window, instead of a long page of cards and charts.
+  - **Smooth scrolling:** the waterfall is drawn from a stored picture instead of being rebuilt on every movement. A frame that took
+    133 ms on a Mac now takes about 1 ms.
+  - **Band dialog:** every band on a map of the spectrum and in a list ordered by frequency, with each receiver's reach and how well its
+    antenna hears there. Bands are assigned to receivers here, and your own ranges added.
+  - **Antenna dialog:** pick each receiver's antenna from a gallery, see its response, set a telescopic one's length, and see which of
+    your bands it suits.
+  - Signals, decoded packets, networks, noise floor and events share a side panel. Police & Fire, Media and Recordings are pages of
+    their own. On phones these are in a bar at the bottom.
+  - Links to `#full-wifi`, `#media` and `#safety` still work.
+- **Less to download:** `/api/waterfall` can send only the frequencies and columns a screen shows (`f0`, `f1`, `cols`).
+- **`tools/demo_db.py`** makes a database of made-up signals, for working on the page without a Pi. It replaces `api_snapshot.py` and
+  `snapshot_server.py`.
 - **Classifiers find what they were missing on every band.** Each signal is now measured against its own surroundings
   instead of one floor for the whole band:
   - weak FM stations, NOAA Weather Radio and pagers show up; a run of stations is no longer one 4 MHz wide "station";

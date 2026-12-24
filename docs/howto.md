@@ -69,26 +69,25 @@ The newest 40 sessions are kept in `data/iqdwell/`.
 ## Find which device is transmitting
 
 - **Wi-Fi:**
-  - **Networks heard by the radio** lists SSID, BSSID, channel, width and clients with dBm;
+  - **Networks** in the side panel lists SSID, BSSID, channel, width and clients with dBm;
   - for raw captures, the decoded **address heard** table lists transmitter and receiver MACs;
   - your access points carry the names you gave them under **Your networks**; neighbours show as neighbours, or by the
     label you gave them.
-- **Bluetooth:** **Bluetooth devices nearby** lists what the Pi's own adapter heard, with manufacturer and best RSSI.
+- **Bluetooth:** **Bluetooth devices**, under Networks, lists what the Pi's own adapter heard, with manufacturer and best RSSI.
   Phones and AirTags rotate addresses every ~15 minutes, so the counts over long windows run high.
 - **Zigbee/Thread:** the 802.15.4 survey lists PAN IDs, frame counts, addresses and the strongest level per PAN.
 - **Getting closer:** walk the Pi (or a laptop running the page) towards the source and watch the dBm≈ figure.
 
 ## Tag an event and look back at it later
 
-Click a waterfall's time axis to add a tag (for example "microwave on"). Drag along the time axis to zoom every view to
-that period. In full screen, use the shuttle bar, drag, the mouse wheel or the arrow keys to scroll back through up to
-14 days.
+Click a waterfall's time axis to add a tag (for example "microwave on"). Drag along the time axis to zoom to
+that period. The mouse wheel, dragging the waterfall, the slider and the arrow keys all scroll back through up to 14 days.
 
 ## Keep the Pi's own radios out of the picture
 
 The Pi's Wi-Fi is a strong transmitter centimetres from the receivers.
 - **Best:** use Ethernet.
-- **Otherwise:** **Quiet Pi radio** in settings turns Wi-Fi and Bluetooth off for a set time (from `radio.sh`). If the
+- **Otherwise:** **Quiet the Pi's radio** in the Receivers dialog turns Wi-Fi and Bluetooth off for a set time (from `radio.sh`). If the
   Pi reboots in the meantime, `airscan-radio-guard` turns them back on at boot.
 - **Telling its packets apart:** link tracking marks the Pi's own channel. In I/Q captures, its packets show as
   "saturated" bursts.

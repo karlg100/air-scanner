@@ -12,22 +12,23 @@ Everything is listen-only.
 
 - **Web UI:** `http://air-scanner.local:8080`, with:
   - live spectrum, waterfall and noise-floor trends per band;
-  - "What's on the air" and the networks the radio hears;
+  - what's on the air, and the networks the radio hears;
+  - a frequency map of every band, showing what your receivers and antennas can hear;
   - I/Q capture on any range;
   - with an RTL-SDR: listening to stations, and police, fire and EMS channels near you;
   - hardware status and settings.
 - **Touchscreen UI** on an Adafruit PiTFT 3.5" fitted to the Pi.
 
-![Web UI overview: 2.4 GHz spectrum, waterfall and channel occupancy](docs/images/overview.png)
+![The scanner page: spectrum, waterfall and the signals found](docs/images/overview.png)
 
 <table>
 <tr>
-<td width="50%"><img src="docs/images/on-the-air.png" alt="What's on the air: I/Q captures, identified signals, decoded packets, Bluetooth devices"><br><sub>What's on the air: signals identified, confirmed by the radio or decoded from raw I/Q</sub></td>
-<td width="50%"><img src="docs/images/fullscreen-5ghz.png" alt="Full-screen 5 GHz waterfall with history"><br><sub>Full-screen 5 GHz waterfall, scrollable back through 14 days</sub></td>
+<td width="50%"><img src="docs/images/bands.png" alt="Band dialog: a map of the spectrum with every band, and what each receiver and its antenna hear"><br><sub>Choosing a band on the frequency map, with each receiver's reach and antenna</sub></td>
+<td width="50%"><img src="docs/images/antenna.png" alt="Antenna dialog: response curve, length slider and a gallery of antennas"><br><sub>Where an antenna hears best, and which of your bands it suits</sub></td>
 </tr>
 <tr>
 <td><img src="docs/images/iq-capture.png" alt="I/Q capture analysis"><br><sub>I/Q capture on a selected range: spectrogram, bursts, modulation, decoded frames, SigMF download</sub></td>
-<td><img src="docs/images/wifi5.png" alt="5 GHz Wi-Fi band"><br><sub>5 GHz Wi-Fi with UNII sub-bands, DFS channels and dBm≈ levels</sub></td>
+<td><img src="docs/images/wifi5.png" alt="5 GHz Wi-Fi band"><br><sub>5 GHz Wi-Fi with U-NII sub-bands and DFS channels, on a light theme</sub></td>
 </tr>
 <tr>
 <td><img src="docs/images/touchscreen.png" alt="PiTFT touchscreen UI"><br><sub>The 480×320 PiTFT touchscreen</sub></td>
@@ -35,7 +36,7 @@ Everything is listen-only.
 </tr>
 </table>
 
-<sub>Neighbouring networks' names and MAC addresses in these screenshots are replaced with placeholders.</sub>
+<sub>The page's screenshots show made-up signals and networks.</sub>
 
 ## What it does
 
@@ -294,7 +295,7 @@ The full tool reference, transport details and security notes are in [docs/mcp.m
 | Document | Contents |
 | --- | --- |
 | [docs/install.md](docs/install.md) | Building a Pi from scratch, system configuration, services, deploying changes |
-| [docs/user-guide.md](docs/user-guide.md) | Using the web page and touchscreen: bands, channels, full screen and history, events, I/Q capture, settings |
+| [docs/user-guide.md](docs/user-guide.md) | Using the web page and touchscreen: bands, antennas, history, events, I/Q capture, settings |
 | [docs/hardware.md](docs/hardware.md) | Shopping list, receivers (ESP-SDR, RTL-SDR), power, USB quirks, recovery |
 | [docs/plugins.md](docs/plugins.md) | Receiver plugins: how hardware is discovered and managed, the interface, writing your own |
 | [docs/flashing.md](docs/flashing.md) | Flashing ESP-SDR: web page, `scripts/flash.py`, `scripts/flash-esptool.sh`, recovery, troubleshooting |
@@ -323,6 +324,7 @@ The firmware's own protocol reference is `docs/modem.md` in that repo.
 
 ```
 *.py, index.html, radio.sh, ap_*.json   the application (deployed to ~/air-scanner on the Pi)
+ui/                                      the web page's stylesheet and scripts
 receivers/                               receiver plugins: esp_sdr, rtlsdr, sim, and the interface they implement
 plugins/                                 your own drop-in plugins (optional)
 firmware/<chip>/                         prebuilt ESP-SDR images used by the web page's flasher

@@ -2,47 +2,93 @@
 
 ## Web page (`http://air-scanner.local:8080`)
 
-### Sticky bar
-- **Time range:** 15 min, 1 h, 6 h, 24 h, 7 d.
-  - Dragging on any waterfall's time axis zooms every view to that period, shown as an orange chip.
-  - The chip's ✕ returns to live.
-- **Peak / Avg:** shows peak-hold or average levels.
-- **⚑ Event:** tags "now". See [Event tags](#event-tags).
-- **Band pills:** one per band with charts available (2.4 GHz · 5 GHz · DECT · n41, plus any other band in use). Each
-  opens or closes that band's charts, the same as **Charts** on its card. The page starts with none open.
-  - The band you're looking at gets a ring.
-  - The channel pills follow that band.
-- **Channel pills:**
+The page is one screen: nothing scrolls away. The spectrum and waterfall of one band fill it, with what was found beside them.
 
-  | Band | Pills |
-  | --- | --- |
-  | 2.4 GHz | Channels 1–13; presets US · EU · All · None; width button 20 / 40+ / 40− |
-  | 5 GHz | Channels grouped U1 / U2A / U2C / U3 / U4 (DFS dashed); presets Busy · APs · None; width 20 / 40 / 80 / 160 |
-  | DECT | US and EU regions; EU channels 0–9; US carriers 1–5 |
-  | n41 | Carriers you add (**+ Carrier**: NR-ARFCN, EARFCN or MHz, plus width; right-click to remove), plus detected carriers |
+- **Top left:** the band on show. Click it (or press B) to choose another in the [band dialog](#choosing-a-band); the arrows
+  step through the bands being scanned, in order of frequency.
+- **Pages:** Scanner, Police & Fire, Media, Recordings. On a phone they're at the bottom, with a Signals page for the side panel.
+- **Top right:** Listen, the [antenna](#antenna) in use, and Receivers, whose dot shows the worst state of any device.
+- **Links:** the address follows what you're looking at (`…:8080/#band-wifi`), so any band or page can be bookmarked.
 
-- **Hardware dot:** the worst device state; click it to jump to the problem.
+### Choosing a band
 
-On phones the bar becomes two rows that scroll sideways. Touch devices get larger targets, and a tap gives the same
-readout as a mouse hover.
+The dialog draws the radio spectrum from left to right and puts every band where it belongs on it.
 
-### Band cards
+- **The map:** solid bands are being scanned, outlined ones could be, dashed ones are out of reach. The strip under a band says
+  how well the antenna suits it. Click a band to open it.
+- **Zooming:** click HF, VHF, UHF or SHF, or scroll over the map. Drag to move, and **Show everything** goes back.
+- **Receivers:** below the bands, one row each shows the frequencies it reaches and how well its antenna hears there (green, amber,
+  red). Click the antenna's name to change it.
+- **The list:** the same bands, lowest frequency first, with the last hour's spectrum, what was found and the antenna's fit. Pointing
+  at one marks it on the map. The menu on the right chooses which receiver scans it, or none.
+- **Filters:** Scanned, Available (anything a receiver here can tune) or All; and US or EU bands. The search looks at names, uses and
+  frequencies: `aircraft`, `meters`, `162.55`.
+- **Add your own range:** a name, From and To in MHz and a receiver. Any range a receiver here can tune works, from 20 kHz to 3000 MHz
+  wide. The resolution is picked from the width (about 2000 points). The ✕ on its row deletes it.
 
-The page opens on a card per band: every band a receiver sweeps, plus any with data in the time range. A card shows:
+Each receiver sweeps one band after another, so every band added lengthens its cycle. Point at the menu to see how long a sweep takes.
+A band nobody scans can still be opened: it offers to start scanning it, and shows what was recorded earlier.
 
-- the band's range, the receiver sweeping it and its state;
-- a small peak spectrum (the strongest level across the band over the window);
-- **Last sweep**, how often it **repeats**, and how long one **sweep** takes (measured once it has run; ≈ while estimated);
-- **Sweeps** in the window, the strongest **peak** over the band's floor, and how **busy** the band is (the share of it
-  with peaks 8 dB or more over the floor);
-- the classifier's findings by confidence, the top few signals, and how many devices rtl_433 decoded.
+### Antenna
 
-**Charts** opens the band's full section below (spectrum, waterfall, what's on the air, noise floor). Bands whose
-receiver isn't connected shrink to one line.
+The antenna dialog (top right, or an antenna's name in the band dialog) is where you say what's plugged into each receiver. It changes
+what the page tells you, not how the receiver scans.
+
+- **The curve** shows how well the antenna hears across the receiver's range, in dB below its best: green within 3 dB, amber within 10,
+  red beyond. The bands you scan are underneath, in the same colours.
+- **The gallery** has the usual antennas with their best range and how many of your bands they suit. Click one to preview it: the dashed
+  line is the antenna in use now. **Use this antenna** saves it.
+- **Telescopic antennas** have a length slider. Set it to what you extended the antenna to, or click a band under the curve to see the
+  length it needs: a quarter wavelength, 7495 / MHz cm, or three quarters where a quarter is shorter than the rod goes. With **Best for
+  each band** the page assumes you adjust it as you go.
+
+The curves are estimates from each antenna's design, for comparing bands. Where it stands and its cable matter as much. When nothing is
+found on a band the antenna is poor for, the signal list says so.
+
+### Spectrum and waterfall
+
+The spectrum shows the last sweep's peak (red) and average (blue), in **dBm≈** where the band is calibrated and relative dB otherwise.
+Below it the waterfall has the newest sweeps at the top. Drag the handle between them, at the left, to share the height differently.
+
+| To | Do this |
+| --- | --- |
+| Go back in time | Scroll, or drag the waterfall up. The slider covers more at once. 14 days are kept |
+| Return to the present | **Live**, or End |
+| See an earlier spectrum | Point at the waterfall: the spectrum shows that moment, and the readout gives its time and level |
+| Zoom in on frequencies | Drag sideways and choose **Zoom**, pinch, or Ctrl/⌘ + scroll. Drag the frequency axis to move; double-click or the blue chip to reset |
+| Zoom in on time | Drag along the time axis, or scroll over it. 15m to 7d go back to a fixed length |
+| Ask what a signal is | Click its outline, or any frequency, or point at it in the list |
+
+**Peak** shows the loudest level in each step, so short bursts stay visible; **Average** makes steady signals stand out. **Outlines**
+turns the boxes round identified signals on and off.
+
+**Channels** next to those buttons are marked on the charts, and are the ones the noise-floor chart follows:
+
+| Band | Channels |
+| --- | --- |
+| 2.4 GHz | 1–13, with US, EU, All and None; width 20, 40+ or 40− MHz |
+| 5 GHz | By U-NII band, DFS underlined; Busy, Mine (your access points') and None; width 20 to 160 MHz |
+| DECT | EU and US, or single channels |
+| n41 | Carriers found, and ones you add from your phone's NR-ARFCN, EARFCN or a frequency (right-click removes one) |
+
+**Keys:** B bands, [ and ] next band, S side panel, ↑ ↓ and PgUp PgDn through time, ← → through frequency when zoomed, Home oldest, End
+live, Esc closes or undoes the last thing.
+
+### The side panel
+
+It covers the band, the period and the frequencies on the charts.
+
+- **Signals:** what was identified, each with how sure that is: **radio ✓** (confirmed by a receiver's own Wi-Fi or 802.15.4 radio),
+  **decoded ✓**, **high**, **likely** or **possible** (a guess from its shape). Results of [I/Q captures](#iq-capture) follow.
+- **Decoded:** 802.11 formats, rates, BSS colours, addresses and SSIDs; BLE advertisers; 802.15.4 PANs; DECT RFPIs; sensors and meters.
+- **Networks** (2.4 and 5 GHz): the Wi-Fi networks an ESP32-C5 hears, with name, channel, width, signal and clients;
+  [your networks](#your-networks); Zigbee and Thread networks; Bluetooth devices.
+- **Noise:** the noise floor of the marked channels over time.
+- **Events:** the [event tags](#event-tags) in the period.
 
 ### Listening (AM, FM, SSB)
 
-**🎧 Listen** (next to Choose bands…) plays a station:
+**Listen** (top right) plays a station:
 
 - **Frequency, mode, receiver:** mode **Auto** picks the usual one: FM broadcast for 88–108 MHz; AM for AM broadcast,
   airband and CB; SSB lower below 10 MHz and upper from 10–30 MHz; FM voice elsewhere (NOAA weather, marine, FRS, ham
@@ -50,26 +96,26 @@ receiver isn't connected shrink to one line.
 - **Squelch:** silences narrow FM between transmissions.
 - **Play here** plays it in the browser. **Play on the Pi** plays it through the Pi's headphone jack, for the minutes
   you set.
-- **▶ on a card:** the narrow signals in a card's top list have one, for a one-tap listen.
+- **▶ Listen** on a signal in the list plays it straight away, and **Listen here** appears when you drag across a range.
 
 A bar at the bottom shows what's playing, its signal level and whether the squelch is open, with volume and Stop.
 
 - Audio needs a receiver that streams continuously (an RTL-SDR), not the ESP boards.
-- That receiver pauses its sweeps while it plays; its cards say "listening".
+- That receiver pauses its sweeps while it plays.
 - A browser session stops about 45 s after the last listener leaves.
 
 ### Media page and one-tap listening
 
 The classifier matches each signal against where stations carry sound, pictures or video, and tags it:
 ♪ sound (FM and AM broadcast, airband, marine, NOAA weather, walkie-talkies, CB, ham), ▣ pictures (weather fax, SSTV,
-Meteor-M) or 📺 video (TV channels, which are digital and can't be shown here).
+Meteor-M) or video (TV channels, which are digital and can't be shown here).
 
 - Tagged signals show the tag on the spectrum, in the detection list and in the waterfall's details popup, with
   **▶ Listen** (or **▶ Fax** / **▶ SSTV**, which play and decode the pictures). The frequency is snapped to the
   service's channel spacing, since a sweep only knows a signal's centre to within a bin or two.
 - The match goes by where a signal is and how it looks in the sweeps, not by listening to it. ▶ means voice or music
   would be there; it can turn out to be data or silence.
-- **📻 Media** (next to Listen) opens a page with three lists:
+- The **Media** page has three lists:
   - **On the air now:** what's been heard in the last few minutes.
   - **Heard before:** every station found, how often and when.
   - **Where to look:** every band and channel that can carry sound, pictures or video. Each says whether a receiver
@@ -78,11 +124,8 @@ Meteor-M) or 📺 video (TV channels, which are digital and can't be shown here)
 - What's heard is updated every minute from the bands being swept (stored in the `media_seen` table). The page also
   opens at `…:8080/#media`.
 
-An empty spectrum or waterfall now says why: nobody sweeps that band (give it a receiver in Choose bands…), or its
-receiver hasn't swept it yet in this window.
-
 ### Police & Fire page
-**🚒 Police & Fire** finds the public-safety channels near you and watches them.
+**Police & Fire** finds the public-safety channels near you and watches them.
 
 1. In the US, tap **Download the list** once (about 11 MB, the same file for everyone, see [channel-list.md](channel-list.md)).
 2. Type a ZIP code, "Town, ST", or latitude and longitude, and a distance. This is stored only on your scanner.
@@ -99,7 +142,7 @@ comes on the air, waits 2.5 s for a reply, and moves on. Play it in this browser
 8 hours to find out which channels and tones are really used.
 
 - The dongle does nothing else meanwhile: its other bands, meters and sensors included, pause until you stop.
-- 🔊/🔇 on a channel leaves it out. **Skip** leaves the current one for a minute.
+- The speaker on a channel leaves it out. **Skip** leaves the current one for a minute.
 - **Tones:** many agencies send a steady low tone (CTCSS, "PL") under the speech, and neighbours sharing a frequency use
   different ones. The tones heard are shown on each channel; tap one to play only calls carrying it (they start about a second late).
 - P25 and DMR are recognised, logged and skipped. Other digital modes may buzz for a moment.
@@ -110,8 +153,8 @@ Outside the US, or for anything missing, use **Add your own**: a frequency and a
 
 ### Pictures: weather fax, SSTV and weather satellites
 
-Some stations send pictures. The scanner turns three kinds into images, shown in a **Pictures** section under the band
-cards as they build up line by line. Click one for full size. They're kept for 90 days (`AIRSCAN_IMAGES_KEEP_DAYS`).
+Some stations send pictures. The scanner turns three kinds into images, shown on the **Recordings** page
+as they build up line by line. Click one for full size. They're kept for 90 days (`AIRSCAN_IMAGES_KEEP_DAYS`).
 
 - **Weather fax (HF):** coast-guard and weather-service stations broadcast surface analyses, forecasts, ice and wave
   charts on a timetable. Upper sideband, with the dial **1.9 kHz below** the published frequency. The decoder finds
@@ -122,9 +165,9 @@ cards as they build up line by line. Click one for full size. They're kept for 9
 - **Meteor-M weather satellites:** 137.9 MHz digital (LRPT). These are recorded as raw I/Q while a satellite passes
   over, then turned into pictures by [SatDump](https://github.com/SatDump/SatDump) if it's installed (see below).
 
-**Live:** in **🎧 Listen**, set **Decode pictures** to Weather fax, SSTV or both, then play as usual.
+**Live:** in **Listen**, set **Decode pictures** to Weather fax, SSTV or both, then play as usual.
 
-**⏱ Recordings** schedules them:
+The **Recordings** page schedules them:
 
 - **Scheduled:** recordings that run every day at a set time (shown in your time, stored in UTC) for a set number of
   minutes. Presets fill in the main fax stations (US east and west coasts, UK, Germany) and the ISS. Take the times from
@@ -143,21 +186,9 @@ recording runs, Listen says so instead of interrupting it.
 the PATH or set `AIRSCAN_SATDUMP`. The pipeline used is `meteor_m2-x_lrpt` (`AIRSCAN_METEOR_PIPELINE`). Without it,
 download the recordings and open them in SatDump on a desktop: Baseband, format cu8, sample rate 250000.
 
-### Antenna
-
-Each receiver has an **Antenna** setting, in its hardware card and at the top of the Bands dialog. The choices:
-
-- Whips: the stock whip, a single-rod telescopic whip, a VHF whip, dual-band 2 m / 70 cm, and 433 / 915 MHz whips.
-- Dipoles and wideband: a telescopic dipole, a V-dipole for weather satellites, and a discone.
-- Special-purpose: an ADS-B collinear, an active GPS patch, an HF loop or long wire, and the ESP boards' Wi-Fi antennas.
-
-The Bands dialog and the band cards then show whether it suits each band: **good**, **usable**, or **poor** (only
-strong local signals will show). For telescopic antennas they show how long to set each arm or the rod: a quarter
-wavelength, 7495 / MHz cm, or three quarters where a quarter is shorter than the rod goes. A card that finds nothing on a band the antenna is poor for says so.
-
 ### HF
 
-With an HF-capable receiver, the dialog gains an **HF** group: HF survey, AM broadcast, NAVTEX, WWV 5/10/15 MHz,
+With an HF-capable receiver, the band dialog also has HF: HF survey, AM broadcast, NAVTEX, WWV 5/10/15 MHz,
 shortwave broadcast bands, the amateur bands (160–10 m) and 13.56 MHz.
 
 - **An RTL-SDR Blog V4** covers HF itself. It's detected; its hardware card says whether this system's librtlsdr can
@@ -167,79 +198,19 @@ shortwave broadcast bands, the amateur bands (160–10 m) and 13.56 MHz.
 - **House noise:** on HF the classifier finds switch-mode power supply noise (chargers, LED drivers, inverters) as an
   evenly spaced comb and names its spacing.
 
-### Choosing bands (the Bands dialog)
-
-**Choose bands…** (on the cards, or in a receiver's hardware card) lists every band a receiver here can hear.
-
-- **Groups:** Survey, Wi-Fi and Bluetooth, sensors and meters, phones and cellular, aviation, maritime and weather,
-  amateur and personal radio, broadcast, satellites, and your own ranges.
-- **Per band:** its range and what's there. A menu chooses which receiver sweeps it (or **Off**); "(part)" means the
-  receiver covers only part of the band. The time it adds to that receiver's cycle is measured once it has run (≈ while
-  estimated). The survey runs on its own schedule.
-- **At the top:** each receiver with its range, band count, cycle time and its **antenna** (change it right there;
-  the fits update). Tap a receiver to show only the bands it can tune.
-- **Filters:**
-  - The search box.
-  - A US / EU / All filter, remembered per browser.
-  - "Only bands being scanned".
-  - **Show bands** (any receiver here, or one receiver).
-  - **Antenna** (any fit, suits it or usable, suits it).
-  - Bands nothing here can tune are hidden unless you tick "Include bands nothing here can tune". The list says how
-    many are hidden.
-- **+ Your own range:** a name, From and To in MHz and a receiver. Any range a receiver here can tune works, from 20 kHz
-  to 3000 MHz wide. The resolution is picked from the width (about 2000 points). It's swept from the receiver's next
-  cycle; its charts appear after a page reload. **Delete** removes it.
-
-Every band a receiver sweeps lengthens its cycle, so pick the ones you want to follow.
-
-### Each band section
-- **Spectrum:**
-  - Live average (blue) and peak (red).
-  - Level axis in **dBm≈** where the band is calibrated, otherwise relative dB.
-  - Click a frequency to see what's identified there.
-  - Drag across a range to get the selection bar (below).
-- **Waterfall:** newest at the top. Detected signals are outlined (toggle *Outline detected signals*).
-  - Event tags show as violet lines.
-  - Quiet-radio periods show as dashed lines.
-  - Hover for value and time; the spectrum above replays that moment.
-- **What's on the air:** the signals identified in the window, each with a confidence chip:
-  - **radio ✓** (purple): confirmed by the C5's own Wi-Fi or 802.15.4 receiver.
-  - **high** / **decoded**: packet headers decoded from raw I/Q.
-  - **likely** / **possible**: from the spectrum shape alone.
-  - **unconfirmed**: guessed, but not found where it was checked.
-- **Decoded from raw captures:** decoded 802.11 formats, rates, BSS colours, addresses and SSIDs; BLE advertisers;
-  802.15.4 PANs; DECT RFPIs.
-- **Networks heard by the radio** (2.4 and 5 GHz): from the C5's survey. Shows SSID, BSSID, your AP's name, channel and
-  width (from the AP's own beacon, so exact), signal in dBm, BSS colour, clients and when last heard.
-- **Zigbee / Thread heard by the radio** (2.4 GHz): stack, PAN ID, channel, signal, LQI, device addresses (hover the
-  count) and frames per channel over the last 6 h.
-- **Noise-floor trend** per channel.
-
 ### Selection bar (drag across a spectrum or waterfall)
 | Button | Does |
 | --- | --- |
-| **Zoom** | Zooms that band's view to the range. A chip shows the zoom; ✕ resets it. |
+| **Zoom** | Zooms the band to the range. A blue chip shows the zoom; click it to reset. |
 | **Capture I/Q** | Dwells on the range and analyses raw I/Q. See [I/Q capture](#iq-capture). |
-| **Scan only this range** | Focus mode (asks for confirmation). The owning receiver sweeps only that range at finer resolution, and other bands pause. A **Focus** section appears; **Full scan** returns. |
-| **Cancel** | – |
-
-### Full screen and history
-- **⛶ Full screen:** on any band's spectrum card. The spectrum and waterfall fill the window, and "What's on the air"
-  becomes a side column.
-  - The URL becomes `#full-wifi`, `#full-wifi5`, etc., so a bookmark opens straight into it.
-  - Esc exits.
-- **Scrolling back in time** (full screen):
-  - **Grab the waterfall** and pull up for older, down for newer. A mostly sideways drag still selects frequencies.
-  - The **wheel or trackpad** scrolls the same way; Shift makes it faster.
-  - **Shuttle bar:** ⏮ oldest (14 days back) · ⏪ / ⏩ one screen · ◀ / ▶ a quarter screen · slider · **● Live**.
-  - **Keys:** ← → (quarter screen), PgUp/PgDn (one screen), Home (oldest), End (live).
-  - Everything that follows the time window moves with it; the spectrum at the top stays live.
+| **Listen here** | Opens Listen at the middle of the range, if a receiver here can play it. |
+| **Scan only this** | Focus scan (click twice). The receiver sweeps only that range, more finely, and other bands pause. A bar at the top offers **Back to all bands**. |
 
 ### I/Q capture
 1. Drag across the signal, then **Capture I/Q**.
 2. The receiver that sweeps that band dwells for up to 20 s and keeps up to 24 captures with activity. Each capture is
    about 0.8 ms at 20 MS/s.
-3. About 15 s later, an **I/Q captures** box at the top of that band's "What's on the air" shows the verdict. Click it
+3. About 15 s later, the verdict appears under **I/Q captures** in the side panel's Signals. Click it
    for:
    - a spectrogram of the busiest capture, with your selection dashed;
    - a strip with one spectrum per capture;
@@ -254,17 +225,17 @@ Tips:
 
 ### Event tags
 - **Adding a tag:**
-  - ⚑ in the bar tags now.
+  - **Tag event** tags now.
   - Clicking a waterfall's time axis tags that moment.
-  - Right-clicking a waterfall or floor chart tags the time under the cursor.
+  - Right-clicking the waterfall tags the time under the cursor.
 - **The pop-up** lets you adjust the time to the second and suggests recent tags.
-- **The Event tags card** lists the tags in the window. Hovering a row replays the spectrum; clicking edits it.
+- **Events** in the side panel lists the tags in the period. Pointing at one shows the spectrum at that moment; clicking edits it.
 - **Automatic tags:** the system adds its own for gain changes, band moves and receivers switched on or off, because
   those change what the levels mean.
 
 ### Your networks
 
-Under the 2.4 GHz **Networks heard by the radio** table, **Your networks** lists every access point and SSID the
+Under **Networks** in the side panel, **Your networks** lists every access point and SSID the
 receiver's own radio has heard (an ESP32-C5 receiver is needed for this), and which ones are yours.
 
 - **Found automatically:** the Pi's own Wi-Fi link tells it which network is yours.
@@ -283,16 +254,16 @@ receiver's own radio has heard (an ESP32-C5 receiver is needed for this), and wh
 An old `ap_names.json` (BSSID bytes 2–5 → name) is imported once as names. Labels are stored in the database
 (`net_labels`), not in a file.
 
-### Hardware bar and settings
-Click a chip to see its details, settings and actions. Each receiver's chip shows the frequencies it can tune
-(e.g. *1.85–2.85 GHz*); its card lists them under **Can scan**, with the bands that fall inside under **Bands it can
-sweep** (and the part it hears, when it only covers part of a band). Hover a band pill for that band's range. Receivers are plug and play: plug one in and it appears here within
+### Receivers, settings and power
+**Receivers** (top right) opens the hardware dialog. Click a device to see its details, settings and actions. Each receiver shows the frequencies it can tune
+(e.g. *1.85–2.85 GHz*); its details list them under **Can scan**, with the bands that fall inside under **Bands it can
+sweep** (and the part it hears, when it only covers part of a band). Receivers are plug and play: plug one in and it appears here within
 a few seconds, gets the bands nobody else sweeps, and starts scanning. Each one is run by a plugin
 ([plugins.md](plugins.md)), so the card shows that plugin's settings.
 
-| Chip | Settings / actions |
+| Device | Settings / actions |
 | --- | --- |
-| Each receiver (ESP32 SDR, ESP32-C5 SDR, RTL-SDR, …) | **ON/OFF** pill; **Bands to scan** pills (greyed if it can't receive a band, ½ for partial); then its plugin's own settings: gain and dwell per tuning for all; n41/DECT cadence and raw captures for the ESP32s; radio survey, labelled captures and Zigbee/Thread survey for the C5; frequency correction (ppm) and bias tee for an RTL-SDR. Actions: reset the board, restart its scanner, power-cycle USB. |
+| Each receiver (ESP32 SDR, ESP32-C5 SDR, RTL-SDR, …) | An on/off switch; the bands it scans, with a way to the band dialog; then its plugin's own settings: gain and dwell per tuning for all; n41/DECT cadence and raw captures for the ESP32s; radio survey, labelled captures and Zigbee/Thread survey for the C5; frequency correction (ppm) and bias tee for an RTL-SDR. Actions: reset the board, restart its scanner, power-cycle USB. |
 | Bluetooth | Passive scan on/off, restart |
 | Pi Wi-Fi | Quiet 15 min, radio on now |
 | Touchscreen | Restart app, screen on/off |
@@ -300,7 +271,7 @@ a few seconds, gets the bands nobody else sweeps, and starts scanning. Each one 
 | AI access | Not hardware: API tokens for AI assistants using the MCP endpoint. Make one (full access or read-only; it's shown once), see when each was last used, revoke. With no tokens the endpoint is open to your network. See [mcp.md](mcp.md). |
 | New device | Something a plugin found that isn't a working receiver yet: a new ESP32 (Identify, Flash ESP-SDR with a second tap to confirm), or an RTL-SDR the kernel's TV driver or a missing library is blocking (the card says which). Ignore hides it. See [flashing.md](flashing.md). |
 
-**Quiet Pi radio** turns the Pi's own Wi-Fi and Bluetooth off for 15 min or 1 h, for clean measurements. The scanner
+**Quiet the Pi's radio**, at the bottom of that dialog, turns the Pi's own Wi-Fi and Bluetooth off for 5 min to 4 h, for clean measurements. The scanner
 keeps recording, and a timer turns the radios back on even if the web server stops.
 
 ## Touchscreen (PiTFT 3.5")

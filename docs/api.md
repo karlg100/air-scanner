@@ -15,8 +15,8 @@ Each endpoint clamps the window to its own limits.
 | `GET /api/meta` | – | Bands with grid, `last_ts`, `dbm_offset`/`dbm_cal`; receivers (name, chip, ranges, driver); band assignment; receiver health (`sdr`, `sdr5`, and `rx` for plugin receivers); gains; scan mode; Pi power flags |
 | `GET /api/latest` | `band` | Latest spectrum (mean and peak) for a band |
 | `GET /api/spectrum_at` | `band`, `t0`, `t1` | Spectrum averaged over a time span (hover replay) |
-| `GET /api/waterfall` | `band`, window (default 1 h), `rows` (≤1200), `kind=max\|mean` | `{t0, t1, rows: [[t_start, t_end, base64 uint8 row], …]}` |
-| `GET /api/metrics` | window (default 24 h), `buckets` (≤2000) | Per-channel floor, level and peak over time |
+| `GET /api/waterfall` | `band`, window (default 1 h), `rows` (≤2000), `kind=max\|mean`; optional `f0`, `f1` (MHz) and `cols` (at most this many columns, keeping the strongest of those merged) | `{t0, t1, rows: [[t_start, t_end, base64 uint8 row], …]}`, plus `f_lo` and `step` of the columns when any of the optional ones is given |
+| `GET /api/metrics` | window (default 24 h), `buckets` (≤2000), `ch` (comma-separated series, default all) | Per-channel floor, level and peak over time |
 | `GET /api/classify` | `band`, `seconds` (20–1800, default 120) | Detections from the spectral classifier, cross-checked with decoders and the radio |
 | `GET /api/classify_timeline` | `band`, window | Detections per time slice (waterfall outlines, "What's on the air") |
 | `GET /api/rawcap` | window (default 15 min) | Decoder results from raw captures, summarised per band; `decoded.devices` lists what listeners (rtl_433) decoded per band |
@@ -26,7 +26,7 @@ Each endpoint clamps the window to its own limits.
 | `GET /api/quiet` | `seconds` | Quiet-radio periods |
 | `GET /api/events` | window (default 24 h) | Event tags, plus recent texts for suggestions |
 | `GET /api/scan` | – | Current scan mode |
-| `GET /api/bands` | – | The band catalogue for the Bands dialog: every band a receiver can hear (group, region, range, `support` and `cost` per receiver, measured or estimated seconds per sweep, `assigned`, `custom`, `last_sweep`), plus receivers with their cycle times |
+| `GET /api/bands` | – | The band catalogue for the band dialog: every band a receiver can hear (group, region, range, `support` and `cost` per receiver, measured or estimated seconds per sweep, `assigned`, `custom`, `last_sweep`), plus `receivers` with their cycle times, `antenna` and `antenna_cm`, and `antennas`: each preset's good and usable ranges in MHz, or the lengths a telescopic one can be set to |
 | `GET /api/overview` | `seconds` (60–86400, default 900) | One summary card per band in use: receiver and state, last sweep, interval, sweep time, floor, peak over floor, busy %, a 96-point peak spectrum (`spark`), detections by confidence and the top four, decoded devices |
 | `GET /api/audio` | – | What's playing: request (station, mode, receiver, Pi or browser, end time), worker state (`playing`, `level_db`, `squelch_open`), listening browsers |
 | `GET /api/audio/receivers` | `mhz` | Receivers that can play that frequency (streaming receivers that tune it) |
@@ -60,7 +60,7 @@ Each endpoint clamps the window to its own limits.
 | `POST /api/events` | JSON `{text, ts}` adds; `{id, text?, ts?}` edits | Event tags |
 | `POST /api/events/delete` | JSON `{id}` | Delete a tag |
 | `POST /api/netlabel` | JSON `{kind, key, owner?, name?}` | Label a network: `kind` `ap` (key = `ap_id` from `owners.aps`), `ssid` or `bssid`; `owner` `mine`, `neighbour` or `auto`; `name` (`""` clears it) |
-| `POST /api/hw/config` | JSON `{device, key, value}` | `enabled` (receiver on/off), `bands` (assignment), or any key in that receiver's settings form (validated against the plugin's min/max; e.g. `gain`, `dwell_ms`, `raw_every`, the C5's survey intervals, the RTL-SDR's `ppm` and `bias_tee`) |
+| `POST /api/hw/config` | JSON `{device, key, value}` | `enabled` (receiver on/off), `bands` (assignment), `antenna` (a preset), `antenna_cm` (the length a telescopic antenna is set to, or null), or any key in that receiver's settings form (validated against the plugin's min/max; e.g. `gain`, `dwell_ms`, `raw_every`, the C5's survey intervals, the RTL-SDR's `ppm` and `bias_tee`) |
 | `POST /api/audio/start` | JSON `{mhz, mode?, rx?, pi?, minutes?, squelch?, decoder?}` | Start playing a station: `mode` `auto`, `am`, `wfm`, `nfm`, `usb` or `lsb`. `pi: true` plays on the Pi for `minutes`; otherwise read `/api/audio/stream`. `decoder` `wefax`, `sstv` or `auto` also makes pictures. Refused while a scheduled recording runs (`force: true` overrides) |
 | `POST /api/recordings` | JSON `{label?, mhz, mode, decoder?, minutes, daily ("HH:MM" UTC) or at (unix time), rx?, id?}` | Add (or, with `id`, change) a scheduled recording. `mode: "iq"` records raw I/Q |
 | `POST /api/recordings/delete` | JSON `{id}` | Remove one |
