@@ -12,6 +12,7 @@ on the way in.
 """
 import os, json, time, shutil, threading, subprocess, logging
 import numpy as np
+import decoded
 from receivers import usbutil
 
 log = logging.getLogger("airscan.rtl433")
@@ -129,11 +130,11 @@ def listen(rx, band, seconds):
 
 
 def store(db, device, band, decodes, source="rtl_433"):
-    db.execute("""CREATE TABLE IF NOT EXISTS decodes (ts REAL, device TEXT, band TEXT, source TEXT, freq REAL, model TEXT,
-                  dev_id TEXT, rssi REAL, snr REAL, data TEXT)""")
-    db.execute("CREATE INDEX IF NOT EXISTS decodes_band_ts ON decodes(band, ts)")
+    """What a listener returned -> rows. Dicts with a `kind` (aircraft, station...) are decoded.py items."""
+    decoded.table(db)
     db.executemany("INSERT INTO decodes VALUES (?,?,?,?,?,?,?,?,?,?)",
-                   [(d["ts"], device, band, source, d["freq_mhz"], d.get("model"), str(d.get("id", d.get("channel", ""))),
+                   [decoded.row(device, band, d["kind"], d, source) if d.get("kind") in decoded.KINDS and d["kind"] != "sensor" else
+                    (d["ts"], device, band, source, d["freq_mhz"], d.get("model"), str(d.get("id", d.get("channel", ""))),
                      d.get("rssi"), d.get("snr"), json.dumps({k: v for k, v in d.items() if k not in STD and k not in ("ts", "freq_mhz")}))
                     for d in decodes])
     db.commit()

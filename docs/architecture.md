@@ -90,6 +90,8 @@ The worker knows nothing about the hardware; everything goes through the `Receiv
 | `iqanalyse.py` | "Capture I/Q" analysis: burst measurement, modulation features, guesses, decoders, spectrogram images, SigMF writer. |
 | `classify.py` | Spectral classifier for stored sweeps (2.4 GHz, 5 GHz, DECT, n41, focus). |
 | `classifiers/` | One file per kind of signal, run by `classify.py`: spurs, combs, cell carriers, sparse networks, everything else. |
+| `decoded.py` | Decoded data of every kind: how decoders store it and how the page, the API and MCP read it. See [decoded.md](decoded.md). |
+| `digital/` | Digital voice, one file per system (P25, DMR): calls, who is talking, speech. See [digital-voice.md](digital-voice.md). |
 | `unknowns.py` | Signals nothing could name: cases, automatic captures, decoding attempts, learned classifiers. See [unknown-signals.md](unknown-signals.md). |
 | `rawiq.py` | OFDM presence check (cyclic prefix and STF) and the BLE advertising decoder. |
 | `phy80211.py` | 802.11 decoder: OFDM L-SIG, HT-SIG, VHT-SIG-A, HE-SIG-A, legacy MAC; 802.11b DSSS. |
@@ -106,6 +108,7 @@ The worker knows nothing about the hardware; everything goes through the `Receiv
 | `ui/core.js` | State and helpers: settings, polling, the time window, bands and channels, dialogs, which page shows. |
 | `ui/charts.js` | Spectrum and waterfall. The waterfall is decoded once into an off-screen texture and drawn from it, so scrolling costs one image copy per frame. |
 | `ui/onair.js` | The side panel. |
+| `ui/decoded.js` | The Decoded page, and the same cards in the side panel. |
 | `ui/bands.js`, `ui/antenna.js` | The band dialog with its frequency map, and the antenna dialog. `ui/antmodel.js` is the antenna estimate, the same as `antennas.py`. |
 | `ui/hardware.js`, `ui/listen.js`, `ui/pages.js`, `ui/start.js` | Receivers and alerts; the player; Police & Fire, Media and Recordings; start-up, channel chips, keys and refresh times. |
 | `tft.py` | PiTFT UI: pygame drawn offscreen, written to `/dev/fb1` as RGB565, touch through evdev. |

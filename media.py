@@ -118,6 +118,7 @@ def tag(dets, band=None):
     for d in dets:
         if d.get("kind") not in KINDS: continue
         m = lookup(d.get("center", (d["lo"] + d["hi"]) / 2), d["hi"] - d["lo"])
+        if m and m["mode"] == "wfm" and "carrier" in d.get("label", ""): continue          # a bare carrier in the FM band is no station
         if m: d["media"] = m
     return dets
 

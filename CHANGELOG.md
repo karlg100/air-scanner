@@ -3,6 +3,10 @@
 The full narrative, with measurements and dead ends, is in [docs/history.md](docs/history.md).
 
 ## Unreleased
+- **Digital police and fire radio.** P25 calls are played, in follow mode, with Listen and on the Pi's speaker, and show the
+  talkgroup, radio number and NAC. DMR calls show talkgroup, radio number, colour code and slot, without sound: their codec is still
+  patented. Encrypted calls are labelled and never decoded. Digital-only channels can now be followed, and the call log and MCP
+  carry all of it ([docs/digital-voice.md](docs/digital-voice.md)).
 - **Aircraft are decoded.** On 1090 MHz an RTL-SDR now reads callsign, position, altitude, speed, climb, squawk and emergencies, and
   works out tail number, country and airline. It listens 4 s every 30 s between sweeps, or without a break with **Watch live**. The
   decoder is part of the scanner: nothing to install. A map shows them, drawn from outlines that come with the scanner.
@@ -25,6 +29,13 @@ The full narrative, with measurements and dead ends, is in [docs/history.md](doc
   - Signals, decoded packets, networks, noise floor and events share a side panel. Police & Fire, Media and Recordings are pages of
     their own. On phones these are in a bar at the bottom.
   - Links to `#full-wifi`, `#media` and `#safety` still work.
+- **Decoded page: what the signals said.** Aircraft, radio stations with what's playing, lightning, and sensors and meters from
+  every band are on one page and in each band's Decoded tab, over the API (`/api/decoded`) and MCP (`list_decoded`). A decoder only has to
+  store what it read ([docs/decoded.md](docs/decoded.md)).
+  - **Signals carry the name they send**, a station's call sign for example, on the charts, in the list and on the Media page.
+  - Decoded sensors name their signal in the side panel's list again; since the new page they only showed on the live spectrum.
+- **Fix: one signal was listed as many.** A station whose measured centre moved by one step showed as FM 90.8, 90.9 and 91.0; it's one row now.
+- **Fix: after a restart every signal could be listed twice**, when two requests loaded the classifiers at the same moment.
 - **Fix: `scripts/deploy.sh` said "nothing changed" and restarted nothing** after copying new files to the Pi.
 - **Fix: plugging in a new receiver stopped the sweeps of your own ranges**, Police & Fire ones included. They stayed in the list
   but no receiver was scanning them.

@@ -607,7 +607,8 @@ class Worker:
         dst = ("127.0.0.1", int(os.environ.get("AIRSCAN_AUDIO_PORT", "8091")))
         head = b"ASA1" + str(a["id"]).encode()[:16].ljust(16)
         play = pi_speaker() if a.get("pi") else None
-        dec = None
+        dec = None; dig = None
+        if mode == "nfm" and not a.get("decoder"): import digital; dig = digital.Listener()      # P25 speech instead of its buzz
         if a.get("decoder"):
             import imaging
             dec = imaging.Decoder(a["decoder"], IMG_DIR, str(a["id"]), a["mhz"],
@@ -629,7 +630,9 @@ class Worker:
             t_run = time.monotonic(); busy = 0.0; n_in = 0
             for x, _raw in self.rx.stream(fc, rate, SESSION_MAX_S, chunk=32768):
                 t_p = time.monotonic(); n_in += len(x)
-                pcm16 = dem.process(x); pcm = pcm16.tobytes(); n_out += len(pcm) // 2
+                pcm16 = dem.process(x)
+                if dig: pcm16 = dig.feed(dem.disc, pcm16, dem.open)
+                pcm = pcm16.tobytes(); n_out += len(pcm) // 2
                 if dec: dec.feed(pcm16)
                 if live: live.feed(x)
                 for al in alerts.feed(dem.disc) if alerts and dem.disc is not None else ():
@@ -645,6 +648,7 @@ class Worker:
                     st.update(load=round(busy / el, 2) if el else None, realtime=round(n_in / self.rx.caps.rates[rate] / el, 2) if el else None)
                     st.update(level_db=dem.level_db, squelch_open=dem.open if dem.squelch else None, seconds=round(n_out / audio.FS_AUDIO, 1), ts=time.time())
                     if dec: st["pictures"] = dec.status()
+                    if dig: st["digital"] = dig.text
                     if live and live.item:
                         st["station"] = {k: live.item[k] for k in ("title", "line", "fields")}; d = live.due()
                         if d: todo.append(d)
@@ -661,7 +665,7 @@ class Worker:
 
     def run_follow(self, a):
         """Follow the picked police/fire/EMS channels (follow.py): sound to the browser and/or the speaker, calls to ps_call."""
-        import channels, follow, socket
+        import channels, digital, follow, socket
         sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); dst = ("127.0.0.1", int(os.environ.get("AIRSCAN_AUDIO_PORT", "8091")))
         head = b"ASA1" + str(a["id"]).encode()[:16].ljust(16); play = pi_speaker() if a.get("pi") else None
         can = lambda f: any(lo <= f <= hi for lo, hi in self.rx.caps.ranges)
@@ -680,9 +684,10 @@ class Worker:
                 try: play.stdin.write(b); play.stdin.flush()
                 except (BrokenPipeError, OSError): play = None
         def on_call(k):
-            done.append(k); st["calls"] += 1; st["last_call"] = dict(k, name=channels.who(box["rows"], k["mhz"], k["tone"]))
+            done.append(k); st["calls"] += 1; st["last_call"] = dict(k, name=channels.who(box["rows"], k["mhz"], k["tone"], k.get("info")),
+                                                          text=digital.describe(k["kind"], k["info"]) if k.get("info") else None)
         def on_state(**k):
-            if k.get("mhz") and k.get("tone"): k["name"] = channels.who(box["rows"], k["mhz"], k["tone"])
+            if k.get("mhz") and (k.get("tone") or k.get("info")): k["name"] = channels.who(box["rows"], k["mhz"], k["tone"], k.get("info"))
             st.update(k, ts=time.time())
         watch = SessionWatch(self, a, st, tick=tick)
         self.state("listening", info="following police & fire channels"); log.info("follow: started on %s", self.dev)

@@ -105,6 +105,7 @@ can see when each was last used and revoke one without touching the others.
 | `list_wifi_networks` | Networks the radio heard: SSID, BSSID, AP name, yours or a neighbour's, channel, width, dBm, clients | |
 | `list_zigbee_networks` | Zigbee / Thread PANs heard | |
 | `list_bluetooth_devices` | BLE devices the Pi heard | |
+| `list_decoded` | Aircraft, radio stations, lightning, sensors and meters: what each said, on every band | |
 | `get_decoded_packets` | Packet decoder results from raw captures, and rtl_433 decodes | |
 | `get_pi_wifi_link` | The Pi's own Wi-Fi link over time, and quiet periods | |
 | `list_events` | Event tags | |

@@ -92,6 +92,7 @@ $("#s-save").onclick = async () => {
 every(() => { if (VIEW === "rec" || P.sess && P.sess.decoder) refreshPictures(); }, 5000);
 
 // ---------- media ----------
+const MODE_T = {wfm: "FM", nfm: "narrow FM", am: "AM", usb: "SSB (upper)", lsb: "SSB (lower)"}, modeT = m => MODE_T[m] || m || "";   // how a listener would say it
 let MED = null, MQ = {t: "all", q: "", mine: false};
 const MRX = id => ((MED && MED.receivers || []).find(r => r.id === id) || {}).name || id;
 async function loadMedia(){ try { MED = await j("/api/media"); renderMedia(); } catch(e) { put($("#m-now"), `<span class="mutedc">Couldn't load: ${esc(e.message)}</span>`); } }
@@ -99,7 +100,7 @@ function mfilter(x){
   if (MQ.t !== "all" && x.type !== MQ.t) return false;
   if (MQ.mine && !(x.receivers || []).length) return false;
   const q = MQ.q.trim().toLowerCase();
-  return !q || [x.label, x.what, x.mode, x.band, String(x.mhz ?? x.lo), x.decoder].join(" ").toLowerCase().includes(q);
+  return !q || [x.label, x.station && x.station.title, x.station && x.station.line, x.what, x.mode, x.band, String(x.mhz ?? x.lo), x.decoder].join(" ").toLowerCase().includes(q);
 }
 function renderMedia(){
   if (!MED) return;
@@ -109,13 +110,15 @@ function renderMedia(){
   const heard = MED.heard.filter(mfilter).sort((a, b) => (b.live - a.live) || byDial(a, b)), now = heard.filter(h => h.live);
   $("#m-now-n").textContent = now.length ? `· ${now.length} in the last few minutes` : "";
   const md = h => ({type: h.type, mode: h.mode, decoder: h.decoder, mhz: h.mhz, label: h.label, what: "", playable: h.type !== "video" && (h.receivers || []).length > 0});
-  put($("#m-now"), now.length ? now.map(h => `<div class="mcard ${h.type}"><b>${h.type === "video" ? "" : MEDIA_ICON[h.type] + " "}${esc(h.label)}</b>
-      <span>${[fmtMHz(h.mhz), h.mode, h.decoder, "+" + Math.round(h.peak_db) + " dB"].filter(Boolean).map(esc).join(" · ")}</span>
+  const name = h => h.station ? h.station.title : h.label, says = h => h.station && h.station.line ? `${nowS() - h.station.line_ts > DEC_STALE_S ? "earlier: " : ""}${h.station.line}` : "";
+  put($("#m-now"), now.length ? now.map(h => `<div class="mcard ${h.type}"><b>${h.type === "video" ? "" : MEDIA_ICON[h.type] + " "}${esc(name(h))}</b>${says(h) ? `
+      <span class="msays">${esc(says(h))}</span>` : ""}
+      <span>${[fmtMHz(h.mhz), modeT(h.mode), h.decoder, "+" + Math.round(h.peak_db) + " dB"].filter(Boolean).map(esc).join(" · ")}</span>
       <div class="row"><span>${esc(bandOf(h.band)?.short || h.band)} · seen ${agoT(h.last)}</span>${playBtn(md(h))}</div></div>`).join("")
     : `<span class="mutedc">Nothing right now${MQ.t !== "all" || MQ.q ? " that matches" : ""}. Bands are checked every minute; scan more of the places below to find more.</span>`);
   put($("#m-heard"), heard.length ? `<thead><tr><th>What</th><th>Frequency</th><th>Seen</th><th>Last</th><th></th></tr></thead><tbody>` + heard.slice(0, 120).map(h =>
-      `<tr><td><span class="mtag ${h.type}">${MEDIA_ICON[h.type]}</span> <b>${esc(h.label)}</b><br><span class="mutedc">${esc(bandOf(h.band)?.label || h.band)}</span></td>
-       <td>${fmtMHz(h.mhz)}<br><span class="mutedc">${esc(h.mode || "")}</span></td><td>${h.times} × <span class="mutedc">since ${esc(tstr(h.first))}</span></td>
+      `<tr><td><span class="mtag ${h.type}">${MEDIA_ICON[h.type]}</span> <b>${esc(name(h))}</b><br><span class="mutedc">${esc(says(h) || bandOf(h.band)?.label || h.band)}</span></td>
+       <td>${fmtMHz(h.mhz)}<br><span class="mutedc">${esc(modeT(h.mode))}</span></td><td>${h.times} × <span class="mutedc">since ${esc(tstr(h.first))}</span></td>
        <td>${h.live ? `<span class="mst on">now</span>` : agoT(h.last)}</td><td>${playBtn(md(h))}</td></tr>`).join("") + "</tbody>"
     : `<tbody><tr><td class="mutedc">Nothing yet. As bands are swept, stations the scanner finds where sound or pictures are carried are listed here.</td></tr></tbody>`);
   put($("#m-pics"), (MED.pictures || []).map(m => `<div class="pic"><a class="im" href="/api/picture?file=${encodeURIComponent(m.file)}" target="_blank" rel="noopener">${m.ready ? `<img loading="lazy" alt="" src="/api/picture?file=${encodeURIComponent(m.file)}">` : ""}</a>
@@ -136,7 +139,7 @@ function renderMedia(){
       if (!p.scanned.length && p.bands.length) act += ` <button class="playb" data-scanband="${p.bands[0]}" data-rx="${p.receivers[0]}" title="Sweep ${esc(bandOf(p.bands[0])?.label || p.bands[0])} so stations here are found">Scan</button>`;
     }
     html += `<tr><td><b>${esc(p.label)}</b>${p.heard ? ` <span class="mst on">${p.heard} heard</span>` : ""}<br><span class="mutedc">${esc(p.what)}</span></td>
-      <td>${single ? fmtMHz(p.lo) : `${fmtRange(p.lo, p.hi)}`}<br><span class="mutedc">${esc(p.mode || "")}${p.decoder ? " · " + esc(p.decoder) : ""}</span></td><td>${st}</td><td>${act}</td></tr>`;
+      <td>${single ? fmtMHz(p.lo) : `${fmtRange(p.lo, p.hi)}`}<br><span class="mutedc">${esc(modeT(p.mode))}${p.decoder ? " · " + esc(p.decoder) : ""}</span></td><td>${st}</td><td>${act}</td></tr>`;
   }
   put($("#m-places"), html || `<tr><td class="mutedc">No match.</td></tr>`);
 }
@@ -174,11 +177,11 @@ function toneRow(r){
     return `<button class="stone" data-stone="${r.id}" data-t="${on ? "" : t[0]}" aria-pressed="${!!on}">${t[0].toFixed(1)}${t[1] ? ` · ${t[1]}×` : ""}</button>`; }).join(" ")}</div>` : "";
 }
 function renderFollow(){
-  const F = SAF.following, el = $("#s-fol"), n = SAF.selected.filter(r => r.playable && !r.mute && !r.steady).length;
+  const F = SAF.following, el = $("#s-fol"), n = SAF.selected.filter(r => r.followable && !r.mute && !r.steady).length;
   el.hidden = !SAF.selected.length;
   if (!F) {
     if (el.dataset.m === "off" + n) return; el.dataset.m = "off" + n; el.classList.remove("talk");
-    el.innerHTML = `<div class="big">Follow your channels<small>Stops on whichever is talking, like a scanner radio. ${n ? `${n} channel${n === 1 ? "" : "s"}.` : "None of these can be followed: it needs analog channels a receiver here can tune."} The dongle's other bands, meters and sensors included, pause meanwhile.</small></div>
+    el.innerHTML = `<div class="big">Follow your channels<small>Stops on whichever is talking, like a scanner radio. ${n ? `${n} channel${n === 1 ? "" : "s"}.` : "None of these can be followed: it needs analog, P25 or DMR channels a receiver here can tune."} The dongle's other bands, meters and sensors included, pause meanwhile.</small></div>
       <button class="btn go" id="s-go"${n ? "" : " disabled"}>▶ Follow</button>
       <select id="s-out" aria-label="Where to play"><option value="here">Play here</option><option value="pi">Play on the Pi, 1 hour</option><option value="log1">Only log calls, 1 hour</option><option value="log8">Only log calls, 8 hours</option></select>
       <span class="sfmsg" id="s-folmsg"></span>`;
@@ -188,13 +191,13 @@ function renderFollow(){
   const where = F.request.quiet ? "only logging" : F.request.pi ? "on the Pi" : P.sess && P.sess.id === F.request.id ? "playing here" : "playing in another browser";
   const last = S.last_call;
   const err = S.state === "error" ? S.error : "";
-  el.innerHTML = `<div class="big">${err ? "Couldn't follow" : on ? esc(S.name) : "Listening for a call…"}<small>${err ? esc(err) : on ? `${sfreq(S.mhz)}${S.tone ? " · tone " + S.tone.toFixed(1) : ""}${talk ? "" : " · waiting for a reply"}` :
-      `${S.channels != null ? `${S.channels} channels, each checked every ${Math.max(0.1, S.round_s || 0).toFixed(1)} s` : "starting"}${S.resting ? ` · ${S.resting} resting` : ""}`}${last && !on ? `<br>Last: ${esc(last.name)}, ${agoT(last.start + last.secs)}` : ""}<br>${where}${F.request.pi || F.request.quiet ? " until " + new Date(F.request.until * 1000).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"}) : ""}</small></div>
+  el.innerHTML = `<div class="big">${err ? "Couldn't follow" : on ? esc(S.name) : "Listening for a call…"}<small>${err ? esc(err) : on ? `${sfreq(S.mhz)}${S.text ? " · " + esc(S.text) : S.tone ? " · tone " + S.tone.toFixed(1) : ""}${talk ? "" : " · waiting for a reply"}` :
+      `${S.channels != null ? `${S.channels} channels, each checked every ${Math.max(0.1, S.round_s || 0).toFixed(1)} s` : "starting"}${S.resting ? ` · ${S.resting} resting` : ""}`}${last && !on ? `<br>Last: ${esc(last.name)}, ${agoT(last.start + last.secs)}${last.text ? " · " + esc(last.text) : ""}` : ""}<br>${where}${F.request.pi || F.request.quiet ? " until " + new Date(F.request.until * 1000).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"}) : ""}</small></div>
     ${on ? `<button class="btn" id="s-skip">Skip</button>` : ""}<button class="btn" id="s-end">■ Stop</button>`;
 }
 function renderCalls(){
   const C = SAF.calls || []; $("#s-callbox").hidden = !C.length;
-  $("#s-calls").innerHTML = C.map(c => `<div class="scall"><span><b>${esc(c.name)}</b> ${sfreq(c.mhz)}${c.tone ? " · " + c.tone.toFixed(1) : ""}${c.kind !== "analog" ? ` · ${esc(c.kind)}, not playable` : ""}</span><span>${Math.max(1, Math.round(c.secs))} s · ${agoT(c.start)}</span></div>`).join("");
+  $("#s-calls").innerHTML = C.map(c => `<div class="scall"><span><b>${esc(c.name)}</b> ${sfreq(c.mhz)}${c.tone ? " · " + c.tone.toFixed(1) : ""}${c.text ? `<br><span class="sub">${esc(c.text)}</span>` : c.kind !== "analog" ? ` · ${esc(c.kind)}` : ""}${c.kind === "DMR" ? `<span class="sub"> · no sound for DMR</span>` : ""}</span><span>${Math.max(1, Math.round(c.secs))} s · ${agoT(c.start)}</span></div>`).join("");
 }
 function renderSafety(){
   const d = SAF.data, L = SAF.location; renderFollow(); renderCalls();
@@ -214,8 +217,8 @@ function renderSafety(){
   put($("#s-sel"), S.map(r => {
     const mode = [...r.modes].map(m => SAF.modes[m]).join(" or "), sh = same[r.mhz].filter(a => a !== r.agency);
     const st = r.live ? `<span class="mst on">on now</span>` : r.last ? `heard ${agoT(r.last)} · ${r.n}×` : r.steady ? "always on: data or interference" : r.band ? "not heard yet" : r.receiver ? "not swept" : "no receiver here tunes it";
-    return `<div class="srow${r.live ? " live" : ""}${r.mute ? " muted" : ""}"><div><b>${esc(r.agency)}</b> ${SCAT(r.cat)}<div class="sub">${sfreq(r.mhz)} · ${esc(mode)}${r.tone ? " · tone " + esc(r.tone) : ""}${sh.length ? " · shared with " + esc(sh.join(", ")) : ""}</div><div class="sub">${st}${r.mute ? " · skipped when following" : ""}</div>${toneRow(r)}</div>
-      <div class="act">${r.playable ? playBtn({type: "audio", mode: "nfm", mhz: r.mhz, label: r.agency, what: "Listen to this channel", playable: true}) : r.receiver ? `<span class="sfmsg">can't play ${esc(mode)}</span>` : ""}${r.playable ? `<button class="rm" data-smute="${r.id}" aria-pressed="${!!r.mute}" title="${r.mute ? "Following skips this channel: tap to include it" : "Skip this channel when following"}" aria-label="${r.mute ? "Include" : "Skip"} ${esc(r.agency)} ${sfreq(r.mhz)} when following">${icon(r.mute ? "mute" : "vol")}</button>` : ""}<button class="rm" data-srm="${r.id}" aria-label="Remove ${esc(r.agency)} ${sfreq(r.mhz)}">${icon("x")}</button></div></div>`;
+    return `<div class="srow${r.live ? " live" : ""}${r.mute ? " muted" : ""}"><div><b>${esc(r.agency)}</b> ${SCAT(r.cat)}<div class="sub">${sfreq(r.mhz)} · ${esc(mode)}${r.tone ? (/NAC/i.test(r.tone) ? " · " : " · tone ") + esc(r.tone) : ""}${sh.length ? " · shared with " + esc(sh.join(", ")) : ""}</div><div class="sub">${st}${r.mute ? " · skipped when following" : ""}</div>${toneRow(r)}</div>
+      <div class="act">${r.playable ? playBtn({type: "audio", mode: "nfm", mhz: r.mhz, label: r.agency, what: "Listen to this channel", playable: true}) : r.receiver ? `<span class="sfmsg">can't play ${esc(mode)}</span>` : ""}${r.followable ? `<button class="rm" data-smute="${r.id}" aria-pressed="${!!r.mute}" title="${r.mute ? "Following skips this channel: tap to include it" : "Skip this channel when following"}" aria-label="${r.mute ? "Include" : "Skip"} ${esc(r.agency)} ${sfreq(r.mhz)} when following">${icon(r.mute ? "mute" : "vol")}</button>` : ""}<button class="rm" data-srm="${r.id}" aria-label="Remove ${esc(r.agency)} ${sfreq(r.mhz)}">${icon("x")}</button></div></div>`;
   }).join("") || `<span class="mutedc">None yet. ${d.ready ? (L ? "Add agencies from the list below." : "Set your location to see the agencies near you.") : ""} The scanner then watches their channels, and the ones it hears move to the top.</span>`);
 }
 function renderNear(){

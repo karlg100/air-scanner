@@ -5,6 +5,7 @@ outside the US, or for anything it lacks, channels are typed in or imported from
 picked channels, what was heard) stays in the scanner's own database: the download is the same nationwide file for everyone."""
 import csv, gzip, io, json, math, os, re, sqlite3, threading, time, urllib.error, urllib.request
 import numpy as np
+import digital
 from follow import tone_value
 
 URL = os.environ.get("AIRSCAN_CHANNELS_URL", "https://raw.githubusercontent.com/karlg100/air-scanner/data/channels-us.db.gz")
@@ -176,7 +177,8 @@ def table(c):
     for k in ("mute", "gate"):
         if k not in have: c.execute(f"ALTER TABLE ps_chan ADD COLUMN {k} INTEGER DEFAULT 0")
     c.execute("""CREATE TABLE IF NOT EXISTS ps_call (id INTEGER PRIMARY KEY AUTOINCREMENT, mhz REAL, start REAL, secs REAL, tone REAL, kind TEXT,
-                 up REAL, played INTEGER, why TEXT)""")
+                 up REAL, played INTEGER, why TEXT, info TEXT)""")
+    if "info" not in {r[1] for r in c.execute("PRAGMA table_info(ps_call)")}: c.execute("ALTER TABLE ps_call ADD COLUMN info TEXT")
 
 
 def selected(c):
@@ -278,12 +280,20 @@ def note_activity(c, res):
 
 
 # ---- following: play whichever picked channel is talking (follow.py) ----
+def followable(modes): return bool(set(modes) & ({"a"} | digital.LETTERS()))
+
+
+def nac_value(s):
+    """'895 NAC', 'NAC 37F' -> '895': the code that tells P25 agencies on one frequency apart, as a CTCSS tone does for analog."""
+    m = re.search(r"\b([0-9A-F]{3})\s*NAC\b|\bNAC\s*([0-9A-F]{3})\b", str(s or ""), re.I); return (m[1] or m[2]).upper() if m else None
+
+
 def follow_list(rows, can=lambda f: True):
     """The picked channels follow mode visits, one entry per frequency. `gate` rows play only with their own tone, so a
     frequency is filtered only when every agency picked on it asks for that."""
     by = {}
     for r in rows:
-        if not r["mute"] and not r["steady"] and "a" in r["modes"] and can(r["mhz"]): by.setdefault(r["mhz"], []).append(r)
+        if not r["mute"] and not r["steady"] and followable(r["modes"]) and can(r["mhz"]): by.setdefault(r["mhz"], []).append(r)
     out = []
     for f, L in sorted(by.items()):
         t = [tone_value(r["tone"]) for r in L]
@@ -292,29 +302,46 @@ def follow_list(rows, can=lambda f: True):
     return out
 
 
-def match(rows, mhz, tone):
-    """The picked channels a call can belong to: by its tone where several agencies share the frequency."""
-    L = [r for r in rows if abs(r["mhz"] - mhz) < 1e-5]
+def match(rows, mhz, tone, info=None):
+    """The picked channels a call can belong to: by its tone or NAC where several agencies share the frequency."""
+    L = [r for r in rows if abs(r["mhz"] - mhz) < 1e-5]; tone = tone or (info or {}).get("nac")
     if not tone: return L
-    t = [(tone_value(r["tone"]), r) for r in L]
+    t = [((nac_value if info else tone_value)(r["tone"]), r) for r in L]
     return [r for x, r in t if x == tone] or [r for x, r in t if not x] or L
 
 
-def who(rows, mhz, tone):
-    return " / ".join(dict.fromkeys(r["agency"] for r in match(rows, mhz, tone))) or f"{mhz:g} MHz"
+def who(rows, mhz, tone, info=None):
+    return " / ".join(dict.fromkeys(r["agency"] for r in match(rows, mhz, tone, info))) or f"{mhz:g} MHz"
+
+
+def _same_call(c, k):
+    """The logged call this one continues: a digital call that can't be played is left and looked at again, and is still one call."""
+    if k["played"] or not k.get("info"): return None
+    r = c.execute("SELECT id, start, secs, kind, played, info FROM ps_call WHERE mhz = ? ORDER BY start DESC LIMIT 1", (k["mhz"],)).fetchone()
+    if not r or r[3] != k["kind"] or r[4] or not 0 <= k["start"] - (r[1] + r[2]) < 20: return None
+    old = json.loads(r[5] or "{}"); same = all(old.get(x) == k["info"].get(x) for x in ("nac", "cc", "tg", "to", "slot", "control"))
+    if not same: return None
+    units = list(dict.fromkeys((old.get("units") or []) + (k["info"].get("units") or [])))
+    c.execute("UPDATE ps_call SET secs = ?, info = ? WHERE id = ?", (round(k["start"] + k["secs"] - r[1], 1), json.dumps({**old, **k["info"], **({"units": units} if units else {})}), r[0]))
+    return r[0]
 
 
 def call_add(c, k):
-    c.execute("INSERT INTO ps_call (mhz, start, secs, tone, kind, up, played, why) VALUES (?,?,?,?,?,?,?,?)",
-              (k["mhz"], k["start"], k["secs"], k["tone"], k["kind"], k["up"], int(k["played"]), k["why"]))
-    for r in match(selected(c), k["mhz"], k["tone"]):
+    if not _same_call(c, k):
+        c.execute("INSERT INTO ps_call (mhz, start, secs, tone, kind, up, played, why, info) VALUES (?,?,?,?,?,?,?,?,?)",
+                  (k["mhz"], k["start"], k["secs"], k["tone"], k["kind"], k["up"], int(k["played"]), k["why"], json.dumps(k["info"]) if k.get("info") else None))
+    for r in match(selected(c), k["mhz"], k["tone"], k.get("info")):
         c.execute("UPDATE ps_chan SET last = ?, n = n + 1, peak = MAX(COALESCE(peak, 0), ?), steady = 0 WHERE id = ?", (k["start"] + k["secs"], k["up"], r["id"]))
     c.execute("DELETE FROM ps_call WHERE start < ?", (time.time() - 90 * 86400,))
 
 
 def calls(c, rows, limit=30):
-    return [dict(id=i, mhz=f, start=t, secs=s, tone=to, kind=k, up=u, played=bool(p), name=who(rows, f, to)) for i, f, t, s, to, k, u, p in
-            c.execute("SELECT id, mhz, start, secs, tone, kind, up, played FROM ps_call ORDER BY start DESC LIMIT ?", (limit,))]
+    out = []
+    for i, f, t, s, to, k, u, p, inf in c.execute("SELECT id, mhz, start, secs, tone, kind, up, played, info FROM ps_call ORDER BY start DESC LIMIT ?", (limit,)):
+        inf = json.loads(inf) if inf else None
+        out.append(dict(id=i, mhz=f, start=t, secs=s, tone=to, kind=k, up=u, played=bool(p), name=who(rows, f, to, inf), info=inf,
+                        text=digital.describe(k, inf) if inf else None))
+    return out
 
 
 def tones_heard(c):
