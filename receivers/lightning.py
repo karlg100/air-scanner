@@ -98,7 +98,8 @@ class Detector:
         b = max(1, m // 100)                                                   # 0.1 s and up
         tail = np.array([np.percentile(q, 99) for q in np.array_split(db, max(1, m // b))])
         self.thr = max(THR_DB, float(np.percentile(tail, 25)) + OVER_DB)
-        return db, (r > 10 ** (self.thr / 10)).sum(1), k
+        self.hit = r > 10 ** (self.thr / 10)                                    # which looks stood out, for tools/lightning_check.py
+        return db, self.hit.sum(1), k
 
     def result(self, t0=0.0, redraws=()):
         """-> dict(flashes=[...], rejected={reason: count}, seconds, clipped_pct, busy_pct). t0: when the first sample was heard."""
