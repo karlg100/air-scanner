@@ -23,7 +23,7 @@ EVENTS = {"ADR": "administrative message", "AVA": "avalanche watch", "AVW": "ava
           "TOA": "tornado watch", "TOE": "911 telephone outage", "TOR": "tornado warning", "TRA": "tropical storm watch", "TRW": "tropical storm warning", "TSA": "tsunami watch",
           "TSW": "tsunami warning", "VOW": "volcano warning", "WSA": "winter storm watch", "WSW": "winter storm warning"}
 SENDERS = {"WXR": "National Weather Service", "CIV": "civil authorities", "EAS": "broadcaster", "PEP": "national authorities"}
-HEADER = re.compile(r"ZCZC-([A-Z]{3})-([A-Z0-9]{3})((?:-\d{6}){1,31})\+(\d{4})-(\d{7})-([^-]{1,8})-")
+HEADER = re.compile(r"ZCZC-([A-Z]{3})-([A-Z0-9]{3})((?:-\d{6}){1,31})\+(\d{4})-(\d{7})-([ -,.-~]{1,8})-")
 
 
 def copies(audio, fs):

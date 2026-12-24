@@ -80,6 +80,7 @@ def test_same_puts_damaged_copies_together():
 def test_same_copies_that_disagree_are_no_alert():
     fs = 31250; on_air = lambda *h: np.concatenate([S.same_audio(x, fs, 1) for x in h])
     assert same.alerts(on_air(*(HEADER.replace("025017", c) for c in ("025017", "025037", "025057"))), fs) == []
+    assert same.alerts(on_air(*(HEADER.replace("KBOX", c) for c in ("KBOX", "KBOY", "KBOZ"))), fs) == []         # nor on who sent it
     assert same.alerts(on_air(HEADER), fs) == [] and len(same.alerts(on_air(HEADER, HEADER), fs)) == 1
 
 
@@ -191,3 +192,10 @@ def test_quiet_bands_get_fewer_turns(tmp_path, monkeypatch):
     scanner.meta_set(db, "listen_stats", {"rtl0:ism868": dict(secs=5000, turns=500, decodes=0), "rtl0:ism915": dict(secs=5000, turns=500, decodes=60, last_decode=time.time())})
     for _ in range(30): clock[0] += 61; w.listen(["ism868", "ism915", "pager"])
     assert len(took) == 30 and took.count("ism868") in (2, 3) and abs(took.count("ism915") - took.count("pager")) <= 3
+
+
+def test_lora_listening_reaches_every_channel():
+    from receivers import datarx
+    heard = {(f, bw) for fc in datarx.LORA for f, bw, _ in lora.channels(fc, 2.4e6)}
+    missed = {(f, bw) for f, _, bw, _ in lora.MESH} | set(lora.WAN_UP) | set(lora.WAN_DOWN); missed -= heard
+    assert not missed and datarx.LORA[::2] == [906.6] * (len(datarx.LORA) // 2)

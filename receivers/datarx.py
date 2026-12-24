@@ -54,7 +54,7 @@ def balloons_up(now=None):
 
 
 # Every other look is at Meshtastic's default channel (906.875 MHz), the others go round its other speeds and LoRaWAN's channels.
-LORA = [f for other in (903.3, 913.6, 911.2, 909.0, 924.4, 919.8) for f in (906.6, other)]
+LORA = [f for other in (903.3, 913.8, 911.4, 919.8, 909.0, 904.9, 915.5, 924.1, 926.0, 927.1) for f in (906.6, other)]
 
 LISTENERS = [
     ("ham2m", "APRS", _listener(aprs, [144.34], 250e3)),
