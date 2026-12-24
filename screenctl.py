@@ -8,10 +8,15 @@ kernel's soc:backlight, what /sys/class/backlight switches) and the Pi's GPIO 18
 "Lite #18" jumper for PWM dimming. GPIO 18 floats high, so switching soc:backlight alone does nothing visible. Turning
 the screen off drives both low; turning it on puts GPIO 18 back as an input. AIRSCAN_TFT_BL_GPIO picks another pin, or
 "" to leave the Pi's pins alone (for a board where that jumper is cut).
+
+Radio noise: each redraw sends the whole picture to the display over SPI, about 100 ms of noise that an SDR next to it
+hears (strongest found: 434.35 MHz). hold() asks the touchscreen app to stop redrawing while a receiver listens to
+sensors; the app also stops while the screen is dark.
 """
 import os
 import shutil
 import subprocess
+import time
 
 FB_NAMES = ("hx8357", "ili9341", "ili9486", "ili9488", "st7789", "st7735", "pitft", "panel", "mipi")
 BL_GPIO = os.environ.get("AIRSCAN_TFT_BL_GPIO", "18")
@@ -76,6 +81,43 @@ def screen_on():
     if not bls and gpio_driven_low() is None: return None
     if any(_read(f"/sys/class/backlight/{b}/bl_power") not in (None, "0") for b in bls): return False
     return gpio_driven_low() is not True
+
+
+def dark():
+    """Is the backlight switched off? Reads only sysfs, so it's cheap enough to ask every second. None: can't tell."""
+    v = [_read(f"/sys/class/backlight/{b}/bl_power") for b in backlights()]
+    v = [x for x in v if x is not None]
+    return any(x != "0" for x in v) if v else None
+
+
+# ---- "don't redraw now": a file in the data folder that says until when (monotonic time, which all processes share) ----
+HOLD_MAX_S = 90.0          # a longer one is left over from before a reboot, or a mistake: ignored
+
+
+def _hold_file(data_dir): return os.path.join(data_dir, "screen_hold")
+
+
+def hold(data_dir, seconds):
+    """Ask the touchscreen app not to redraw for this long. It ends by itself, also if the caller dies."""
+    try:
+        tmp = _hold_file(data_dir) + ".tmp"
+        with open(tmp, "w") as f: f.write(f"{time.monotonic() + min(seconds, HOLD_MAX_S):.2f}")
+        os.replace(tmp, _hold_file(data_dir))
+    except OSError:
+        pass
+
+
+def release(data_dir):
+    try: os.remove(_hold_file(data_dir))
+    except OSError: pass
+
+
+def held(data_dir):
+    try:
+        with open(_hold_file(data_dir)) as f: left = float(f.read()) - time.monotonic()
+    except (OSError, ValueError):
+        return False
+    return 0 < left <= HOLD_MAX_S
 
 
 def set_screen(on):

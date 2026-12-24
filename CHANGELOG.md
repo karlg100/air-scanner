@@ -16,6 +16,10 @@ The full narrative, with measurements and dead ends, is in [docs/history.md](doc
 - **Fix: `scripts/deploy.sh` said "nothing changed" and restarted nothing** after copying new files to the Pi.
 - **Fix: plugging in a new receiver stopped the sweeps of your own ranges**, Police & Fire ones included. They stayed in the list
   but no receiver was scanning them.
+- **The touchscreen no longer disturbs sensor reception.** Each redraw of the PiTFT is a 0.1 s burst of radio noise, strongest at
+  434.35 MHz, every 1.5 s. The screen now stands still while rtl_433 listens on 315, 345 and 433 MHz (a touch wakes it), and
+  isn't redrawn at all while it's switched off, on the web page too. In a simulation the redraws cost about one in ten messages
+  from sensors 8-10 dB over the noise.
 - **Less to download:** `/api/waterfall` can send only the frequencies and columns a screen shows (`f0`, `f1`, `cols`).
 - **`tools/demo_db.py`** makes a database of made-up signals, for working on the page without a Pi. It replaces `api_snapshot.py` and
   `snapshot_server.py`.
