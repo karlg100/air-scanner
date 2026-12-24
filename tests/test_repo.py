@@ -64,3 +64,33 @@ def test_host_allowlist(monkeypatch):
         assert not web.host_allowed(bad), bad
     monkeypatch.setenv("AIRSCAN_HOSTS", "scanner.example.org")
     assert web.host_allowed("scanner.example.org") and not web.host_allowed("other.example.org")
+
+
+def test_deploy_restarts_every_user_of_a_module():
+    """scripts/deploy.sh lists the modules each service runs by hand: a new module must not be left out."""
+    import ast
+    mods = {f[:-3] for f in os.listdir(ROOT) if f.endswith(".py")}
+
+    def imports(path):
+        with open(path) as f: tree = ast.parse(f.read())
+        for n in ast.walk(tree):
+            if isinstance(n, ast.Import): yield from (a.name.split(".")[0] for a in n.names)
+            elif isinstance(n, ast.ImportFrom) and n.level == 0 and n.module: yield n.module.split(".")[0]
+
+    def used(*roots):
+        seen, todo = set(), list(roots)
+        while todo:
+            m = todo.pop()
+            if m in seen: continue
+            if m == "receivers":
+                for p in glob.glob(os.path.join(ROOT, "receivers", "*.py")): todo += imports(p)
+            elif m in mods: todo += imports(os.path.join(ROOT, m + ".py"))
+            else: continue
+            seen.add(m)
+        return seen - {"receivers"}
+
+    with open(os.path.join(ROOT, "scripts", "deploy.sh")) as f: sh = f.read()
+    rules = {s: re.compile(p) for p, s in re.findall(r"grep -qE '([^']+)' && svc=\"\$svc (airscan-\w+)\"", sh)}
+    for svc, roots in {"airscan-web": ("web",), "airscan-rx": ("rxd", "scanner"), "airscan-tft": ("tft",), "airscan-ble": ("ble_scan",)}.items():
+        missed = sorted(m for m in used(*roots) if not rules[svc].search(m + ".py"))
+        assert not missed, f"deploy.sh doesn't restart {svc} for {missed}"

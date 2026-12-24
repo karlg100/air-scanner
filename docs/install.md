@@ -96,9 +96,10 @@ scripts/deploy.sh pi@air-scanner.local --no-restart
 ```
 
 `deploy.sh` never touches `data/` or `logs/` and never deletes files on the Pi. It restarts:
-- `airscan-web` when `web.py`, `classify.py`, `bands.py` or `index.html` changed;
+- `airscan-web` when `index.html`, `web.py` or a module it uses changed;
 - `airscan-rx` when scanner-side modules, `receivers/` or `plugins/` changed;
-- `airscan-tft` when `tft.py` changed.
+- `airscan-tft` when `tft.py` or `screenctl.py` changed;
+- `airscan-ble` when `ble_scan.py` changed.
 
 The page caches nothing (`Cache-Control: no-store`), so a browser reload picks up `index.html` changes.
 
