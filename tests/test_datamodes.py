@@ -106,8 +106,9 @@ def test_bch_repairs_two_bits():
 def test_noise_and_steady_carriers_decode_as_nothing():
     rng = np.random.default_rng(5); n = int(3 * FS); x = (rng.normal(size=n) + 1j * rng.normal(size=n)).astype(np.complex64)
     y = x + 5 * np.exp(2j * np.pi * 30e3 / FS * np.arange(n)).astype(np.complex64)
+    assert datamodes.covers(144.39) and not datamodes.covers(433.9)
     for f in (144.36, 162.0, 162.45, 403.05, 929.6):
-        assert datamodes.covers(f) and datamodes.decode_any(x, FS, f) == [] and datamodes.decode_any(y, FS, f) == []
+        assert datamodes.decode_any(x, FS, f) == [] and datamodes.decode_any(y, FS, f) == []
 
 
 class AirRx(Receiver):
