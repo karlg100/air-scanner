@@ -124,6 +124,22 @@ Meteor-M) or video (TV channels, which are digital and can't be shown here).
 - What's heard is updated every minute from the bands being swept (stored in the `media_seen` table). The page also
   opens at `…:8080/#media`.
 
+### Aircraft
+
+With 1090 MHz assigned to a streaming receiver such as an RTL-SDR, the scanner decodes what aircraft transponders send: callsign,
+position, altitude, speed, direction, climb, squawk and emergencies. The Decoded page lists them, with a map.
+
+- **The map** is an outline map that comes with the scanner, so nothing about you or the aircraft leaves it. Scroll or pinch to zoom,
+  drag to move, click an aircraft for its details; **Fit** shows all of them again. Colour is altitude; a line is where it has been;
+  faded ones haven't been heard for 3 minutes. Red is an emergency.
+- **Distances** need the scanner's position: set it under Recordings, Weather satellites, or pick a place on the Police & Fire page.
+- **Watch live** keeps the receiver on 1090 MHz while you look, with a new position every 5 seconds. Its other bands wait. Otherwise it
+  listens 4 s every 30 s (**Aircraft listen time** and **every** in the receiver's settings; 0 turns it off). Positions and speeds are
+  sent twice a second, callsigns every 5 s, so a callsign can take a few turns to appear.
+- **Not every aircraft has a position:** some small ones only answer radars, or use 978 MHz (US). Tail numbers are worked out from
+  the address for US and Canadian aircraft.
+- **Antenna:** 1090 MHz travels in straight lines, so height and a view of the sky matter most. A quarter wave is 6.9 cm.
+
 ### Police & Fire page
 **Police & Fire** finds the public-safety channels near you and watches them.
 

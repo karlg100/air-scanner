@@ -3,6 +3,9 @@
 The full narrative, with measurements and dead ends, is in [docs/history.md](docs/history.md).
 
 ## Unreleased
+- **Aircraft are decoded.** On 1090 MHz an RTL-SDR now reads callsign, position, altitude, speed, climb, squawk and emergencies, and
+  works out tail number, country and airline. It listens 4 s every 30 s between sweeps, or without a break with **Watch live**. The
+  decoder is part of the scanner: nothing to install. A map shows them, drawn from outlines that come with the scanner.
 - **New web page.** One screen for one band at a time, always as large as the window, instead of a long page of cards and charts.
   - **Smooth scrolling:** the waterfall is drawn from a stored picture instead of being rebuilt on every movement. A frame that took
     133 ms on a Mac now takes about 1 ms.

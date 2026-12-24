@@ -40,6 +40,7 @@ BB_KEEP = int(os.environ.get("AIRSCAN_BASEBAND_KEEP", "3"))        # recordings 
 IQ_KEEP = 40
 MIN_CYCLE_S = float(os.environ.get("AIRSCAN_MIN_CYCLE_S", "2"))   # fast receivers: don't sweep (and write) more often than this
 MAX_FAILS = 6                                                        # present but not answering this often: exit, get restarted
+AIR_LIVE_S = 5.0                                                     # while someone watches, aircraft are stored this often
 SCREEN_NOISE_MHZ = 450.0                                             # below this, the touchscreen's redraws are heard while listening
 HUSH_LEAD_S = 0.7                                                    # the touchscreen looks for a hold every 0.5 s; a redraw takes 0.1
 GENERIC = ("dwell_ms", "extra_every", "raw_every")
@@ -485,10 +486,26 @@ class Worker:
         secs = float(self.settings.get("listen_s") or 0); every = float(self.settings.get("listen_every_s") or 60)
         L = self.listen_state
         if not secs or time.monotonic() - L["last"] < every: return
-        jobs = [(b, name, fn) for b in mine for name, fn in receivers.LISTENERS.get(b, [])
-                if getattr(fn, "available", lambda: True)()]
+        jobs = [j for j in self.listeners(mine) if not getattr(j[2], "schedule", None)]
         if not jobs: return
         b, name, fn = jobs[L["i"] % len(jobs)]; L["i"] += 1; L["last"] = time.monotonic()
+        self.listen_to(b, name, fn, secs)
+
+    def listeners(self, mine):
+        return [(b, name, fn) for b in mine for name, fn in receivers.LISTENERS.get(b, []) if getattr(fn, "available", lambda: True)()]
+
+    def listen_scheduled(self, mine):
+        """Listeners with a schedule of their own (fn.schedule: the settings for how long and how often), when they're due.
+        Asked between bands too: with many bands a cycle takes longer than aircraft can wait."""
+        for b, name, fn in self.listeners(mine):
+            sch = getattr(fn, "schedule", None)
+            if not sch: continue
+            secs, every = (float(self.settings.get(k) or 0) for k in sch); last = self.listen_state.get(name, float("-inf"))
+            if not secs or time.monotonic() - last < every or self.wanted(): continue
+            self.listen_state[name] = time.monotonic()
+            self.listen_to(b, name, fn, secs)
+
+    def listen_to(self, b, name, fn, secs):
         g0 = getattr(self.rx, "gain", None); lg = self.settings.get("listen_gain", 49.6)
         rtl433.learn(unknowns.rules(self.db))
         hush = BD.BANDS[b]["f_lo"] < SCREEN_NOISE_MHZ
@@ -527,6 +544,7 @@ class Worker:
         if rate not in self.rx.caps.rates: raise RuntimeError(f"this receiver has no {rate / 1e3:g} kS/s rate")
         if a.get("mode") == "iq": return self.run_record_iq(a, rate)
         if a.get("mode") == "follow": return self.run_follow(a)
+        if a.get("mode") == "aircraft": return self.run_aircraft(a)
         mode = a.get("mode") or audio.auto_mode(a["mhz"])
         dem = audio.Demodulator(mode, squelch=a.get("squelch"))
         fc = float(a["mhz"]) - dem.offset / 1e6
@@ -611,6 +629,36 @@ class Worker:
                 except Exception: play.kill()
             st.update(state="stopped", ts=time.time()); meta_set(self.db, "audio_state", st)
             log.info("follow: stopped, %d calls", st["calls"])
+
+    def run_aircraft(self, a):
+        """Stay on 1090 MHz while someone watches the aircraft: what's heard is stored every few seconds, with no gaps."""
+        from receivers import adsb
+        code = adsb.rate(self.rx)
+        if code is None: raise RuntimeError("this receiver has no 2.4 MS/s rate (needed for aircraft)")
+        fs = self.rx.caps.rates[code]; g0 = getattr(self.rx, "gain", None); lg = self.settings.get("listen_gain", 49.6)
+        st = dict(id=a["id"], rx=self.dev, mode="aircraft", mhz=a.get("mhz"), state="playing", started=time.time(), aircraft=0, messages=0)
+        box = dict(due=None)                                 # stored on the watch's thread: a busy database must not hold up the radio
+        def tick(c):
+            items, box["due"] = box["due"], None
+            if items: rtl433.store(c, self.dev, "adsb", items, source="ADS-B")
+        self.state("listening", info="watching aircraft"); log.info("aircraft: started on %s", self.dev)
+        watch = SessionWatch(self, a, st, tick=tick); mark = dict(m=time.monotonic(), t=time.time())
+        class Over(Exception): pass
+        def on_block():
+            if self.stop or watch.ended: raise Over
+            if time.monotonic() - mark["m"] < AIR_LIVE_S: return
+            items = adsb.TRACK.report(mark["t"]); mark.update(m=time.monotonic(), t=time.time()); adsb.TRACK.forget(mark["t"])
+            box["due"] = items; st.update(aircraft=len(items), ts=time.time())
+        try:
+            if g0 is not None and lg not in (None, ""): self.rx.set_gain(float(lg))
+            self.rx.tune(float(a["mhz"]))
+            adsb.receive(self.rx.stream(None, code, SESSION_MAX_S), fs, adsb.TRACK, on_block=on_block)
+        except Over: pass
+        finally:
+            watch.close()
+            if g0 is not None: self.rx.set_gain(g0)
+            st.update(state="stopped", ts=time.time()); meta_set(self.db, "audio_state", st)
+            log.info("aircraft: stopped")
 
     def _same_session(self, a):
         """Still the session we started? The browser's keep-alive moves 'until'; a new station or mode restarts."""
@@ -806,6 +854,7 @@ class Worker:
             times[band] = round(time.monotonic() - t_b, 2)
             if band == "wifi5": self.sched.update_busy5(x)
             self.capture_unknown(band, x)
+            self.listen_scheduled(mine)
         self.ctx.bands = mine
         replaced = False
         for job in self.rx.jobs():
