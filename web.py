@@ -658,6 +658,28 @@ def aircraft_start(body):
     return dict(req, rx_name=(BD.RECEIVERS.get(can[0]) or {}).get("name", can[0]), note="sweeps on this receiver pause meanwhile")
 
 
+def sensors_start(body):
+    """Stay on one sensor band while someone waits for a remote or sensor, instead of a few seconds a minute shared between bands."""
+    from receivers import rtl433
+    band = body.get("band") or "ism433"
+    if band not in rtl433.LIVE: raise ValueError("band: " + ", ".join(rtl433.LIVE))
+    fc = rtl433.LISTEN[band][0][0]; can = audio_receivers(fc)
+    if not rtl433.available(): raise ValueError("rtl_433 isn't installed on the scanner")
+    if not can: raise ValueError(f"no receiver here can stream {fc:g} MHz")
+    c = db()
+    try: rx = BD.read_assign(dict(c.execute("SELECT key, value FROM meta"))).get(band)
+    finally: c.close()
+    rx = rx if rx in can else can[0]
+    mins = body.get("minutes"); mins = min(max(float(mins), 1), 240) if mins else None
+    req = dict(id=f"{int(time.time() * 1000) % 10**10:x}", rx=rx, mhz=fc, mode="sensors", band=band, label=f"{BD.BANDS[band]['short']} MHz sensors", quiet=bool(mins),
+               until=time.time() + (mins * 60 if mins else 45), started=time.time())
+    cur, _ = _audio_meta()
+    if cur and cur.get("until", 0) > time.time() and cur.get("mode") != "sensors" and not body.get("force"):
+        raise ValueError("the receiver is in use (listening, following or recording); stop that first")
+    _audio_request(req, body.get("force"))
+    return dict(req, rx_name=(BD.RECEIVERS.get(rx) or {}).get("name", rx), note="sweeps on this receiver pause meanwhile")
+
+
 def aircraft_status():
     """For the aircraft map: where this scanner is (if it was told), who can receive 1090 MHz, and whether someone is watching live."""
     c = db()
@@ -697,6 +719,7 @@ def audio_start(body):
     import audio
     if body.get("mode") == "follow": return follow_start(body)
     if body.get("mode") == "aircraft": return aircraft_start(body)
+    if body.get("mode") == "sensors": return sensors_start(body)
     try: mhz = float(body.get("mhz"))
     except (TypeError, ValueError): raise ValueError("mhz: the station's frequency in MHz")
     mode = (body.get("mode") or "auto").lower()

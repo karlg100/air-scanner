@@ -124,6 +124,15 @@ Meteor-M) or video (TV channels, which are digital and can't be shown here).
 - What's heard is updated every minute from the bands being swept (stored in the `media_seen` table). The page also
   opens at `…:8080/#media`.
 
+### Sensors, remotes and doorbells
+
+With an RTL-SDR on 433, 315, 345, 868 or 915 MHz, rtl_433 reads weather stations, tyre sensors, meters, remotes and doorbells. The bands take
+turns, 10 s a minute between them, which is enough for sensors that repeat but misses most single presses of a button.
+
+- **Listen live**, next to **Sensors** on the Decoded page, keeps the receiver on one band (433, 315, 345 or 868 MHz) while you look. Press the
+  button and it shows within about 10 seconds. The receiver's other bands wait, and so does the touchscreen below 450 MHz, because redrawing it makes noise there.
+- A simple remote or doorbell shows as **Generic-Remote** with its house code.
+
 ### Aircraft
 
 With 1090 MHz assigned to a streaming receiver such as an RTL-SDR, the scanner decodes what aircraft transponders send: callsign,
