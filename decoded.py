@@ -16,6 +16,7 @@ KINDS = {                         # what a kind is called on the page, in the or
     "station": dict(label="Radio stations", one="station", many="stations"),
     "lightning": dict(label="Lightning", one="storm", many="storms"),
     "sensor": dict(label="Sensors and meters", one="device", many="devices"),
+    "lora": dict(label="LoRa and Meshtastic", one="radio", many="radios"),
     "ship": dict(label="Ships", one="ship", many="ships"),
     "balloon": dict(label="Weather balloons", one="balloon", many="balloons"),
     "ham": dict(label="Ham radio positions", one="station", many="stations"),
@@ -23,7 +24,7 @@ KINDS = {                         # what a kind is called on the page, in the or
     "other": dict(label="Other messages", one="sender", many="senders"),
 }
 # decoders that store rtl_433's way, by a model and its readings: which of those aren't sensors
-MODELS = (("ACARS", "flight message"), ("APRS", "ham"), ("AIS", "ship"), ("Weather balloon", "balloon"), ("Weather alert", "alert"), ("POCSAG", "pager"), ("FLEX", "pager"))
+MODELS = (("ACARS", "flight message"), ("APRS", "ham"), ("AIS", "ship"), ("Weather balloon", "balloon"), ("Weather alert", "alert"), ("Meshtastic", "lora"), ("LoRa", "lora"), ("private LoRa network", "lora"), ("POCSAG", "pager"), ("FLEX", "pager"))
 MERGE_ROWS = 12                   # newest rows of an item that are looked through for its fields
 STATION_LOOKBACK_S = 6 * 3600     # a call sign doesn't change: name a station's signal by what was read hours ago
 

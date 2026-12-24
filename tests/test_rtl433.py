@@ -53,7 +53,8 @@ def test_own_build_comes_before_the_packaged_one(tmp_path, monkeypatch):
 
 def test_wide_windows_cover_the_whole_meter_band():
     w = sorted({f for f, _ in rtl433.LISTEN_FAST["ism915"]})
-    assert w[0] - 1.2 <= 904.4 and w[-1] + 1.2 >= 924.6 and all(b - a <= 2.7 for a, b in zip(w, w[1:]))
+    assert w[0] - 1.2 <= 902 and w[-1] + 1.2 >= 928 and all(b - a <= 2.4001 for a, b in zip(w, w[1:]))
+    turns = [f for f, _ in rtl433.LISTEN_FAST["ism915"]]; assert all(911 < f < 919 for f in turns[::2]) and set(turns) == set(w)
 
 
 def test_listener_registered_for_the_ism_bands():

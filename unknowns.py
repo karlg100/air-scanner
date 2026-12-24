@@ -288,12 +288,13 @@ def screen_match(looks, redraws):
     w = np.concatenate([np.full(len(q), d) for _, d, q in looks]); o = np.argsort(t); t, p, w = t[o], p[o], w[o]
     r = np.sort(np.asarray(redraws, float)); r = r[(r >= t[0] - 0.5) & (r <= t[-1] + 0.5)]
     if not len(r): return None
+    short = float(np.median([d * len(q) for _, d, q in looks])); need = 0.03 if short >= 0.005 else short / 2
     away = t - r[np.clip(np.searchsorted(r, t, "right") - 1, 0, None)]                      # since the last redraw began
     inside, clear = (away >= SENDING[0]) & (away <= SENDING[1]), (away < 0) | (away > 0.18)
     def means(which, group):
-        """Mean level (dB) of each group of blocks that adds up to 30 ms or more."""
+        """Mean level (dB) of each group of blocks that adds up to 30 ms or more (an ESP-SDR's looks are only 1 ms each: one is enough)."""
         k, i = np.unique(group[which], return_inverse=True); time_ = np.bincount(i, w[which]) if len(k) else np.zeros(0)
-        return 10 * np.log10(np.maximum(np.bincount(i, (p * w)[which]) / np.maximum(time_, 1e-9), 1e-12))[time_ >= 0.03] if len(k) else time_
+        return 10 * np.log10(np.maximum(np.bincount(i, (p * w)[which]) / np.maximum(time_, 1e-9), 1e-12))[time_ >= need] if len(k) else time_
     on, off = means(inside, np.searchsorted(r, t, "right")), means(clear, np.floor(t / 0.05).astype(int))
     if not len(on) or len(off) < 5: return dict(redraws=len(on), redraws_heard=0, other_moments=len(off), ok=False)
     rise = float(np.median(on) - np.median(off)); loud = float(np.median(off)) + max(1.5, 0.4 * rise)

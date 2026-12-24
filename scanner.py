@@ -44,6 +44,7 @@ MIN_CYCLE_S = float(os.environ.get("AIRSCAN_MIN_CYCLE_S", "2"))   # fast receive
 MAX_FAILS = 6                                                        # present but not answering this often: exit, get restarted
 AIR_LIVE_S = 5.0                                                     # while someone watches, aircraft are stored this often
 SCREEN_NOISE_MHZ = 450.0                                             # below this, the touchscreen's redraws are heard while listening
+QUIET_AFTER_S, QUIET_EVERY_S = 1200, 900                             # listened to for so long without a decode: a turn only this often
 HUSH_LEAD_S = 0.7                                                    # the touchscreen looks for a hold every 0.5 s; a redraw takes 0.1
 GENERIC = ("dwell_ms", "extra_every", "raw_every")
 
@@ -327,7 +328,7 @@ class Worker:
         self.sched = rawjobs.Scheduler()
         self.focus = {}
         self.n = 0
-        self.listen_state = dict(last=float("-inf"), i=0)   # monotonic clock
+        self.listen_state = dict(last=float("-inf"))   # monotonic clock
         self.band_last = {}                                   # band -> monotonic time of its last sweep
         self.times, self.cyc = {}, None                       # smoothed seconds per band sweep / per cycle
         self.unknown_at = float("-inf")                       # monotonic time of the last automatic capture
@@ -523,9 +524,13 @@ class Worker:
                   if not getattr(fn, "schedule", None) and getattr(fn, "available", lambda: True)()]
         secs = float(self.settings.get("listen_s") or 0); every = float(self.settings.get("listen_every_s") or 60)
         if not secs or time.monotonic() - L["last"] < every: return
-        shared = [j for j in shared if time.monotonic() - L.get(j[:2], float("-inf")) >= getattr(j[2], "every_s", 0)]
+        # a band where hours of listening brought nothing waits longer, which leaves more turns for those that do
+        st = meta_get(self.db, "listen_stats", {}) or {}
+        quiet = {b for b in mine for e in [st.get(f"{self.dev}:{b}")] if e and e["secs"] >= QUIET_AFTER_S and time.time() - e.get("last_decode", 0) > 2 * 86400}
+        waited = lambda j: time.monotonic() - L.get(j[:2], float("-inf"))
+        shared = [j for j in shared if waited(j) >= max(getattr(j[2], "every_s", 0), QUIET_EVERY_S if j[0] in quiet else 0)]
         if not shared: return
-        b, name, fn = shared[L["i"] % len(shared)]; L["i"] += 1; L["last"] = L[(b, name)] = time.monotonic()
+        b, name, fn = max(shared, key=waited); L["last"] = L[(b, name)] = time.monotonic()
         Worker._listen_to(self, b, name, fn, secs)
 
     def listen_own(self, mine):

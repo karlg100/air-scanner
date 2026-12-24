@@ -289,6 +289,31 @@ the signal, it compares the repeated packets itself to find the fixed ID and the
 - **Keeping the hardware healthy:** "is everything working?" checks receiver state and power warnings, and can restart
   a stuck scanner. Anything disruptive, like flashing or a USB power cycle, asks you first.
 
+### From an unknown signal to a new detector
+
+Signals nothing recognises are recorded by themselves, and an assistant can take it from there
+([docs/unknown-signals.md](docs/unknown-signals.md)). Two that really happened on the reference build:
+
+**The "pagers" that were the scanner's own screen** (solved, now a built-in detector)
+
+1. **Noticed:** a strong burst near 434.35 MHz every 1.5 seconds or so, which no decoder could read. Bursts like it on other bands had
+   been labelled as pagers, trunked radio and a police channel.
+2. **Worked out:** the bursts were about 0.1 s long and broadband, with no data in them. That is how long the PiTFT touchscreen takes to redraw.
+   Restarting the screen's program shifted the rhythm of the bursts, which confirmed it. The frequencies fit too: they are multiples of
+   1.5625 MHz, the display's pixel clock.
+3. **Built:** a check that redraws the screen at irregular moments during a capture, and looks whether the signal follows.
+4. **Tested, and fixed:** the first version worked in simulation and failed on the real signals. An assistant connected over MCP ran it, saved the
+   captures and compared them with the redraw times. Something else was pulsing on the same frequency, and at others the screen was too weak
+   to stand out. The check now compares signal levels, and it recognises the screen in every saved capture that has enough redraws to judge.
+
+**A hopping network at 902–928 MHz** (measured, not identified)
+
+1. **Noticed:** short bursts on many channels, that rtl_433 didn't decode.
+2. **Worked out, from the I/Q:** two-tone FSK at 9.6, 19.2 and 38.4 kbaud, on channels 0.5 MHz apart, and always the same 22 bits after the preamble:
+   `0011001111110010001110`. That looks like a utility meter network. It is a best guess: no message has been decoded.
+3. **Improved:** the automatic captures were too narrow and often held only one of the two tones. They are now wide enough for both.
+   The fixed bits are what a [learned classifier](docs/unknown-signals.md#learned-classifiers) could use to give it a name.
+
 The full tool reference, transport details and security notes are in [docs/mcp.md](docs/mcp.md).
 
 ## Documentation

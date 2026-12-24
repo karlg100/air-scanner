@@ -24,8 +24,9 @@ LISTEN = {"ism433": [(433.92, 250e3)], "ism868": [(868.3, 1.024e6)],
           "ism315": [(315.0, 1.024e6)], "sec345": [(345.0, 1.024e6)]}
 # With a computer that keeps up with it (a Pi 5; a Pi 3 doesn't), the meter band is taken 2.4 MHz at a time instead:
 # the meters hop, so a window twice as wide catches twice as many of their messages.
-# Every other turn goes to the rest of 902-928, where Landis+Gyr power meters and Badger water meters hop.
-LISTEN_FAST = {"ism915": [(f, 2.4e6) for f in (912.38, 907.6, 915.0, 920.0, 917.6, 922.4, 912.38, 905.2, 915.0, 910.0, 917.6, 924.8)]}
+# Every other turn goes to the rest of 902-928, where Landis+Gyr power meters and Badger water meters hop. The windows meet, so nothing is left out.
+METERS, REST = (912.4, 914.8, 917.2), (903.2, 919.6, 905.5, 922.0, 907.8, 924.4, 910.1, 926.8)
+LISTEN_FAST = {"ism915": [(f, 2.4e6) for k in range(24) for f in (METERS[k % 3], REST[k % 8])]}
 NOISE_RMS = 12.0        # what the background is scaled up to, in 8-bit steps
 _turn = {}
 LEARNED = {"flex": [], "windows": []}      # decoder specs from learned classifiers (unknowns.py), and where they need listening

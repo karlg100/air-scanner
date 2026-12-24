@@ -140,3 +140,7 @@ def test_classifiers_load_once_however_many_ask():
     for t in T: t.join()
     try: assert len(classifiers._MODS) == len(set(classifiers._MODS)) == len(was or classifiers._MODS)
     finally: classifiers._MODS[:] = was or classifiers._MODS
+
+
+def test_lora_radios_have_their_own_heading():
+    assert [decoded.kind_of(m) for m in ("Meshtastic", "LoRaWAN", "private LoRa network", "LoRa", "Acurite-00275rm")] == ["lora"] * 4 + ["sensor"]
