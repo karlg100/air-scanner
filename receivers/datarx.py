@@ -1,5 +1,5 @@
 """Listeners for data signals the scanner decodes itself (datamodes/): ham position reports, weather balloons, pager
-transmitters and ships. Each takes a turn like rtl_433 does and stores what it decoded in the same table.
+transmitters, ships and airliners' text messages. Each takes a turn like rtl_433 does and stores what it decoded in the same table.
 
 Turns are shared by everything a receiver listens to, so these take fewer: every_s is the least time between two turns, and
 weather balloons are only listened for in the hours after the launches. Weather radio alerts aren't here: the header lasts
@@ -7,7 +7,7 @@ six seconds and a turn would nearly always miss it. It's read whenever the stati
 import time
 import numpy as np
 import datamodes
-from datamodes import aprs, sonde, pager, ais
+from datamodes import aprs, sonde, pager, ais, acars
 from receivers.rtl433 import _pick
 
 LOOK_S = 2.5                                     # the wide windows are taken in looks this long: 2.4 MS/s adds up in memory
@@ -44,6 +44,7 @@ LISTENERS = [
     ("sonde", "RS41", _listener(sonde, [401.1, 403.0, 404.9], 2.4e6, LOOK_S, every_s=600, available=balloons_up)),
     ("pager", "pagers", _listener(pager, [929.95, 931.05], 2.4e6, LOOK_S, every_s=1800)),
     ("marine", "AIS", _listener(ais, [162.0], 250e3, every_s=600)),
+    ("airband", "ACARS", _listener(acars, [130.6], 2.4e6, LOOK_S, every_s=120)),
 ]
 
 
