@@ -108,8 +108,9 @@ or repeating signals show clearly. Very rare short bursts can be missed.
 - **rtl_433 decoding:** every `listen_every_s` (60 s) the dongle stops sweeping for `listen_s` (10 s) and listens on
   433.92, 868.3 or 915 MHz (one assigned band per turn), streaming its I/Q into rtl_433. Every sensor, remote or meter
   rtl_433 recognises (250+ protocols) is stored with its readings; the matching detection becomes **decoded ✓** and
-  the band's "Decoded" list shows the devices. Needs `rtl-433` (install.sh installs it). Other decoders
-  can plug in the same way ([plugins.md](plugins.md#listeners)).
+  the band's "Decoded" list shows the devices. install.sh installs the packaged `rtl-433` and builds a current one with
+  `scripts/build-rtl433.sh` (`tools/rtl_433`), which is used first because it knows more devices. Other decoders can plug in
+  the same way ([plugins.md](plugins.md#listeners)).
 - **Aircraft:** while 1090 MHz is assigned to it, the dongle receives aircraft for `air_s` (4 s) every `air_every_s` (30 s); see
   [the user guide](user-guide.md#aircraft).
 - **USB reset:** the card's **USB reset** re-enumerates the dongle (it has no reset line of its own).
