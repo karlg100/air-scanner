@@ -31,7 +31,9 @@ It works on the sweeps in the selected window, at 0.3125 MHz resolution.
 - **DECT:** carriers snapped to the 1.728 MHz grid (EU 0–9, US DECT 6.0 1–5).
 - **n41:** detected blocks with the nearest standard width; wider than 20 MHz is labelled 5G NR.
 - **Receiver spurs:** steady narrow lines at the LO and at n×40 MHz (ESP32) or n×48 MHz (C5), labelled "ignore".
-- **Matching to your APs:** detections are matched to AP names using live survey results, falling back to `ap_radios.json`.
+- **Matching to your APs:** detections are matched to your APs' channels from live survey results (which APs are yours
+  is worked out by `netlabels.py`; see [user-guide.md](user-guide.md#your-networks)), falling back to an optional
+  `ap_radios.json`.
 - **Limitation:** overlapping Wi-Fi channels in a crowded 2.4 GHz band can't be separated from the spectrum shape. The
   decoders and the radio survey settle it.
 
@@ -45,7 +47,7 @@ The decoders are numpy-only and run in the scanner's decoder worker.
 | `rawiq.py` | OFDM presence (cyclic prefix at 3.2 and 12.8 µs, STF repetition); **BLE advertising** (GFSK, access address 0x8E89BED6, de-whitening, CRC-24 → advertiser address and AD data) |
 | `phy154.py` | **IEEE 802.15.4** O-QPSK: preamble + SFD, PHR, chip correlation, FCS. MAC header gives PAN, addresses, Zigbee vs Thread. |
 | `phydect.py` | **DECT** GFSK 1.152 Mb/s on all 15 EU + US carriers: RFP/PP sync, A-field R-CRC, RFPI |
-| `burstclass.py` | Burst inventory (Bluetooth-like, 802.15.4-like, Wi-Fi-like, saturated, overload); LTE/NR cyclic-prefix numerology (15 vs 30 kHz) |
+| `burstclass.py` | Burst inventory (Bluetooth-like, 802.15.4-like, Wi-Fi-like, saturated, overload; protocol names only at frequencies the protocol uses, "narrow" or "wideband burst" elsewhere); LTE/NR cyclic-prefix numerology (15 vs 30 kHz) |
 
 **What gets captured:**
 - **ESP32 rotation** (`RAW_JOBS`): BLE 37/38/39, Wi-Fi 1/6/11 plus one rotating channel, 802.15.4 groups, DECT
@@ -132,3 +134,52 @@ Then:
 - Each capture is under 1 ms and they aren't back-to-back, so repetition over seconds isn't measured. The sweeps and
   waterfall show that.
 - Below about 10 dB SNR, bursts come out as "unknown modulation".
+
+## Bands without a dedicated classifier
+
+The classifier knows 2.4 GHz, 5 GHz, DECT and n41 in detail. Every other band (the sub-GHz ISM bands, ADS-B, a focus
+range away from 2.4/5 GHz, bands a plugin adds) goes through `classify.generic_band()`:
+
+- **Finding signals:** bins whose peak-hold stays 8 dB or more over the band's floor (20th percentile of the median
+  spectrum), joined into signals with a centre, a width, the fraction of sweeps they appear in, and whether they're
+  steady (peak ≈ average) or bursty.
+- **Naming them:** a signal matching the band's list of expected signals (`known` in `bands.add_band`: 433.92 MHz
+  remotes and sensors, Z-Wave, ADS-B, NOAA Weather Radio channels, AIS, marine channel 16, ACARS, FRS/MURS channels...)
+  gets that name, as **likely**. Labels can be templates: `{f}` is the peak frequency ("FM station 98.5 MHz") and `{tvch}`
+  the US TV channel ("Digital TV channel 15"). A steady line a few bins wide is
+  a **continuous narrowband carrier**. Anything else is an **unidentified signal**, with its measurements as evidence.
+- **Plugin classifiers** (`api.add_classifier(band, fn)`) run after the built-in logic for their band, and their
+  detections join the list.
+- **I/Q:** **Capture I/Q** and raw captures work in every band: burst inventory plus any decoder a plugin registered
+  for the band.
+
+## 902–928 MHz: meters, LoRa, mesh networks and Wi-Fi HaLow
+
+A single sweep can't show a frequency-hopping network: it lights a different narrow channel each time it transmits.
+`classify.ism900()` looks across the window's sweeps instead. A hit is a bin 12 dB or more over that sweep's own
+peak-hold median; lower thresholds let RTL-SDR noise fake a hopping pattern.
+
+- **Hopping:** many different narrow channels (≤ 400 kHz), each lit now and then, spread over 2 MHz or more. Always-on
+  carriers are left out. The pattern is then named from its grid and widths:
+  - **LoRa / LoRaWAN / Meshtastic** if the channels sit on LoRaWAN's US uplink grid (902.3 + 0.2 n MHz) at 125 kHz chirp widths;
+  - **utility meters, ERT-style** if they're narrow and within 910–920 MHz (Itron ERT gas, water and electric meters;
+    rtl_433 decodes SCM, SCM+ and IDM);
+  - otherwise a **frequency-hopping network (likely a smart-meter mesh)**, with the channel count, width and spacing.
+    Meter mesh networks (Itron, Landis+Gyr Gridstream, Aclara) behave like this, and their payloads are usually encrypted.
+- **Wi-Fi HaLow (802.11ah):** bursty, flat-topped blocks 1, 2, 4, 8 or 16 MHz wide.
+
+To characterise a mesh, capture a busy 1.6 MHz stretch (`capture_iq`) and `demodulate` its FSK bursts. Example from a
+test install: 2-FSK at 38.4 kbaud, ±68 kHz deviation, a 26–28-bit alternating preamble, and the same pattern after it
+on channels 500 kHz apart.
+
+## Decoded by rtl_433 ("decoded ✓")
+
+On the 433, 868 and 915 MHz bands a receiver that covers them (an RTL-SDR) listens continuously for a few seconds every
+minute and rtl_433 decodes what it hears: weather stations, tyre-pressure sensors, doorbells, remotes, utility meters
+and 250+ other protocols, each with a checksum or integrity check. Results go to the `decodes` table.
+
+- A detection whose frequency range covers a decoded device becomes **decoded ✓**, named after the device ("Acurite-00275rm #3253"),
+  with its readings in the evidence.
+- A decoded device that no detection covers is added on its own: most sensors transmit for a few milliseconds every
+  30–60 s, too briefly for the sweeps to catch.
+- The band's **Decoded** list shows every device: model, id, frequency, packets, last heard, readings, RSSI.

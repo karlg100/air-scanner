@@ -1,0 +1,8 @@
+# Receivers for the air scanner: let the plugdev group open them (librtlsdr opens the USB device directly, and the
+# rtlsdr plugin's "USB reset" needs write access to the usbfs node).
+# RTL2832U dongles (Nooelec NESDR, RTL-SDR Blog V3/V4 and generic ones)
+SUBSYSTEM=="usb", ATTRS{idVendor}=="0bda", ATTRS{idProduct}=="2838", MODE="0664", GROUP="plugdev"
+SUBSYSTEM=="usb", ATTRS{idVendor}=="0bda", ATTRS{idProduct}=="2832", MODE="0664", GROUP="plugdev"
+# Espressif native USB (ESP32-C3/C5/C6/S3) and the usual USB-serial bridges, for the esp_sdr plugin's USB reset
+SUBSYSTEM=="usb", ATTRS{idVendor}=="303a", MODE="0664", GROUP="plugdev"
+SUBSYSTEM=="usb", ATTRS{idVendor}=="1a86", ATTRS{idProduct}=="7523", MODE="0664", GROUP="plugdev"

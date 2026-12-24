@@ -5,7 +5,7 @@ Passive scanning only listens: the Pi's Bluetooth never sends scan requests, so 
 own to the measurements. Decodes names, manufacturer IDs and common advertisement types and stores a
 rolling device table in the shared SQLite DB. Pauses automatically while the radio is quieted (rfkill).
 """
-import os, sys, time, json, socket, struct, sqlite3, logging, subprocess
+import os, time, socket, struct, sqlite3, logging, subprocess
 
 DB_PATH = os.environ.get("AIRSCAN_DB", os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "airscan.db"))   # runs as root: not ~
 DEV = int(os.environ.get("AIRSCAN_HCI", "0"))
@@ -62,6 +62,15 @@ def parse_ad(data):
 def hci_cmd(sock, ogf, ocf, params=b""):
     sock.send(struct.pack("<BHB", 0x01, (ogf << 10) | ocf, len(params)) + params)
 
+def own_db(path):
+    """Running as root, give the database AND its -wal/-shm files to whoever owns the data folder. On a fresh install this
+    service can be the one that creates them, and root-owned WAL files make the database read-only for everything else."""
+    try: st = os.stat(os.path.dirname(path))
+    except OSError: return
+    for f in (path, path + "-wal", path + "-shm"):
+        try: os.chown(f, st.st_uid, st.st_gid)
+        except OSError: pass
+
 class Scanner:
     def __init__(self):
         self.devs = {}; self.reports = 0; self.last_flush = time.time()
@@ -74,8 +83,7 @@ class Scanner:
         CREATE INDEX IF NOT EXISTS ble_dev_last ON ble_dev(last_seen);
         CREATE TABLE IF NOT EXISTS ble_stats (ts REAL PRIMARY KEY, reports INTEGER, devices INTEGER);
         """)
-        try: os.chown(DB_PATH, 1000, 1000)
-        except Exception: pass
+        own_db(DB_PATH)
 
     def open(self):
         subprocess.run(["/usr/bin/hciconfig", f"hci{DEV}", "up"], capture_output=True)

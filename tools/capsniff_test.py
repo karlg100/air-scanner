@@ -46,7 +46,7 @@ print("frames the modem delivered while each ~0.85 ms capture ran:", [c["during"
 # pair in the same capture, rx_ts - (capture start + burst time) is that constant if the pair is the same packet.
 pairs_s, pairs_e, nb, PE = [], [], [], []
 for c in ok:
-    inv = burstclass.burst_inventory(c["x"], FS, 0.0)
+    inv = burstclass.burst_inventory(c["x"], FS, 0.0, rf_mhz=2407 + 5 * ch if ch <= 14 else 5000 + 5 * ch)
     bursts = [b for b in inv["bursts"] if b["dur_us"] >= 10]; nb.append(len(bursts))
     near = [f for f in frames if c["t0"] - 4000 <= f["cb"] <= c["t0"] + c["el"] + 7000]
     for f in near:

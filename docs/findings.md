@@ -2,8 +2,8 @@
 
 Measured from the Pi's position in the house. Times are local.
 
-## Your network (UniFi)
-- **Three APs:** Basement, 2nd Floor, Outdoor. UniFi's auto-channel moves the 5 GHz channels.
+## The test network
+- **Three APs:** Basement, 2nd Floor, Outdoor. The APs' auto-channel moves the 5 GHz channels.
   - On 20 Nov the surveys saw Basement on 52–64 / 80 MHz and 2nd Floor on 116–128 / 80 MHz (that morning: 36 and 149).
   - On 2.4 GHz: Outdoor ch 1, 2nd Floor ch 6, Basement ch 11.
 - **Surveys:** typically hear 23–37 networks, including neighbours' ISP routers, printers and a strong hidden 2.4 GHz

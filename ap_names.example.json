@@ -1,6 +1,5 @@
 {
-  "_comment": "Copy to ap_names.json and fill in your own APs. BSSID octets 2-5 (UniFi varies the first/last octet per SSID/radio) -> AP name. ap_names.json is not committed.",
+  "_comment": "Optional, and only needed once: the scanner works out which access points are yours by itself (from the Pi's own Wi-Fi link) and you can name them on the web page (Your networks). If ap_names.json exists, it is imported once as names for your APs. Keys are bytes 2-5 of any BSSID of the AP; values are names. Not committed.",
   "aa:bb:cc:01": "Basement",
-  "aa:bb:cc:02": "Outdoor AP",
-  "aa:bb:cc:03": "2nd Floor"
+  "aa:bb:cc:02": "Outdoor AP"
 }

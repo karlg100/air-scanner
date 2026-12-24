@@ -13,3 +13,6 @@ tools/snap.json
 # site-specific: your own APs (see ap_*.example.json)
 ap_names.json
 ap_radios.json
+
+# downloaded test recordings (rtl_433_tests); CI fetches them
+tests/data/

@@ -8,13 +8,14 @@ Views: Split (spectrum + waterfall), Spectrum, Waterfall, Floor (noise-floor tre
 Touch: bottom buttons; ZOOM mode lets you drag across the plot to select a range, then
 Zoom (view only) or Scan only (focus mode: the scanner sweeps just that range at finer resolution).
 """
-import os, sys, json, time, math, base64, threading, urllib.request, urllib.error, urllib.parse, select
+import os, json, time, math, base64, threading, urllib.request, urllib.error, urllib.parse, select
 os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
 os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
 os.environ.setdefault("SDL_NO_SIGNAL_HANDLERS", "1")   # SDL would otherwise swallow SIGTERM and systemd can't stop us
 import numpy as np
 import pygame
+import screenctl
 
 API = os.environ.get("AIRSCAN_API", "http://127.0.0.1:8080")
 W, H = 480, 320
@@ -133,7 +134,7 @@ class Output:
                 name = open(f"/sys/class/graphics/{d}/name").read().strip().lower()
             except OSError:
                 continue
-            if any(k in name for k in ("hx8357", "pitft", "panel", "mipi")) or os.environ.get("AIRSCAN_FB") == d:
+            if any(k in name for k in screenctl.FB_NAMES) or os.environ.get("AIRSCAN_FB") == d:
                 self.dev = f"/dev/{d}"
                 self.bpp = int(open(f"/sys/class/graphics/{d}/bits_per_pixel").read())
                 vw, vh = map(int, open(f"/sys/class/graphics/{d}/virtual_size").read().split(","))
@@ -293,17 +294,24 @@ class App:
                                   (fc - 30, fc + 10, f"{ch}-", ch - 4 >= 1) if self.width == "40-" else (fc - 10, fc + 10, str(ch), True)
                 out.append(dict(key=ch, lo=lo, hi=hi, label=lab, dashed=not ok))
             return out
-        if self.band == "wifi5":            # the APs' 80 MHz channels (UniFi snapshot), not all 28 channels
-            return [dict(key=1000 + a, lo=5000 + 5 * a - 10, hi=5000 + 5 * b + 10, label=f"{a}-{b}", dashed=False)
-                    for a, b in ((36, 48), (100, 112), (149, 161))]
+        if self.band == "wifi5":            # your APs' channel blocks (from their beacons), else the UNII sub-bands
+            blocks = ((self.data.meta or {}).get("my_ap5") or [[36, 48], [52, 64], [100, 144], [149, 165]])[:6]
+            return [dict(key=1000 + a, lo=5000 + 5 * a - 10, hi=5000 + 5 * b + 10, label=f"{a}-{b}" if a != b else str(a), dashed=False)
+                    for a, b in blocks]
         regs = (B or {}).get("regions") or {}
         pad = 1 if self.band == "dect" else 0
         return [dict(key=int(k), lo=r[1] - pad, hi=r[2] + pad, label=LABEL.get(int(k), r[0]), dashed=False) for k, r in regs.items()]
     def trend_keys(self):
         if self.band == "wifi": return [str(c) for c in sorted(self.enabled)]
-        return {"dect": ["102", "101"], "n41": ["141"], "focus": ["900"], "wifi5": ["1036", "1108", "1149"]}.get(self.band, [])
+        ap5 = [str(1000 + b[0]) for b in ((self.data.meta or {}).get("my_ap5") or [])][:4] or ["1036", "1100", "1149"]
+        fixed = {"dect": ["102", "101"], "n41": ["141"], "focus": ["900"], "wifi5": ap5}
+        if self.band in fixed: return fixed[self.band]
+        return list((((self.data.meta or {}).get("bands") or {}).get(self.band) or {}).get("regions") or {})   # plugin bands
 
     # ---- drawing helpers ----
+    def band_name(self, b):
+        return BAND_NAME.get(b) or ((((self.data.meta or {}).get("bands") or {}).get(b) or {}).get("short")) or b
+
     def text(self, t, pos, font=None, col=INK, anchor="tl"):
         f = font or self.f_m; img = f.render(str(t), True, col); r = img.get_rect()
         setattr(r, {"tl": "topleft", "tr": "topright", "c": "center", "ml": "midleft", "mr": "midright", "mt": "midtop", "mb": "midbottom"}[anchor], pos)
@@ -361,7 +369,7 @@ class App:
         B = self.band_meta(); L = self.data.latest.get(self.band)
         pygame.draw.rect(self.s, PANEL, rect)
         if not B or not L or not L.get("mean_avg"):
-            self.text("waiting for data…" if B else f"{BAND_NAME[self.band]} not being scanned", rect.center, self.f_m, MUTED, "c"); return
+            self.text("waiting for data…" if B else f"{self.band_name(self.band)} not being scanned", rect.center, self.f_m, MUTED, "c"); return
         win = self.window(B)
         mean = self.resample(dec(L["mean_avg"]), B, win, rect.w); mx = self.resample(dec(L["max_hold"]), B, win, rect.w)
         lo = math.floor(mean.min() / 5) * 5 - 3; hi = math.ceil(mx.max() / 5) * 5 + 2
@@ -479,7 +487,7 @@ class App:
         C = self.data.cls.get(self.band) or {}
         dets = C.get("detections", [])
         lx, y = rect.x + 6, rect.y + 6
-        self.text(f"IDENTIFIED · {BAND_NAME.get(self.band, self.band)}", (lx, y), self.f_s, MUTED); y += 16
+        self.text(f"IDENTIFIED · {self.band_name(self.band)}", (lx, y), self.f_s, MUTED); y += 16
         if not dets: self.text("nothing yet…", (lx, y), self.f_m, MUTED)
         for d in dets[:9]:
             c = hexc(d["color"]); pygame.draw.rect(self.s, c, (lx, y + 3, 9, 9), border_radius=2)
@@ -504,7 +512,7 @@ class App:
             n = W["packets"]; f = W.get("formats") or {}
             mix = " ".join(f"{k.split()[0].replace('802.', '')} {round(100 * v / n)}%" for k, v in sorted(f.items(), key=lambda x: -x[1])[:3])
             self.text(f"{n} Wi-Fi hdrs: {mix}"[:36], (rx, y), self.f_s, INK); y += 14
-            aps = [m["label"].replace(" (UniFi AP)", "") for m in W.get("macs", []) if m.get("label") and "AP" in m["label"]]
+            aps = [m["label"].replace(" (your AP)", "") for m in W.get("macs", []) if m.get("label") and m["label"].endswith("(your AP)")]
             if aps: self.text(("APs heard: " + ", ".join(dict.fromkeys(aps)))[:36], (rx, y), self.f_s, (47, 179, 68)); y += 14
         if self.band == "dect" and D.get("dect"):
             dd = D["dect"]; t = f"DECT: {len(dd.get('rfpis', []))} base(s) decoded" if dd.get("packets") else f"DECT: none in {dd.get('captures', 0)} caps"
@@ -545,7 +553,7 @@ class App:
         col = (47, 179, 68) if age < 20 else (229, 160, 13) if age < 120 else WARN_C
         pygame.draw.circle(self.s, col, (9, 12), 5)
         scan = (m or {}).get("scan", {})
-        x = self.text(BAND_NAME.get(self.band, self.band), (18, 12), self.f_m, INK, "ml").right + 6
+        x = self.text(self.band_name(self.band), (18, 12), self.f_m, INK, "ml").right + 6
         if scan.get("mode") == "focus":
             lab = f"FOCUS {scan['lo']:g}-{scan['hi']:g}"; r = self.pill_rect(lab); r.midleft = (x, 12); self.pill(lab, r.center, FOCUS_C); x = r.right + 6
         if self.sdr_bad():
@@ -565,7 +573,7 @@ class App:
 
     BUTTONS = ["view", "band", "chans", "zoom", "kind", "more"]
     def button_labels(self):
-        return {"view": ("VIEW", VIEW_NAME[self.view]), "band": ("BAND", BAND_NAME.get(self.band, self.band)),
+        return {"view": ("VIEW", VIEW_NAME[self.view]), "band": ("BAND", self.band_name(self.band)),
                 "chans": ("CHANNELS" if self.band == "wifi" else "RANGE", (f"{len(self.enabled)} · {self.width}" if self.band == "wifi" else RANGE_NAME[self.range_s])),
                 "zoom": ("ZOOM", "select…" if self.zoom_mode else ("on" if self.zoom.get(self.band) else "off")),
                 "kind": ("DETECT", "Peak" if self.kind == "max" else "Avg"), "more": ("MORE", "…")}
@@ -649,7 +657,7 @@ class App:
         if self.panel == "esp" and not self.esp_dev(): self.panel = None; self.say("ESP32 unplugged")
         if self.panel is None:
             for d in ((self.data.hw or {}).get("devices") or []):
-                if d["id"].startswith("esp:") and d.get("prompt") and d["id"] not in self.esp_dismissed:
+                if (d.get("candidate") or d["id"].startswith("esp:")) and d.get("prompt") and d["id"] not in self.esp_dismissed:
                     self.esp_id = d["id"]; self.esp_confirm = False; self.panel = "esp"; break
     def esp_act(self, action, confirm=False):
         q = f"/api/hw/action?device={urllib.parse.quote(self.esp_id)}&action={action}" + ("&confirm=1" if confirm else "")
@@ -799,7 +807,7 @@ class App:
     def on_up(self, x, y):
         px, py, pt = self.press or (x, y, time.time()); self.press = None
         long_press = time.time() - pt > 2.5; tap = abs(x - px) < 14 and abs(y - py) < 14
-        if self.screen_off:
+        if self.screen_off or screenctl.screen_on() is False:     # off here, or from the web page: a touch wakes it
             self.screen_off = False; self.backlight(True); self.dirty = True; return
         if self.cal_pts is not None:
             self.cal_raw.append(self.last_raw)
@@ -844,7 +852,8 @@ class App:
             if b == "view":
                 self.view = VIEWS[(VIEWS.index(self.view) + 1) % len(VIEWS)] if self.view in VIEWS else "split"
             elif b == "band":
-                avail = [x for x in BANDS_ORDER if x in ((self.data.meta or {}).get("bands") or {"wifi": 1})]
+                mb = (self.data.meta or {}).get("bands") or {"wifi": 1}; asg = (self.data.meta or {}).get("assign") or {}
+                avail = [x for x in BANDS_ORDER if x in mb] + [x for x in mb if x not in BANDS_ORDER and asg.get(x)]   # plugin bands in use
                 self.band = avail[(avail.index(self.band) + 1) % len(avail)] if self.band in avail else avail[0]
                 self.sel = None; self.sel_done = False
             elif b == "chans": self.panel = "chans" if self.band == "wifi" else "range"
@@ -928,8 +937,8 @@ class App:
     def start_calibration(self):
         self.panel = None; self.cal_pts = [(30, 30), (W - 30, 30), (W - 30, H - 30), (30, H - 30), (W // 2, H // 2)]; self.cal_raw = []; self.dirty = True
     def backlight(self, on):
-        for b in (os.listdir("/sys/class/backlight") if os.path.isdir("/sys/class/backlight") else []):
-            os.system(f"echo {0 if on else 1} | sudo -n tee /sys/class/backlight/{b}/bl_power >/dev/null 2>&1")
+        try: screenctl.set_screen(on)          # both backlight signals (see screenctl.py)
+        except Exception as e: print(f"tft: backlight: {e}", flush=True)
 
     def loop(self):
         last = 0

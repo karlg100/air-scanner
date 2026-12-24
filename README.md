@@ -1,8 +1,9 @@
 # ESP Air Scanner
 
-A home RF monitor built from a Raspberry Pi and cheap ESP32 chips running
-[ESP-SDR](https://github.com/karlg100/esp-sdr) (receive-only spectrum firmware). It sweeps 2.4 GHz and 5 GHz Wi-Fi,
-DECT and cellular band 41, keeps 14 days of history, and works out what is on the air. It does that with three tools:
+A home RF monitor built from a Raspberry Pi, cheap ESP32 chips running
+[ESP-SDR](https://github.com/karlg100/esp-sdr) (receive-only spectrum firmware) and, optionally, an RTL-SDR dongle. It
+sweeps 2.4 GHz and 5 GHz Wi-Fi, DECT and cellular band 41, and with the dongle anything from 24 to 1766 MHz. It keeps
+14 days of history, and works out what is on the air. It does that with three tools:
 - a spectral classifier;
 - packet decoders that run on raw I/Q;
 - the ESP32-C5's own Wi-Fi and 802.15.4 receivers.
@@ -13,6 +14,7 @@ Everything is listen-only.
   - live spectrum, waterfall and noise-floor trends per band;
   - "What's on the air" and the networks the radio hears;
   - I/Q capture on any range;
+  - with an RTL-SDR: listening to stations, and police, fire and EMS channels near you;
   - hardware status and settings.
 - **Touchscreen UI** on an Adafruit PiTFT 3.5" fitted to the Pi.
 
@@ -39,30 +41,34 @@ Everything is listen-only.
 
 | Area | Summary |
 | --- | --- |
-| Receivers | Original ESP32 (1.85–2.85 GHz, CH340 USB-serial) and Seeed XIAO ESP32-C5 (2.2–2.65 + 5.15–5.9 GHz, native USB). Each band is assigned to one receiver from the web page. |
-| Bands | Wi-Fi 2.4 GHz, Wi-Fi 5 GHz (UNII-1…4, DFS marked), DECT (EU + US 6.0), cellular n41, plus *focus mode* on any range. 0.3125 MHz bins. |
+| Receivers | **Plug-and-play plugins** ([docs/plugins.md](docs/plugins.md)): ESP-SDR boards (original ESP32 1.85–2.85 GHz on a CH340; Seeed XIAO ESP32-C5 2.2–2.65 + 5.15–5.9 GHz on native USB) and RTL-SDR dongles (24–1766 MHz). Each plugin manages its own discovery, firmware, resets and settings. Each band is assigned to one receiver from the web page. |
+| AI assistants | An MCP server ([docs/mcp.md](docs/mcp.md)): Claude or any MCP client can query everything and do anything the web page can, over SSH or `http://…:8080/mcp` (with optional API tokens, full or read-only, made on the web page). |
+| Bands | Wi-Fi 2.4 GHz, Wi-Fi 5 GHz (UNII-1…4, DFS marked), DECT (EU + US 6.0), cellular n41; with an RTL-SDR, 433/868/915 MHz ISM, 1090 MHz ADS-B and a catalogue of opt-in bands (airband, marine, weather, FM, amateur, HF and more); your own ranges; plugins can add more. Plus *focus mode* on any range. |
 | Levels | Relative dB at fixed gain; **approximate dBm** on C5-swept bands, calibrated from the C5 modem's noise floor. |
 | Identification | Spectral classifier (Wi-Fi channels and widths, BLE, Bluetooth hopping, Zigbee/Thread, DECT, LTE/NR blocks, microwave ovens, receiver spurs). |
 | Decoders | 802.11 (OFDM L-SIG/HT/VHT/HE, legacy MAC, 802.11b DSSS), BLE advertising, IEEE 802.15.4, DECT, LTE/NR numerology. All numpy-only. |
 | Radio confirmation | The C5's own Wi-Fi receiver surveys every channel (SSIDs, BSSIDs, real channel widths, BSS colour, clients, dBm). Its 802.15.4 receiver surveys Zigbee/Thread PANs. Detections the radio confirms are marked **radio ✓**. |
+| Listening and pictures | With an RTL-SDR: AM, FM and SSB audio in the browser or on the Pi's speaker; HF weather fax and SSTV decoded to pictures; a recording schedule; Meteor-M weather-satellite passes predicted and recorded (pictures via SatDump if installed). |
+| Police & Fire | With an RTL-SDR: agencies near a ZIP code or town from FCC licences (US; elsewhere by hand or CSV), ranges made for you, and a follow mode that plays or logs whichever channel is talking, with CTCSS tones. Analog only; P25 and DMR are recognised and skipped. The location stays on the Pi. See [docs/channel-list.md](docs/channel-list.md). |
 | I/Q capture | Select a range and choose *Capture I/Q*: bursts are measured, classified and decoded, and the samples are saved as SigMF. |
 | History | SQLite with 14-day retention. Waterfall scrolls back through history, event tags, Pi Wi-Fi link tracking, "quiet Pi radio" mode. |
 | Hardware | Status chips, per-receiver settings, flashing new ESP32 boards from the web page, receiver on/off, USB power-cycle recovery. |
 
 ## Hardware
 
-| Part | Buy |
-| --- | --- |
-| Raspberry Pi 5 4 GB (recommended), or a Pi 3 Model B (the reference build) | [Pi 5](https://www.amazon.com/Raspberry-Pi-4GB-Board-Only/dp/B0HRMW8Q7L) · [Pi 3](https://www.amazon.com/Raspberry-Pi-3-Model-B/dp/B082QN6L1N) |
-| Official power supply | [Pi 5 27 W](https://www.amazon.com/Official-Type-C-Supply-Raspberry-Length/dp/B0D2XRWQZL) · [Pi 3 12.5 W](https://www.amazon.com/Raspberry-Pi-12-5W-Micro-Supply/dp/B0HSFM2X44) |
-| Seeed Studio XIAO ESP32-C5: the main receiver (2.4 + 5 GHz) | [Amazon](https://www.amazon.com/clp/B0GWQ8K461) · [pre-soldered](https://www.amazon.com/clp/B0GWPZR8C6) · [3-pack](https://www.amazon.com/Studio-ESP32-C5-Development-Bluetooth-Projects/dp/B0HMR2FVG6) |
-| ESP32 CH340 dev board (optional: DECT, n41) | [Amazon](https://www.amazon.com/AITRIP-Development-Microcontroller-Integrated-Amplifiers/dp/B0B19KRPRC) |
-| Adafruit PiTFT Plus 3.5" touchscreen (optional) | [Amazon](https://www.amazon.com/480x320-Touchscreen-Raspberry-Pi-assembled/dp/B01MZ2PMNS) |
-| Powered USB hub (recommended on a Pi 3) | [Amazon](https://www.amazon.com/Plugable-Charging-Adapter-Support-Android/dp/B005P2BY5I) |
-| 32 GB high-endurance microSD | [Amazon](https://www.amazon.com/SanDisk-Endurance-microSDHC-Adapter-Monitoring/dp/B07P14QHB7) |
+| Part | Tunes | Bands | Buy |
+| --- | --- | --- | --- |
+| Raspberry Pi 5 4 GB (recommended), or a Pi 3 Model B (the reference build) | – | – (its Bluetooth: passive BLE scan) | [Pi 5](https://www.amazon.com/Raspberry-Pi-4GB-Board-Only/dp/B0HRMW8Q7L) · [Pi 3](https://www.amazon.com/Raspberry-Pi-3-Model-B/dp/B082QN6L1N) |
+| Official power supply | – | – | [Pi 5 27 W](https://www.amazon.com/Official-Type-C-Supply-Raspberry-Length/dp/B0D2XRWQZL) · [Pi 3 12.5 W](https://www.amazon.com/Raspberry-Pi-12-5W-Micro-Supply/dp/B0HSFM2X44) |
+| Seeed Studio XIAO ESP32-C5: the main receiver | 2200–2650 and 5150–5900 MHz | Wi-Fi 2.4 GHz, Wi-Fi 5 GHz, n41 (to 2650 MHz); its own radio also surveys Wi-Fi networks and Zigbee/Thread | [Amazon](https://www.amazon.com/clp/B0GWQ8K461) · [pre-soldered](https://www.amazon.com/clp/B0GWPZR8C6) · [3-pack](https://www.amazon.com/Studio-ESP32-C5-Development-Bluetooth-Projects/dp/B0HMR2FVG6) |
+| ESP32 CH340 dev board (optional) | 1850–2850 MHz | Wi-Fi 2.4 GHz, DECT, n41 | [Amazon](https://www.amazon.com/AITRIP-Development-Microcontroller-Integrated-Amplifiers/dp/B0B19KRPRC) |
+| RTL-SDR dongle (optional): Nooelec NESDR SMArt v5 | about 24–1766 MHz | 433, 868 and 915 MHz ISM (with rtl_433 decoding), 1090 MHz ADS-B; not 2.4/5 GHz | [Amazon](https://www.amazon.com/dp/B01HA642SW) |
+| Adafruit PiTFT Plus 3.5" touchscreen (optional) | – | – | [Amazon](https://www.amazon.com/480x320-Touchscreen-Raspberry-Pi-assembled/dp/B01MZ2PMNS) |
+| Powered USB hub (recommended on a Pi 3) | – | – | [Amazon](https://www.amazon.com/Plugable-Charging-Adapter-Support-Android/dp/B005P2BY5I) |
+| 32 GB high-endurance microSD | – | – | [Amazon](https://www.amazon.com/SanDisk-Endurance-microSDHC-Adapter-Monitoring/dp/B07P14QHB7) |
 
 These links come from a search on 12 Dec 2026. They aren't affiliate links, and any equivalent part works. Notes on
-each part are in [docs/hardware.md](docs/hardware.md#shopping-list).
+each part, and a band-by-receiver table, are in [docs/hardware.md](docs/hardware.md#shopping-list).
 
 ## Getting started
 
@@ -76,11 +82,212 @@ each part are in [docs/hardware.md](docs/hardware.md#shopping-list).
 
 ```sh
 ssh pi@air-scanner.local
-systemctl status airscan-web airscan-capture5 airscan-tft airscan-ble   # what's running
-journalctl -u airscan-capture5 -f                                        # live scanner log
+systemctl status airscan-web airscan-rx airscan-tft airscan-ble   # what's running
+journalctl -u airscan-rx -f                                          # live receiver log, tagged [sdr24], [sdr5], [rtl0], …
 ```
 
 To deploy changes from a checkout of this repo: `scripts/deploy.sh pi@air-scanner.local` (see [docs/install.md](docs/install.md#deploying-changes)).
+
+## AI assistants (MCP)
+
+The scanner has a built-in [MCP](https://modelcontextprotocol.io) server, so an AI agent (Claude, Codex, ChatGPT,
+OpenCode, or any MCP client) can read everything the web page shows and do everything it can do. It can watch the
+spectrum, look up networks, capture and decode signals, and change receiver settings.
+
+The server runs two ways:
+
+- **Over HTTP:** `http://air-scanner.local:8080/mcp`, served by the web server.
+- **Over SSH:** run `mcp_server.py` as a local (stdio) server. This needs no token, because SSH already
+  authenticates you.
+
+### What the tools cover
+
+| Area | Tools |
+| --- | --- |
+| Overview | `get_status`, `get_band_overview` (a summary per band), `list_bands`, `get_hardware` (each receiver's state, frequency range, settings and actions) |
+| What's on the air | `whats_on_the_air`, `detection_timeline`, `get_spectrum`, `get_channel_metrics` |
+| Networks and devices | `list_wifi_networks` (yours vs neighbours'), `list_zigbee_networks`, `list_bluetooth_devices`, `get_decoded_packets` (802.11, BLE, 802.15.4, DECT, rtl_433 sensors), `get_pi_wifi_link` |
+| Signal forensics | `set_scan_mode` (focus on a range), `capture_iq`, `list_iq_captures`, `get_iq_capture`, `demodulate` (pulses, symbols and bits), `get_iq_samples` (raw I/Q) |
+| Listening and pictures | `list_media`, `play_on_pi_speaker`, `stop_audio`, `list_pictures`, `get_picture`, `list_recordings`, `schedule_recording`, `delete_recording` |
+| Police & Fire | `find_safety_agencies`, `watch_safety_agency`, `list_safety_channels`, `follow_safety_channels` |
+| Notes | `list_events`, `add_event`, `delete_event` |
+| Control | `configure_receiver`, `assign_band`, `add_scan_range` / `delete_scan_range` (your own bands), `hardware_action`, `quiet_pi_radio`, `label_network` |
+
+Tools that change something are marked that way in their metadata, so clients can ask you before running them.
+Flashing firmware also needs an explicit `confirm`. The full list is in [docs/mcp.md](docs/mcp.md).
+
+### Connect your assistant
+
+**1. Make a token (optional, recommended).** On the web page, open **AI access** at the end of the Hardware bar and
+choose **Create**. A token is either *Full access* or *Read-only*; read-only tokens only see the tools that change
+nothing. A token is shown once, so copy it then. Once the first token exists, `/mcp` requires one; while there are
+none, it's open to your whole network. Keep the token in an environment variable rather than in the config file:
+
+```sh
+export AIRSCAN_TOKEN=airscan_…
+```
+
+**2. Add the server to your harness.** The examples use `pi@air-scanner.local`; use your own user and host.
+
+<details open><summary><b>Claude Code</b></summary>
+
+```sh
+claude mcp add --transport http air-scanner http://air-scanner.local:8080/mcp \
+  --header "Authorization: Bearer $AIRSCAN_TOKEN"
+```
+</details>
+
+<details><summary><b>Claude Desktop</b></summary>
+
+Settings → Developer → Edit Config. Claude Desktop starts local servers, so bridge to the HTTP endpoint with
+[`mcp-remote`](https://www.npmjs.com/package/mcp-remote), which needs Node.js. `--allow-http` is needed because the
+Pi serves plain HTTP. The space in `Bearer …` goes in `env` rather than `args`, which avoids trouble with spaces in
+arguments.
+
+```json
+{
+  "mcpServers": {
+    "air-scanner": {
+      "command": "npx",
+      "args": ["-y", "mcp-remote", "http://air-scanner.local:8080/mcp", "--allow-http",
+               "--header", "Authorization:${AIRSCAN_AUTH}"],
+      "env": { "AIRSCAN_AUTH": "Bearer airscan_…" }
+    }
+  }
+}
+```
+
+Or skip the token and go over SSH. This needs key-based login to the Pi:
+
+```json
+{
+  "mcpServers": {
+    "air-scanner": {
+      "command": "ssh",
+      "args": ["pi@air-scanner.local", "/home/pi/venv/bin/python", "/home/pi/air-scanner/mcp_server.py"]
+    }
+  }
+}
+```
+
+Quit Claude Desktop fully (⌘Q) and reopen it after editing. If it doesn't connect,
+`~/Library/Logs/Claude/mcp-server-air-scanner.log` says why.
+</details>
+
+<details><summary><b>Codex (CLI and IDE extension)</b></summary>
+
+In `~/.codex/config.toml`:
+
+```toml
+[mcp_servers.air-scanner]
+url = "http://air-scanner.local:8080/mcp"
+bearer_token_env_var = "AIRSCAN_TOKEN"
+```
+
+Or over SSH, with no token:
+
+```toml
+[mcp_servers.air-scanner]
+command = "ssh"
+args = ["pi@air-scanner.local", "/home/pi/venv/bin/python", "/home/pi/air-scanner/mcp_server.py"]
+```
+
+Check it with `codex mcp list`.
+</details>
+
+<details><summary><b>ChatGPT (web)</b></summary>
+
+ChatGPT's custom MCP servers (Plugins → **+** → *Add custom MCP server*) connect from OpenAI's cloud, and offer
+OAuth or no authentication rather than a bearer token. So they can't reach a Pi on your home network directly. Use
+OpenAI's [Secure MCP Tunnel](https://developers.openai.com/api/docs/guides/secure-mcp-tunnels): its `tunnel-client`
+runs on the Pi, opens an outbound connection to OpenAI and starts the scanner's stdio server itself. There's no port
+to open and no token to manage. You need a tunnel id from OpenAI's Platform tunnel settings and a runtime API key:
+
+```sh
+export CONTROL_PLANE_API_KEY=sk-…
+tunnel-client init --profile air-scanner --tunnel-id tunnel_… \
+  --mcp-command "/home/pi/venv/bin/python /home/pi/air-scanner/mcp_server.py"
+tunnel-client run --profile air-scanner
+```
+
+Then choose **Tunnel** under *Connection* when you add the server in ChatGPT. Which plans and workspaces get tunnels
+is up to OpenAI; see their docs. Don't open port 8080 to the internet instead: the web page itself has no login.
+</details>
+
+<details><summary><b>OpenCode</b></summary>
+
+In `opencode.json` (in the project, or `~/.config/opencode/`):
+
+```jsonc
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "servers": {
+      "air-scanner": {
+        "type": "remote",
+        "url": "http://air-scanner.local:8080/mcp",
+        "oauth": false,
+        "headers": { "Authorization": "Bearer {env:AIRSCAN_TOKEN}" }
+      }
+    }
+  }
+}
+```
+
+Or over SSH: `"type": "local", "command": ["ssh", "pi@air-scanner.local", "/home/pi/venv/bin/python",
+"/home/pi/air-scanner/mcp_server.py"]`.
+</details>
+
+**Any other client:** use the Streamable HTTP URL with an `Authorization: Bearer` header, or the stdio command
+`ssh pi@air-scanner.local /home/pi/venv/bin/python /home/pi/air-scanner/mcp_server.py`.
+
+The Claude Desktop (HTTP with a token, and SSH) and Claude Code setups were tested against a live scanner. The
+Codex, OpenCode and ChatGPT entries follow those projects' documentation as of December 2026.
+
+### What an agent can do with it
+
+You ask in plain language; the agent picks the tools and reads the results. For example:
+
+> **You:** Why does my Wi-Fi feel slow upstairs in the evening?
+>
+> **Agent:**
+> - `get_status`: both receivers are healthy and sweeping.
+> - `whats_on_the_air` (2.4 GHz): your AP is on channel 6, confirmed by 40 decoded packet headers and beacons. Seven
+>   other networks share that channel. There's also Bluetooth hopping across the band.
+> - `list_wifi_networks` (neighbours): the strongest neighbour is on channel 6 too, at −58 dBm.
+> - `detection_timeline` (24 h): traffic on channel 6 rises from about 6 pm. Short wideband bursts at 7:10 pm look
+>   like a microwave oven.
+> - `get_pi_wifi_link`: the Pi's own link dropped to a lower rate in the same window.
+>
+> *"Channel 6 is crowded in the evening, and something like a microwave adds bursts around dinner time. Channel 1 is
+> the quietest 2.4 GHz channel here. Your upstairs AP's 5 GHz channel (52–64) is clear, so steering clients to 5 GHz
+> would help most. Want me to tag 7:10 pm as 'microwave?' on the charts?"*
+
+Signal forensics works the same way. Ask *"What's that burst near 433.9 MHz?"* and the agent focuses on it, runs
+`capture_iq`, then `demodulate`. It reports something like *"on-off keyed, PWM, 225/415 µs pulses, an 88-bit packet
+sent 3 times; rtl_433 identifies an Acurite 00275rm temperature sensor, id 3253, 16.7 °C"*. When nothing recognises
+the signal, it compares the repeated packets itself to find the fixed ID and the changing fields.
+
+### Use cases
+
+- **Wi-Fi channel planning:** find the quietest 2.4 and 5 GHz channels from real occupancy rather than one scan. Your
+  AP controller's own MCP server, if it has one, can then apply the change.
+- **Interference hunting:** "Wi-Fi drops every night at 7" becomes a timeline query, plus a capture to identify the
+  culprit: a microwave oven, a baby monitor, an analogue video sender, a DECT base.
+- **Identify unknown signals:** find, focus, capture, demodulate, explain. There's a ready-made prompt in
+  [docs/mcp.md](docs/mcp.md#identifying-an-unknown-signal).
+- **Device inventory:** what's transmitting nearby: Wi-Fi networks and clients, Zigbee/Thread networks, BLE devices,
+  and 433/868/915 MHz sensors and remotes decoded by rtl_433 (with an RTL-SDR).
+- **Labelling the neighbourhood:** "these three SSIDs are mine, that one is the neighbour's printer". The agent calls
+  `label_network`, and the labels show on the web page and the touchscreen.
+- **Before/after experiments:** tag an event, change something (move an AP, power off a device, `quiet_pi_radio`),
+  then compare the channel metrics either side of the tag.
+- **Scheduled reports:** a daily or weekly agent run with a read-only token: new networks, busiest hours, anything
+  unusual.
+- **Keeping the hardware healthy:** "is everything working?" checks receiver state and power warnings, and can restart
+  a stuck scanner. Anything disruptive, like flashing or a USB power cycle, asks you first.
+
+The full tool reference, transport details and security notes are in [docs/mcp.md](docs/mcp.md).
 
 ## Documentation
 
@@ -88,15 +295,19 @@ To deploy changes from a checkout of this repo: `scripts/deploy.sh pi@air-scanne
 | --- | --- |
 | [docs/install.md](docs/install.md) | Building a Pi from scratch, system configuration, services, deploying changes |
 | [docs/user-guide.md](docs/user-guide.md) | Using the web page and touchscreen: bands, channels, full screen and history, events, I/Q capture, settings |
-| [docs/hardware.md](docs/hardware.md) | Shopping list, receivers, power, USB quirks, recovery |
+| [docs/hardware.md](docs/hardware.md) | Shopping list, receivers (ESP-SDR, RTL-SDR), power, USB quirks, recovery |
+| [docs/plugins.md](docs/plugins.md) | Receiver plugins: how hardware is discovered and managed, the interface, writing your own |
 | [docs/flashing.md](docs/flashing.md) | Flashing ESP-SDR: web page, `scripts/flash.py`, `scripts/flash-esptool.sh`, recovery, troubleshooting |
 | [docs/building-firmware.md](docs/building-firmware.md) | Building the firmware images (`scripts/build-firmware.sh`, branches, ESP-IDF pin) |
 | [docs/howto.md](docs/howto.md) | Recipes: add a receiver, move bands, capture I/Q, find a device, update, back up, troubleshoot |
 | [docs/architecture.md](docs/architecture.md) | Processes, file map, data flow, database tables, configuration keys, environment variables |
 | [docs/identification.md](docs/identification.md) | Classifier, packet decoders, modem layer (Wi-Fi + 802.15.4 surveys), dBm calibration, I/Q analysis, confidence tiers |
+| [docs/mcp.md](docs/mcp.md) | AI assistants: the MCP server (Claude Desktop, Claude Code), its tools, security |
 | [docs/api.md](docs/api.md) | HTTP API reference |
+| [docs/channel-list.md](docs/channel-list.md) | The US police, fire and EMS channel list: source, contents, limits |
 | [docs/tools.md](docs/tools.md) | Developer and bench-test scripts in `tools/` |
 | [docs/development.md](docs/development.md) | Branches, releases, CI, tests, running the page without a Pi, screenshots |
+| [docs/code-review.md](docs/code-review.md) | Code review log |
 | [docs/findings.md](docs/findings.md) | What has been seen on the air so far |
 | [CHANGELOG.md](CHANGELOG.md) | Dated summary of changes |
 | [docs/history.md](docs/history.md) | The original build log, kept verbatim |
@@ -111,14 +322,16 @@ The firmware's own protocol reference is `docs/modem.md` in that repo.
 ## Repository layout
 
 ```
-*.py, index.html, radio.sh, ap_*.json   the application (deployed flat to ~/air-scanner on the Pi)
+*.py, index.html, radio.sh, ap_*.json   the application (deployed to ~/air-scanner on the Pi)
+receivers/                               receiver plugins: esp_sdr, rtlsdr, sim, and the interface they implement
+plugins/                                 your own drop-in plugins (optional)
 firmware/<chip>/                         prebuilt ESP-SDR images used by the web page's flasher
 systemd/                                 service units
 system/                                  Pi system configuration (journald, watchdog, touch driver, PiTFT, AirPcap)
-scripts/                                 install.sh, deploy.sh, flash.py, flash-esptool.sh, build-firmware.sh
+scripts/                                 install.sh, deploy.sh, flash.py, flash-esptool.sh, build-firmware.sh, merge-db.py, build-channels.py
 tools/                                   bench tests, debugging helpers, screenshot tooling
 tests/                                   unit tests (pytest), run by CI
-.github/workflows/                       CI and releases
+.github/workflows/                       CI, releases and the monthly channel list
 docs/                                    documentation
 ```
 

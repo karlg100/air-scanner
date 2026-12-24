@@ -9,7 +9,7 @@ and the port the scanner is using is never touched.
   start_flash(key)      esptool write-flash of firmware/<chip>/ (from the ESP-IDF build's flash_args), then verify
   JOB                   progress of the identify/flash job (one at a time)
 """
-import os, re, sys, time, glob, json, threading, subprocess, secrets
+import os, re, sys, time, glob, threading, subprocess, secrets
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FW_DIR = os.environ.get("AIRSCAN_FW_DIR", os.path.join(HERE, "firmware"))
@@ -30,7 +30,7 @@ def _read(p, default=None):
     except Exception: return default
 
 def _usb_dir(tty):
-    d = os.path.realpath(f"/sys/class/tty/{tty}/device")
+    d = os.path.realpath(os.environ.get("AIRSCAN_SYSFS", "/sys") + f"/class/tty/{tty}/device")
     for _ in range(6):
         if os.path.exists(os.path.join(d, "idVendor")): return d
         d = os.path.dirname(d)
@@ -75,13 +75,13 @@ def available_firmware():
 
 def discover(exclude=()):
     out = []
-    for tty in sorted(os.listdir("/sys/class/tty")):
+    for tty in sorted(os.listdir(os.environ.get("AIRSCAN_SYSFS", "/sys") + "/class/tty")):
         if not re.match(r"tty(USB|ACM)\d+$", tty): continue
         u = _usb_dir(tty)
         if not u: continue
         vid, pid = _read(os.path.join(u, "idVendor"), ""), _read(os.path.join(u, "idProduct"), "")
         if vid not in USB_KIND: continue
-        dev = "/dev/" + tty
+        dev = os.path.join(os.environ.get("AIRSCAN_DEVDIR", "/dev"), tty)
         serial_no = _read(os.path.join(u, "serial"))
         key = (serial_no or f"{vid}{pid}-{os.path.basename(u)}").replace(":", "").replace("/", "")[:40]
         d = dict(key=key, port=dev, vid=vid, pid=pid, usb=f"{vid}:{pid}", kind=USB_KIND[vid],

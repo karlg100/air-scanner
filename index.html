@@ -46,6 +46,8 @@ h1{font-size:20px;margin:0;font-weight:650;letter-spacing:-.01em}
 .st-ok{--st:#16a34a}.st-warn{--st:#d97706}.st-bad{--st:#dc2626}.st-off{--st:#94a3b8}.st-absent{--st:#94a3b8}
 .hwchip{display:inline-flex;align-items:center;gap:6px;font:inherit;font-size:12.5px;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:999px;padding:2px 10px 2px 8px;cursor:pointer}
 .hwchip i,.hwdot i,.hwpop .hwph i{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--st);box-shadow:inset 0 0 0 1.5px var(--st);flex:none}
+.hwchip .hwrange{color:var(--muted);font-size:11px;font-variant-numeric:tabular-nums}
+@media (max-width:560px){.hwchip .hwrange{display:none}}
 .hwchip.st-absent{color:var(--muted);border-style:dashed}
 .hwchipw{display:inline-flex;align-items:stretch;gap:0;flex:none}
 .hwchipw > *{flex:none}
@@ -63,6 +65,209 @@ h1{font-size:20px;margin:0;font-weight:650;letter-spacing:-.01em}
 .hwdot.st-bad{border-color:#dc2626;animation:hwpulse 1.6s ease-in-out infinite}
 @keyframes hwpulse{50%{box-shadow:0 0 0 4px color-mix(in srgb,#dc2626 30%,transparent)}}
 @media (prefers-reduced-motion: reduce){.hwdot.st-bad{animation:none}}
+/* band cards */
+.ovsec{padding-bottom:12px}
+.ovhead{display:flex;align-items:center;gap:10px;justify-content:space-between;margin-bottom:8px}
+.ovbtn{font:inherit;font-size:13px;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:8px;padding:6px 12px;cursor:pointer;white-space:nowrap}
+.ovbtn.go{background:var(--accent);border-color:var(--accent);color:#fff}
+.ovbtn:disabled{opacity:.6;cursor:progress}
+.ovgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px}
+.bcard{border:1px solid var(--line);border-left:4px solid var(--cc,#64748b);border-radius:10px;padding:10px 12px 8px;display:flex;flex-direction:column;gap:5px;min-width:0;background:var(--panel)}
+.bcard.idle{opacity:.62}
+.bcard.mini{gap:2px;padding:8px 12px}
+.ovgrid .bcard.mini{align-self:start}
+.bcard.open{box-shadow:0 0 0 2px color-mix(in srgb,var(--cc) 45%,transparent)}
+.bcard h4{margin:0;font-size:14px;font-weight:650;display:flex;gap:6px;align-items:baseline;min-width:0}
+.bcard h4 .bl{font-weight:400;color:var(--muted);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bcard .brx{font-size:12px;color:var(--muted);display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.bcard .brx i{width:7px;height:7px;border-radius:50%;background:#16a34a;display:inline-block}
+.bcard .brx i.off{background:var(--muted)}.bcard .brx i.bad{background:#dc2626}
+.bcard svg{width:100%;height:34px;display:block}
+.bcard .bst{display:grid;grid-template-columns:repeat(3,1fr);gap:2px 8px;font-size:11.5px;color:var(--muted)}
+.bcard .bst b{display:block;color:var(--ink);font-size:13px;font-weight:600;font-variant-numeric:tabular-nums}
+.bcard .bconf{display:flex;gap:4px;flex-wrap:wrap}
+.bcard ul{margin:0;padding:0;list-style:none;font-size:12px;display:flex;flex-direction:column;gap:2px}
+.bcard ul li{display:flex;gap:6px;align-items:baseline;min-width:0}
+.bcard ul li span.t{overflow:hidden;min-width:0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;line-height:1.3}
+.bcard ul li .conf{flex:none}
+.bcard footer{display:flex;gap:6px;justify-content:flex-end;margin-top:2px}
+.bcard footer button{font:inherit;font-size:12px;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:7px;padding:3px 9px;cursor:pointer}
+.bcard footer button[aria-pressed="true"]{background:var(--cc);border-color:var(--cc);color:#fff}
+/* listen */
+.ovbtns{display:flex;gap:8px;flex-wrap:wrap}
+.lpop{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:0 0 10px;display:flex;flex-direction:column;gap:8px;background:var(--panel)}
+.lpop[hidden]{display:none}
+.lrow{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end}
+.lpop label{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--muted)}
+.lpop .unit{display:flex;gap:4px;align-items:center}
+.lpop input,.lpop select{font:inherit;font-size:13px;padding:5px 8px;border:1px solid var(--line);border-radius:7px;background:var(--bg);color:var(--ink)}
+.lpop #l-mhz{width:110px}.lpop #l-min{width:56px;padding:4px 6px}
+.lpop .lchk,.lpop .lmin{flex-direction:row;align-items:center;gap:5px;padding-bottom:6px}
+.l-msg{font-size:12px;padding-bottom:6px}
+.l-msg.err{color:#dc2626}
+.pbar{position:fixed;left:50%;transform:translateX(-50%);bottom:12px;z-index:40;display:flex;gap:10px;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:8px 12px;box-shadow:0 8px 30px #0004;max-width:calc(100vw - 24px);flex-wrap:nowrap;white-space:nowrap;font-size:13px}
+@media (max-width:640px){.pbar:not([hidden]){display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:2px 10px;width:calc(100vw - 16px);max-width:none;white-space:normal}
+  .pbar #p-what{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pbar #p-stop{grid-row:1/3;grid-column:3}.pbar #p-sub{grid-column:2;grid-row:2;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pbar .pmeter,.pbar .pvol{display:none}}
+.pbar[hidden]{display:none}
+.pdot{width:9px;height:9px;border-radius:50%;background:#16a34a;animation:pp 1.4s infinite}
+.pdot.closed{background:var(--muted);animation:none}
+@keyframes pp{50%{opacity:.35}}
+.pmeter{width:70px;height:6px;border-radius:3px;background:var(--grid);overflow:hidden}
+.pmeter i{display:block;height:100%;width:0;background:#16a34a;transition:width .4s}
+.pvol{display:flex;gap:4px;align-items:center}
+.pvol input{width:90px}
+.bcard ul li .lis{border:0;background:none;color:var(--accent);cursor:pointer;padding:0 2px;font-size:12px;flex:none}
+.tag.af{font-size:10px;font-weight:600;border-radius:5px;padding:0 5px;border:1px solid var(--line)}
+.tag.af.good{color:#15803d;border-color:#86efac}.tag.af.usable{color:#a16207;border-color:#fde68a}.tag.af.poor{color:#dc2626;border-color:#fca5a5}
+.bcard .af-line{font-size:11.5px;flex-wrap:nowrap;align-items:flex-start}.bcard .af-line .tag{white-space:nowrap;flex:none}
+.bcard .af-line span:last-child{overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;line-height:1.3}
+.hwcfg select{font:inherit;font-size:13px;border:1px solid var(--line);border-radius:7px;padding:4px 6px;background:var(--bg);color:var(--ink);max-width:260px}
+/* band dialog */
+.bdlgback{position:fixed;inset:0;z-index:45;background:#0006;display:flex;align-items:flex-start;justify-content:center;padding:5vh 12px 12px}
+.bdlgback[hidden]{display:none}
+.bdlg{background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:14px;width:min(860px,100%);max-height:90vh;display:flex;flex-direction:column;box-shadow:0 20px 60px #0005}
+.bdlg-h{display:flex;align-items:center;justify-content:space-between;padding:12px 16px 4px}
+.bdlg-h h3{margin:0;font-size:16px}
+.bdlg-x{font:inherit;border:0;background:none;color:var(--muted);font-size:18px;cursor:pointer}
+.bdlg-rx{display:flex;gap:8px;flex-wrap:wrap;padding:4px 16px 8px;flex-shrink:0}
+.bdlg-f{flex-shrink:0}
+.bdlg-rx .rxc{border:1px solid var(--line);border-radius:9px;padding:5px 9px;font-size:12px;color:var(--muted)}
+.bdlg-rx .rxc b{color:var(--ink);font-size:13px}
+.bdlg-rx .rxc{display:flex;flex-direction:column;gap:4px;min-width:0}
+.bdlg-rx .rxc.sel{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset}
+.rxpick{all:unset;cursor:pointer;color:var(--muted)}.rxpick:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.rxant{display:flex;gap:6px;align-items:center}
+.rxant select,.bdlg-sel select{font:inherit;font-size:12.5px;padding:3px 6px;border:1px solid var(--line);border-radius:7px;background:var(--bg);color:var(--ink);max-width:100%;min-width:0}
+.bdlg-f2{padding-top:0}
+.bdlg-f:has(+ .bdlg-f2){border-bottom:0}
+.bdlg-sel{display:flex;gap:6px;align-items:center;font-size:12.5px;color:var(--muted);min-width:0}
+.bdlg-hidden{padding:10px 0 4px;font-size:12px}
+.bdlg-f{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:0 16px 8px;border-bottom:1px solid var(--line)}
+.bdlg-f input[type=search]{flex:1 1 220px;min-width:0;font:inherit;font-size:13px;padding:6px 9px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+.bdlg-only{font-size:12.5px;color:var(--muted);display:flex;gap:5px;align-items:center;white-space:nowrap}
+.bdlg-list{overflow:auto;padding:4px 16px 8px;flex:1 1 auto}
+.bdlg-g{margin:10px 0 2px;font-size:12px;font-weight:650;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;display:flex;gap:8px}
+.bdlg-g small{text-transform:none;letter-spacing:0;font-weight:500;color:var(--accent)}
+.brow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;align-items:center;padding:7px 0;border-bottom:1px solid var(--grid)}
+.brow .bn{font-size:13.5px;font-weight:600;display:flex;gap:6px;align-items:center;min-width:0}
+.brow .bn i{width:9px;height:9px;border-radius:3px;background:var(--cc);flex:none}
+.brow .bn .tag{font-size:10px;font-weight:600;border:1px solid var(--line);border-radius:5px;padding:0 4px;color:var(--muted)}
+.brow .bd{grid-column:1;font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.brow .bc{grid-column:2;grid-row:1/3;display:flex;gap:8px;align-items:center;justify-content:flex-end}
+.brow .bc .cost{font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums;text-align:right;min-width:74px}
+.brow select{font:inherit;font-size:13px;border:1px solid var(--line);border-radius:7px;padding:4px 6px;background:var(--bg);color:var(--ink);max-width:170px}
+.brow select.on{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 10%,var(--bg));font-weight:600}
+.brow .del{font:inherit;border:1px solid var(--line);background:var(--panel);color:#dc2626;border-radius:7px;padding:3px 7px;cursor:pointer;font-size:12px}
+.bdlg-add{border-top:1px solid var(--line);padding:8px 16px}
+.picsec[hidden]{display:none}
+.picnow{font-size:12.5px;color:var(--muted);margin:0 0 8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.picnow b{color:var(--ink)}
+.picgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px}
+.pic{border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--panel);display:flex;flex-direction:column;min-width:0}
+.pic a.im{display:block;background:#111;aspect-ratio:4/3;overflow:hidden}
+.pic img{width:100%;height:100%;object-fit:cover;object-position:top;display:block;image-rendering:auto}
+.pic .pm{padding:6px 9px 7px;font-size:12px;color:var(--muted);display:flex;flex-direction:column;gap:2px}
+.pic .pm b{color:var(--ink);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pic .pm .row{display:flex;justify-content:space-between;gap:6px;align-items:center}
+.pic .pm button{font:inherit;font-size:11.5px;border:1px solid var(--line);background:var(--panel);color:#dc2626;border-radius:6px;padding:1px 6px;cursor:pointer}
+.pic.live{border-color:var(--accent)}
+.recsec{padding:6px 16px 10px;overflow:auto;flex:1 1 auto;display:flex;flex-direction:column;gap:12px}
+.recsec h4{margin:4px 0 2px;font-size:12px;font-weight:650;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.recsec label{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--muted)}
+.recsec input,.recsec select{font:inherit;font-size:13px;padding:5px 8px;border:1px solid var(--line);border-radius:7px;background:var(--bg);color:var(--ink)}
+.recsec .lchk{flex-direction:row;align-items:center;gap:5px}
+.recrow{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end}
+.rtab{width:100%;border-collapse:collapse;font-size:12.5px}
+.rtab td,.rtab th{padding:5px 6px;border-bottom:1px solid var(--grid);text-align:left;vertical-align:middle}
+.rtab th{font-weight:600;color:var(--muted);font-size:11.5px}
+.rtab button{font:inherit;font-size:12px;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:6px;padding:2px 7px;cursor:pointer}
+.rtab button.del{color:#dc2626}
+.presetbtns{display:flex;gap:6px;flex-wrap:wrap}
+.sfbox{border:1px solid var(--line);border-radius:10px;background:var(--panel);padding:10px 12px;max-width:1100px;margin:12px auto 0;display:flex;gap:8px 10px;align-items:center;flex-wrap:wrap;font-size:13px}
+.sfbox input,.sfbox select,.sfadd input,.sfadd select{font:inherit;font-size:13px;padding:6px 9px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink);min-width:0}
+.sfbox #s-q{flex:1 1 170px}
+.sfbox .full{flex-basis:100%}
+.sfmsg{font-size:12.5px;color:var(--muted)}.sfmsg.bad{color:#dc2626}
+.sffol{border:1px solid var(--accent);border-radius:12px;background:color-mix(in srgb,var(--accent) 7%,var(--panel));padding:12px;margin-top:12px;display:flex;gap:8px 10px;flex-wrap:wrap;align-items:center;font-size:13px}
+.sffol[hidden]{display:none}
+.sffol .big{flex:1 1 100%;font-size:18px;font-weight:700;overflow-wrap:anywhere}
+.sffol .big small{display:block;font-size:12.5px;font-weight:400;color:var(--muted)}
+.sffol.talk{border-color:#16a34a;background:color-mix(in srgb,#16a34a 12%,var(--panel))}
+.sffol select{font:inherit;font-size:13px;padding:6px 9px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink)}
+.scall{display:flex;gap:8px;justify-content:space-between;border-bottom:1px solid var(--line);padding:5px 2px;font-size:12.5px}
+.scall span:last-child{color:var(--muted);text-align:right;white-space:nowrap}
+.stone{font:inherit;font-size:11.5px;border:1px solid var(--line);border-radius:6px;background:none;color:inherit;padding:0 6px;cursor:pointer}
+.stone[aria-pressed="true"]{border-color:var(--accent);color:var(--accent);font-weight:600}
+.srow.muted{opacity:.55}
+.scat{font-size:11px;font-weight:600;border-radius:6px;padding:0 6px;border:1px solid color-mix(in srgb,var(--cc) 45%,transparent);color:var(--cc);white-space:nowrap}
+.scat.police{--cc:#2563eb}.scat.fire{--cc:#dc2626}.scat.ems{--cc:#16a34a}.scat.dispatch{--cc:#9333ea}.scat.local,.scat.other{--cc:#64748b}
+.srow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;align-items:center;border-bottom:1px solid var(--line);padding:8px 2px;font-size:13px}
+.srow .sub{color:var(--muted);font-size:12px}
+.srow .act{display:flex;gap:6px;align-items:center}
+.srow.live{background:color-mix(in srgb,#16a34a 10%,transparent)}
+.srow .rm{font:inherit;font-size:12px;border:0;background:none;color:var(--muted);cursor:pointer;padding:4px 6px}
+.sfag summary{cursor:pointer;list-style:none;display:block}.sfag summary::-webkit-details-marker{display:none}
+.sfch{padding:2px 0 8px 14px}.sfch label{display:flex;gap:8px;align-items:baseline;padding:4px 0;font-size:12.5px}
+.sfadd{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0}
+.mpage{position:fixed;inset:0;z-index:30;background:var(--bg);overflow:auto;padding:12px 16px 90px}
+.mpage[hidden]{display:none}
+.mhead{display:flex;gap:12px;align-items:center;max-width:1100px;margin:0 auto}
+.mhead h2{margin:0;font-size:18px}
+.mfilt{display:flex;gap:10px;align-items:center;flex-wrap:wrap;max-width:1100px;margin:10px auto 0}
+.mfilt input[type=search]{flex:1 1 220px;min-width:0;font:inherit;font-size:13px;padding:6px 9px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink)}
+.mbody{max-width:1100px;margin:0 auto}
+.mbody h3{font-size:14px;margin:18px 0 8px}
+.mgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px}
+.mcard{border:1px solid var(--line);border-left:4px solid var(--mc,#0891b2);border-radius:10px;padding:8px 10px;background:var(--panel);display:flex;flex-direction:column;gap:3px;font-size:12.5px;color:var(--muted)}
+.mcard b{color:var(--ink);font-size:14px}
+.mcard.pictures{--mc:#9333ea}.mcard.video{--mc:#ca8a04}
+.mcard .row{display:flex;justify-content:space-between;align-items:center;gap:6px}
+.mtab td .mutedc{font-size:11.5px}
+.mst{font-size:11.5px;border-radius:6px;padding:0 6px;border:1px solid var(--line);white-space:nowrap}
+.mst.on{color:#16a34a;border-color:#16a34a66}.mst.can{color:var(--accent);border-color:var(--accent)}.mst.no{color:var(--muted)}
+.mfoot{font-size:12px;margin-top:16px}
+.mtag{font-size:11px;font-weight:600;border-radius:6px;padding:0 5px;border:1px solid var(--line);color:var(--muted);white-space:nowrap}
+.mtag.audio{color:#0891b2;border-color:#0891b255}.mtag.pictures{color:#9333ea;border-color:#9333ea55}.mtag.video{color:#ca8a04;border-color:#ca8a0455}
+.playb{font:inherit;font-size:11.5px;border:1px solid var(--accent);background:color-mix(in srgb,var(--accent) 12%,var(--panel));color:var(--ink);border-radius:6px;padding:1px 7px;cursor:pointer;white-space:nowrap}
+@media (max-width:640px){
+  #banddlg .bdlg{overflow-y:auto}
+  #banddlg .bdlg-list{overflow:visible;flex:none}
+  .bdlg-rx{flex-wrap:nowrap;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:6px}
+  .bdlg-rx .rxc{flex:0 0 82%;scroll-snap-align:start;font-size:11.5px;padding:5px 8px;gap:3px}
+  .bdlg-f2 .bdlg-sel{flex:1 1 100%}.bdlg-f2 .bdlg-sel select{flex:1}
+  .ovhead{flex-direction:column;align-items:stretch}
+  .ovbtns{gap:6px}.ovbtns .ovbtn{flex:1 1 auto;padding:6px 8px}
+  .bdlgback{padding:8px}.bdlg{max-height:calc(100vh - 16px);max-height:calc(100dvh - 16px)}
+  .recsec{padding:6px 12px 10px}
+  .rtab thead{display:none}
+  .rtab tr{display:flex;flex-wrap:wrap;gap:2px 12px;padding:7px 0;border-bottom:1px solid var(--grid)}
+  .rtab td{border:0;padding:0}
+  .rtab td:first-child{flex-basis:100%}
+  .rtab td:last-child{margin-left:auto}
+  .recrow label{flex:1 1 40%}
+  .recrow input,.recrow select{width:100%;box-sizing:border-box}
+  .presetbtns .ovbtn{white-space:normal;text-align:left;font-size:12.5px;padding:5px 9px}
+  .picgrid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+}
+.bdlg-add summary{cursor:pointer;font-size:13px}
+.bdlg-form{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-top:8px}
+.bdlg-form label{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--muted)}
+.bdlg-form input,.bdlg-form select{font:inherit;font-size:13px;padding:5px 8px;border:1px solid var(--line);border-radius:7px;background:var(--bg);color:var(--ink)}
+.bdlg-form #cr-label{width:170px}.bdlg-form #cr-lo,.bdlg-form #cr-hi{width:90px}
+.bdlg-form .unit{display:flex;gap:4px;align-items:center;color:var(--muted)}
+.bdlg-hint{font-size:12px;margin-top:6px}
+.bdlg-msg{padding:0 16px 10px;font-size:12.5px;min-height:1em}
+.bdlg-msg.err{color:#dc2626}
+@media (max-width:560px){.brow{grid-template-columns:1fr}.brow .bc{grid-column:1;grid-row:auto;justify-content:flex-start}.brow .bd{white-space:normal}}
+.hwpop .toknew{border:1px solid var(--accent);border-radius:8px;padding:8px 10px;margin:6px 0 8px}
+.hwpop .tokrow{display:flex;gap:6px;margin:6px 0}
+.hwpop .tokrow input{flex:1;min-width:0;font:12px ui-monospace,monospace;padding:4px 6px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink)}
+.hwpop .toktab td{width:auto!important}
+.hwpop .toktab tr:first-child td{font-size:11.5px}
+.hwpop .tokform{display:flex;gap:6px;flex-wrap:wrap}
+.hwpop .tokform input{flex:1 1 180px;min-width:0;font:inherit;padding:4px 6px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink)}
+.hwpop .tokform select{font:inherit;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink)}
+.hwpop code{font-size:11.5px;word-break:break-all}
 .hwpop{position:fixed;z-index:36;width:min(460px,calc(100vw - 24px));max-height:calc(100vh - 24px);overflow:auto;background:var(--panel);border:1px solid var(--line);border-top:4px solid var(--st);border-radius:10px;padding:12px 14px;box-shadow:0 12px 34px #0005;font-size:13px}
 .hwpop .hwph{display:flex;align-items:center;gap:8px;margin-bottom:2px}
 .hwpop .hwph b{font-size:14.5px}
@@ -121,6 +326,8 @@ canvas[data-full]{transition:height .15s ease}
 .chanbar > *{flex:none}
 .ctxrow{display:flex;flex-wrap:nowrap;align-items:center;gap:inherit;flex:none}
 .brk{display:none}
+.ctxabout{font-size:12px;margin-left:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:46ch;min-width:0}
+@media (max-width:900px){.ctxabout{display:none}}
 .fsbtn .fslab{white-space:nowrap}
 .bandblk > section:first-of-type > h2{padding-right:118px}
 canvas{touch-action:pan-y pinch-zoom}
@@ -197,6 +404,10 @@ canvas{touch-action:pan-y pinch-zoom}
 .chip.band[aria-current="true"]{box-shadow:0 0 0 2px var(--bg),0 0 0 3.5px var(--cc)}
 .ctxlbl{font-size:11px;color:var(--muted);font-weight:600;letter-spacing:.02em;margin-right:1px;white-space:nowrap}
 .bandpills{display:flex;flex-wrap:wrap;gap:6px;grid-column:1/-1;margin:2px 0}
+.bpgroup{grid-column:1/-1;margin:2px 0 4px}
+.bpgname{font-size:11.5px;color:var(--muted);margin:4px 0 3px}
+.bpgname small{color:var(--accent);font-weight:600}
+.bpill .bregion{font-size:9.5px;opacity:.7;margin-left:3px;vertical-align:1px}
 .hwbands{grid-template-columns:1fr}
 .bpill{font:inherit;font-size:12.5px;font-weight:600;border:1.5px solid var(--line);background:var(--panel);color:var(--ink);border-radius:999px;padding:4px 12px;cursor:pointer}
 .bpill[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:#fff}
@@ -222,7 +433,7 @@ section{scroll-margin-top:120px}
 .det b{font-weight:600}
 .det small{grid-column:2/4;color:var(--muted);font-size:12px;line-height:1.35}
 .conf{font-size:11px;border-radius:999px;padding:1px 7px;border:1px solid var(--line);color:var(--muted);white-space:nowrap}
-.conf.high{border-color:#2fb344;color:#2fb344}.conf.radio{border-color:#7c3aed;background:#7c3aed;color:#fff;font-weight:700}
+.conf.high{border-color:#2fb344;color:#2fb344}.conf.decoded{border-color:#7c3aed;background:#7c3aed;color:#fff;font-weight:700}.conf.radio{border-color:#7c3aed;background:#7c3aed;color:#fff;font-weight:700}
 .nettbl td.ssid b{font-weight:600}.nettbl .chw{font-variant-numeric:tabular-nums;white-space:nowrap}.nettbl .ap{color:#7c3aed;font-weight:600}.conf.likely{border-color:#e5a00d;color:#c78a05}
 .tbl{width:100%;border-collapse:collapse;font-size:12.5px;font-variant-numeric:tabular-nums}
 .tbl td,.tbl th{padding:3px 4px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
@@ -236,6 +447,10 @@ section{scroll-margin-top:120px}
 .inv{font-size:12px;color:var(--muted);margin-top:6px;line-height:1.5}
 .ok{color:#2fb344;font-weight:600}.mutedc{color:var(--muted)}
 .detpop{position:absolute;z-index:6;max-width:340px;background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--cc,var(--accent));border-radius:8px;padding:8px 10px;font-size:12.5px;line-height:1.4;box-shadow:0 6px 18px #0004;pointer-events:none}
+.detpop.live{pointer-events:auto}
+.detpop .popact{display:flex;gap:8px;align-items:center;margin-top:6px}
+.det.flash{animation:detflash 1.6s}
+@keyframes detflash{0%,60%{background:color-mix(in srgb,var(--accent) 22%,transparent)}100%{background:transparent}}
 .detpop b{font-size:13.5px}.detpop .mutedc{font-size:12px}
 .pilltog{display:inline-flex;align-items:center;gap:6px;margin-left:10px;vertical-align:2px;font:inherit;font-size:12.5px;font-weight:500;
   border:1px solid var(--line);background:var(--panel);color:var(--muted);border-radius:999px;padding:3px 11px 3px 8px;cursor:pointer;user-select:none}
@@ -398,6 +613,173 @@ body.fsmode .chanbar{position:fixed;top:0;left:0;right:0;margin:0;z-index:20;bac
 </div>
 <div class="hwpop" id="hwpop" hidden role="dialog" aria-label="Hardware device"></div>
 
+<section id="overview" class="ovsec">
+  <div class="ovhead"><h2>Bands <span class="hnote" id="ov-note"></span></h2>
+    <div class="ovbtns"><button class="ovbtn" id="listenbtn" title="Listen to a station: AM, FM, SSB, in this browser or on the Pi's speaker">🎧 Listen</button>
+    <button class="ovbtn" id="mediabtn" title="Every place sound, pictures or video can be, and what has been heard">📻 Media</button>
+    <button class="ovbtn" id="safetybtn" title="Police, fire and EMS channels near you">🚒 Police &amp; Fire</button>
+    <button class="ovbtn" id="recbtn" title="Weather fax, SSTV and weather-satellite recordings on a schedule">⏱ Recordings</button>
+    <button class="ovbtn go" id="bandsbtn" title="Pick which receiver scans which band, or add your own range">Choose bands…</button></div></div>
+  <div class="lpop" id="lpop" hidden>
+    <div class="lrow">
+      <label>Frequency<span class="unit"><input id="l-mhz" inputmode="decimal" placeholder="98.5"> MHz</span></label>
+      <label>Mode<select id="l-mode"><option value="auto">Auto</option><option value="wfm">FM broadcast</option><option value="nfm">FM voice</option><option value="am">AM</option><option value="usb">SSB upper (USB)</option><option value="lsb">SSB lower (LSB)</option></select></label>
+      <label>Receiver<select id="l-rx"><option value="">Automatic</option></select></label>
+      <label class="lchk"><input type="checkbox" id="l-sq" checked> Squelch</label>
+      <label title="Turn picture transmissions in the audio into images">Decode pictures<select id="l-dec"><option value="">No</option><option value="wefax">Weather fax</option><option value="sstv">SSTV</option><option value="auto">Fax or SSTV</option></select></label>
+    </div>
+    <div class="lrow">
+      <button class="ovbtn go" id="l-play">▶ Play here</button>
+      <button class="ovbtn" id="l-pi" title="Play through the Pi's headphone jack">▶ Play on the Pi</button>
+      <label class="lmin">for <input id="l-min" type="number" min="1" max="240" value="30"> min</label>
+      <span class="mutedc l-msg" id="l-msg">The receiver pauses its sweeps while it plays.</span>
+    </div>
+  </div>
+  <div class="ovgrid" id="ovgrid"><span class="mutedc">loading…</span></div>
+</section>
+<section id="picsec" class="picsec" hidden>
+  <h2>Pictures <span class="hnote">weather fax, SSTV and satellite images · they build up line by line as they arrive</span></h2>
+  <div class="picnow" id="picnow"></div>
+  <div class="picgrid" id="picgrid"></div>
+</section>
+<div class="pbar" id="pbar" hidden role="region" aria-label="Audio player">
+  <span class="pdot" id="p-dot"></span><b id="p-what">–</b><span class="mutedc" id="p-sub"></span>
+  <span class="pmeter" title="Signal level"><i id="p-lvl"></i></span>
+  <label class="pvol">🔊<input type="range" id="p-vol" min="0" max="1.5" step="0.05" value="1"></label>
+  <button class="ovbtn" id="p-stop">■ Stop</button>
+</div>
+<div class="mpage" id="mediapg" hidden role="dialog" aria-modal="true" aria-labelledby="mediapg-t">
+  <div class="mhead">
+    <button class="ovbtn" id="m-back" aria-label="Back to the scanner">← Scanner</button>
+    <h2 id="mediapg-t">Media <span class="hnote">sound, pictures and video on the air</span></h2>
+  </div>
+  <div class="mfilt">
+    <div class="seg xs" id="m-type" role="group" aria-label="Kind"><button data-t="all" aria-pressed="true">All</button><button data-t="audio">♪ Sound</button><button data-t="pictures">▣ Pictures</button><button data-t="video">TV Video</button></div>
+    <input id="m-q" type="search" placeholder="Search: weather, airband, 162.55, fax…" autocomplete="off">
+    <label class="bdlg-only"><input type="checkbox" id="m-mine"> Only what a receiver here can tune</label>
+  </div>
+  <div class="mbody">
+    <h3>On the air now <span class="hnote" id="m-now-n"></span></h3>
+    <div class="mgrid" id="m-now"></div>
+    <h3>Heard before <span class="hnote">signals the scanner found where stations carry sound or pictures</span></h3>
+    <table class="rtab mtab" id="m-heard"></table>
+    <h3>Recent pictures</h3>
+    <div class="picgrid" id="m-pics"></div>
+    <h3>Where to look <span class="hnote">every band and channel that can carry sound, pictures or video</span></h3>
+    <table class="rtab mtab" id="m-places"></table>
+    <p class="mutedc mfoot">Signals are matched to stations by where they sit and how they look in the sweeps, not by listening, so ▶ means "voice or music would be here": what you hear may be data or silence. Digital voice (P25, DMR, DAB) and digital TV can't be played here.</p>
+  </div>
+</div>
+<div class="mpage" id="safetypg" hidden role="dialog" aria-modal="true" aria-labelledby="safetypg-t">
+  <div class="mhead">
+    <button class="ovbtn" id="s-back" aria-label="Back to the scanner">← Scanner</button>
+    <h2 id="safetypg-t">Police &amp; Fire <span class="hnote">channels near you</span></h2>
+  </div>
+  <div class="sfbox" id="s-data"></div>
+  <form class="sfbox" id="s-loc">
+    <input id="s-q" type="text" autocomplete="postal-code" placeholder="ZIP code, or Town, ST" aria-label="Location: ZIP code, town and state, or latitude and longitude">
+    <select id="s-mi" aria-label="Distance"><option value="5">5 miles</option><option value="10">10 miles</option><option value="15" selected>15 miles</option><option value="25">25 miles</option><option value="40">40 miles</option></select>
+    <button class="ovbtn go" type="submit">Find agencies</button>
+    <button class="ovbtn" type="button" id="s-sat" hidden>Use my satellite location</button>
+    <span class="sfmsg full" id="s-msg">Your location stays on this scanner.</span>
+  </form>
+  <div class="mbody">
+    <div class="sffol" id="s-fol" hidden></div>
+    <h3>Your channels <span class="hnote" id="s-sel-n"></span></h3>
+    <div id="s-sel"></div>
+    <div id="s-callbox" hidden><h3>Recent calls <span class="hnote">heard while following</span></h3><div id="s-calls"></div></div>
+    <div id="s-nearbox" hidden>
+      <h3>Agencies nearby <span class="hnote" id="s-near-n"></span></h3>
+      <div class="mfilt" style="margin:0 0 6px">
+        <div class="seg xs" id="s-cat" role="group" aria-label="Kind"><button data-c="" aria-pressed="true">All</button><button data-c="police">Police</button><button data-c="fire">Fire</button><button data-c="ems">EMS</button></div>
+        <input id="s-find" type="search" placeholder="Search a town or frequency" autocomplete="off">
+        <label class="bdlg-only"><input type="checkbox" id="s-all"> Schools, roads and other services too</label>
+      </div>
+      <div id="s-near"></div>
+    </div>
+    <h3>Add your own <span class="hnote">any country</span></h3>
+    <form class="sfadd" id="s-add">
+      <input id="s-mhz" inputmode="decimal" placeholder="MHz" aria-label="Frequency in MHz" style="width:90px" required>
+      <input id="s-name" placeholder="Name" aria-label="Name" maxlength="60" style="flex:1 1 150px" required>
+      <select id="s-kind" aria-label="Kind"><option value="police">Police</option><option value="fire">Fire</option><option value="ems">EMS</option><option value="other">Other</option></select>
+      <button class="ovbtn" type="submit">Add</button>
+      <label class="ovbtn" style="cursor:pointer">Import CSV<input type="file" id="s-csv" accept=".csv,text/csv,text/plain" style="position:absolute;width:1px;height:1px;opacity:0"></label>
+      <span class="sfmsg" id="s-addmsg"></span>
+    </form>
+    <p class="mutedc mfoot">"Heard" means a signal was seen on that frequency during a sweep. A neighbouring agency on the same frequency counts too, and short calls between sweeps are missed. Following catches calls sweeps miss, except the first moment of each and calls on two channels at once. Only analog channels can be played: digital (P25, DMR, NXDN), trunked and encrypted systems can't. US channels come from FCC licences, which list what an agency may use, not always what it does use. Rules on listening differ by place.</p>
+  </div>
+</div>
+<div class="bdlgback" id="recdlg" hidden role="dialog" aria-modal="true" aria-labelledby="recdlg-t">
+  <div class="bdlg">
+    <div class="bdlg-h"><h3 id="recdlg-t">Recordings</h3><button class="bdlg-x" data-rdx aria-label="Close">✕</button></div>
+    <div class="recsec">
+      <div>
+        <h4>Scheduled</h4>
+        <table class="rtab"><thead><tr><th>What</th><th>Frequency</th><th>When (your time)</th><th>Next</th><th></th></tr></thead><tbody id="rec-list"></tbody></table>
+      </div>
+      <div>
+        <h4>Add</h4>
+        <div class="presetbtns" id="rec-presets"></div>
+        <div class="recrow" style="margin-top:8px">
+          <label>Name<input id="r-label" maxlength="80" placeholder="Boston fax"></label>
+          <label>Frequency<span class="unit" style="display:flex;gap:4px;align-items:center"><input id="r-mhz" inputmode="decimal" style="width:100px" placeholder="6.3386"> MHz</span></label>
+          <label>Mode<select id="r-mode"><option value="usb">SSB upper (USB)</option><option value="nfm">FM voice</option><option value="am">AM</option><option value="lsb">SSB lower</option><option value="wfm">FM broadcast</option><option value="iq">Raw I/Q</option></select></label>
+          <label>Decode<select id="r-dec"><option value="wefax">Weather fax</option><option value="sstv">SSTV</option><option value="auto">Fax or SSTV</option><option value="">Nothing</option></select></label>
+          <label>Every day at (your time)<input id="r-time" type="time" value="12:00"><span class="mutedc" id="r-utc" title="Broadcast schedules are published in UTC"></span></label>
+          <label>For<span class="unit" style="display:flex;gap:4px;align-items:center"><input id="r-min" type="number" min="1" max="240" value="20" style="width:64px"> min</span></label>
+          <button class="ovbtn go" id="r-add">Add</button>
+        </div>
+        <div class="mutedc" id="r-note" style="font-size:12px;margin-top:6px">Fax is upper sideband with the dial 1.9 kHz below the published frequency (the presets do that for you). HF needs an HF-capable receiver.</div>
+      </div>
+      <div>
+        <h4>Weather satellites</h4>
+        <div class="recrow">
+          <label class="lchk"><input type="checkbox" id="s-on"> Record Meteor-M passes automatically (137.9 MHz)</label>
+          <label>Latitude<input id="s-lat" inputmode="decimal" style="width:90px" placeholder="e.g. 51.48"></label>
+          <label>Longitude<input id="s-lon" inputmode="decimal" style="width:90px" placeholder="e.g. -0.01"></label>
+          <label>Lowest peak elevation<span class="unit" style="display:flex;gap:4px;align-items:center"><input id="s-el" type="number" min="5" max="80" value="25" style="width:60px">°</span></label>
+          <button class="ovbtn" id="s-save">Save</button>
+        </div>
+        <div class="mutedc" id="s-note" style="font-size:12px;margin-top:6px"></div>
+        <table class="rtab" style="margin-top:6px"><thead><tr><th>Satellite</th><th>Rises</th><th>Highest</th><th>Sets</th><th>Path</th></tr></thead><tbody id="s-passes"></tbody></table>
+      </div>
+      <div>
+        <h4>Raw recordings</h4>
+        <table class="rtab"><thead><tr><th>When</th><th>What</th><th>Length</th><th>State</th><th></th></tr></thead><tbody id="bb-list"></tbody></table>
+      </div>
+      <div class="bdlg-msg" id="rec-msg" role="status"></div>
+    </div>
+  </div>
+</div>
+<div class="bdlgback" id="banddlg" hidden role="dialog" aria-modal="true" aria-labelledby="banddlg-t">
+  <div class="bdlg">
+    <div class="bdlg-h"><h3 id="banddlg-t">Bands to scan</h3><button class="bdlg-x" data-bdx aria-label="Close">✕</button></div>
+    <div id="bdlg-rx" class="bdlg-rx"></div>
+    <div class="bdlg-f">
+      <input id="bdlg-q" type="search" placeholder="Search bands: aircraft, weather, 433, meters…" autocomplete="off">
+      <div class="seg xs" id="bdlg-region" role="group" aria-label="Region"><button data-r="all">All</button><button data-r="US">US</button><button data-r="EU">EU</button></div>
+      <label class="bdlg-only"><input type="checkbox" id="bdlg-on"> Only bands being scanned</label>
+    </div>
+    <div class="bdlg-f bdlg-f2">
+      <label class="bdlg-sel">Show bands<select id="bdlg-rxf"><option value="">any receiver here can tune</option></select></label>
+      <label class="bdlg-sel">Antenna<select id="bdlg-fit"><option value="">any fit</option><option value="ok">suits it or usable</option><option value="good">suits it</option></select></label>
+      <label class="bdlg-only"><input type="checkbox" id="bdlg-all"> Include bands nothing here can tune</label>
+    </div>
+    <div id="bdlg-list" class="bdlg-list"></div>
+    <details class="bdlg-add" id="bdlg-add"><summary><b>+ Your own range</b> <span class="mutedc">· scan any frequencies a receiver here can tune</span></summary>
+      <div class="bdlg-form">
+        <label>Name<input id="cr-label" maxlength="40" placeholder="e.g. Baby monitor"></label>
+        <label>From<span class="unit"><input id="cr-lo" inputmode="decimal" placeholder="462.0"> MHz</span></label>
+        <label>To<span class="unit"><input id="cr-hi" inputmode="decimal" placeholder="463.5"> MHz</span></label>
+        <label>Scan with<select id="cr-rx"></select></label>
+        <button class="ovbtn go" id="cr-add">Add range</button>
+      </div>
+      <div class="mutedc bdlg-hint" id="cr-hint">Resolution is picked from the width (about 2000 points across the range). Each receiver sweeps one band at a time, so every band you add lengthens its cycle.</div>
+    </details>
+    <div class="bdlg-msg" id="bdlg-msg" role="status"></div>
+  </div>
+</div>
+
 <div id="panel-wifi" class="bandblk" data-band="wifi">
 <section>
   <h2>Wi-Fi 2.4 GHz · live spectrum <span class="hnote">last 40 s · blue = average, red = peak</span></h2>
@@ -424,6 +806,7 @@ body.fsmode .chanbar{position:fixed;top:0;left:0;right:0;margin:0;z-index:20;bac
   </div>
   <h3 style="margin:14px 0 6px">Networks heard by the radio <span class="mutedc" style="font-weight:400">· the ESP32-C5's own Wi-Fi receiver, checksum-verified</span></h3>
   <div id="net-wifi"><span class="mutedc">waiting for the first survey…</span></div>
+  <details id="netmgr-wrap" style="margin-top:10px"><summary><b>Your networks</b> <span class="mutedc">· which APs and SSIDs are yours, names, and labels for neighbours</span></summary><div id="netmgr"><span class="mutedc">waiting for the first survey…</span></div></details>
   <div id="net-zigbee"></div>
 </section>
 </div>
@@ -564,12 +947,19 @@ body.fsmode .chanbar{position:fixed;top:0;left:0;right:0;margin:0;z-index:20;bac
 </section>
 </div>
 
+<!--GENERIC_PANELS-->
 <div class="selbar" id="selbar"><button class="zoom" data-a="zoom">Zoom</button><button class="iq" data-a="iq" title="Dwell on this range and collect raw I/Q captures: bursts are measured, classified and decoded, and the samples saved as SigMF">Capture I/Q</button><button class="go" data-a="scan">Scan only this range</button><button data-a="cancel">Cancel</button></div>
 <p class="note">Drag across any spectrum or waterfall to select a frequency range, then zoom into it or tell the scanner to sweep only that range (finer resolution, everything else paused). Levels are relative dB from an ESP32 running ESP-SDR at a fixed gain: good for comparing channels and spotting changes over time, not absolute dBm. The scanner Pi's own Wi-Fi traffic shows up on whichever channel it is connected to. Channels 1–13 overlap: each is 20 MHz wide but centres are only 5 MHz apart. In the DECT and cellular views, spikes the ESP32 makes itself (its tuning point and 40 MHz crystal harmonics) are smoothed out.</p>
 </main>
 
+<script>var AIRSCAN_GENERIC = /*GENERIC_JSON*/[];</script>
 <script>
 const $ = s => document.querySelector(s);
+// Polling only while the page is visible: a tab left open in the background would otherwise keep the Pi busy
+// rebuilding charts nobody sees. Coming back refreshes everything at once.
+const POLLS = [];
+const every = (fn, ms) => { POLLS.push(fn); return setInterval(() => { if (!document.hidden) fn(); }, ms); };
+document.addEventListener("visibilitychange", () => { if (!document.hidden) POLLS.forEach((fn, i) => setTimeout(fn, 50 * i)); });
 const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
 let META = null, RANGE = 3600, KIND = "max";
 const ALL_CH = Array.from({length:13}, (_,i)=>i+1);
@@ -586,7 +976,7 @@ const UNII5 = [["UNII-1",36,48],["UNII-2A",52,64],["UNII-2C",100,144],["UNII-3",
 const BLOCK5 = {40: [36,44,52,60,100,108,116,124,132,140,149,157,165,173].map(a => [a, a+4]),
                 80: [[36,48],[52,64],[100,112],[116,128],[132,144],[149,161],[165,177]], 160: [[36,64],[100,128],[149,177]]};
 const k5 = c => "w" + c, code5 = c => String(1000 + c);
-const isChKey = c => ALL_CH.includes(c) || EXTRA.includes(c) || /^d(eu|us)\d$/.test(c) || /^c:/.test(c) || /^w\d+$/.test(c);
+const isChKey = c => ALL_CH.includes(c) || EXTRA.includes(c) || /^d(eu|us)\d$/.test(c) || /^c:/.test(c) || /^w\d+$/.test(c) || /^r\d+$/.test(c);
 const PANEL_OF = {dect_us:"dect", dect_eu:"dect", n41:"n41"};
 const PANELS = ["wifi5", "dect", "n41"];
 const REGION_KEY = {101:"dect_eu", 102:"dect_us", 141:"n41"};   // metric code -> toggle key
@@ -595,19 +985,17 @@ const PRESETS = {us:[1,6,11], eu:[1,5,9,13], all:ALL_CH, none:[]};
 let ENABLED = new Set(PRESETS.us);
 try { const v = JSON.parse(localStorage.getItem("airscan.channels"));
   if (Array.isArray(v)) ENABLED = new Set(v.flatMap(c => c === "dect" ? ["dect_us","dect_eu"] : [c]).filter(isChKey)); } catch(e) {}
-let BANDS_ON = new Set(["wifi"]);
-try { const v = JSON.parse(localStorage.getItem("airscan.bands"));
-  if (Array.isArray(v) && v.length) BANDS_ON = new Set(v.filter(b => BANDS.some(x => x.id === b)));
-  else { if (ENABLED.has("dect_us") || ENABLED.has("dect_eu")) BANDS_ON.add("dect"); if (ENABLED.has("n41")) BANDS_ON.add("n41"); } } catch(e) {}
-const saveBands = () => { try { localStorage.setItem("airscan.bands", JSON.stringify([...BANDS_ON])); } catch(e) {} };
+// Which bands have their full charts open (per browser). The page opens on the band cards; charts open from a card.
+let BANDS_ON = new Set(), BANDS_SAVED = null;
+try { const v = JSON.parse(localStorage.getItem("airscan.charts")); if (Array.isArray(v)) { BANDS_SAVED = v; BANDS_ON = new Set(v.filter(b => BANDS.some(x => x.id === b))); } } catch(e) {}
+const saveBands = () => { try { localStorage.setItem("airscan.charts", JSON.stringify([...BANDS_ON])); } catch(e) {} };
 // n41 carriers the viewer added (from the phone's ARFCN), kept per browser
 let N41C = []; try { const v = JSON.parse(localStorage.getItem("airscan.n41")); if (Array.isArray(v)) N41C = v.filter(c => c && c.id && c.lo < c.hi); } catch(e) {}
 const saveN41 = () => { try { localStorage.setItem("airscan.n41", JSON.stringify(N41C)); } catch(e) {} };
 const saveCh = () => { try { localStorage.setItem("airscan.channels", JSON.stringify([...ENABLED])); } catch(e) {} };
 const enabledList = () => ALL_CH.filter(c => ENABLED.has(c));
 let W5 = "80"; try { const w = localStorage.getItem("airscan.w5"); if (["20","40","80","160"].includes(w)) W5 = w; } catch(e) {}
-// 5 GHz channels start with your APs' primaries selected (from the UniFi snapshot), once
-try { if (!localStorage.getItem("airscan.ch5init")) { [36, 108, 149].forEach(c => ENABLED.add(k5(c))); localStorage.setItem("airscan.ch5init", "1"); localStorage.setItem("airscan.channels", JSON.stringify([...ENABLED])); } } catch(e) {}
+// 5 GHz channels start with your APs' channels selected, once the radio has heard them (initCh5)
 const enabled5 = () => CH5.filter(c => ENABLED.has(k5(c)));
 function span5(c){                     // the W5-wide channel block that contains 20 MHz channel c
   if (W5 === "20") return [c, c];
@@ -635,13 +1023,25 @@ const N41_COLORS = ["#0369a1", "#0891b2", "#1d4ed8", "#0f766e", "#4338ca"];
 const n41Color = (id, i) => PAL["c:" + id] || (PAL["c:" + id] = N41_COLORS[i % N41_COLORS.length]);
 const LABEL = {dect_eu:"EU DECT", dect_us:"US DECT 6.0", n41:"Cell n41", 101:"EU DECT", 102:"US DECT 6.0", 141:"Cell n41", 900:"Focus range"};
 for (const c of CH5) { LABEL[k5(c)] = LABEL[code5(c)] = "5G ch " + c; }
+// Bands added by receiver plugins (433/868/915 MHz ISM, ADS-B, ...): the server writes their panels into the page
+// (web.py generic_panels) and lists them in AIRSCAN_GENERIC; everything else treats them like the built-in bands.
+const GENERIC = new Set();
+for (const g of AIRSCAN_GENERIC) {
+  GENERIC.add(g.id); PANELS.push(g.id); PAL[g.id] = g.color || "#64748b";
+  BANDS.push({id: g.id, label: g.short, color: PAL[g.id], title: `${g.label}, ${g.f_lo}–${g.f_hi} MHz`});
+  for (const [code, rg] of Object.entries(g.regions || {})) {
+    const k = "r" + code; REGION_KEY[code] = k; PANEL_OF[k] = g.id; EXTRA.push(k); PAL[k] = PAL[code] = PAL[g.id]; LABEL[k] = LABEL[code] = rg[0];
+    if (![...ENABLED].some(x => /^r\d+$/.test(x))) ENABLED.add(k);
+  }
+  if (BANDS_SAVED && BANDS_SAVED.includes(g.id)) BANDS_ON.add(g.id);
+}
 const keyLabel = k => LABEL[k] || ("Ch " + k);
 const isDark = () => getComputedStyle(document.body).backgroundColor.match(/\d+/g).slice(0,3).reduce((a,b)=>a+ +b,0) < 300;
 const rgba = (hex, a=1) => `rgba(${parseInt(hex.slice(1,3),16)},${parseInt(hex.slice(3,5),16)},${parseInt(hex.slice(5,7),16)},${a})`;
 const colorOf = (k, a=1) => rgba(PAL[k], a);
 const inkOf = k => { const h = PAL[k]; const L = 0.299*parseInt(h.slice(1,3),16) + 0.587*parseInt(h.slice(3,5),16) + 0.114*parseInt(h.slice(5,7),16); return L > 150 ? "#111" : "#fff"; };
 
-function dec(b64){ const s = atob(b64), a = new Float32Array(s.length); for (let i=0;i<s.length;i++) a[i]=s.charCodeAt(i)/2; return a; }
+function dec(b64){ const s = atob(b64), a = new Float32Array(s.length); for (let i=0;i<s.length;i++){ const q = s.charCodeAt(i); a[i] = q === 255 ? NaN : q/2; } return a; }   // 255: no data (a survey row where only some bands were swept)
 const fmtT = t => new Date(t*1000).toLocaleTimeString([], {hour:"2-digit", minute:"2-digit", second: RANGE<=3600 ? "2-digit" : undefined, hour12:false});
 const fmtD = t => new Date(t*1000).toLocaleString([], {weekday:"short", hour:"2-digit", minute:"2-digit", hour12:false});
 
@@ -665,6 +1065,13 @@ function ramp(x){
 
 const PAD = {l:62, r:10, t:8, b:22};
 const bandOf = name => META && META.bands ? META.bands[name] : null;
+// Why a band's chart is empty: nobody sweeps it, or its receiver hasn't swept it yet in this window
+function emptyWhy(name, fallback){
+  if (!META || name === "focus") return fallback;
+  const a = (META.assign || {})[name], r = a && (META.receivers || {})[a];
+  if (!a) return `${(bandOf(name) || {}).short || name} isn't being scanned: Choose bands… to give it a receiver`;
+  return r ? `${fallback} · swept by the ${r.name}` : fallback;
+}
 // approx dBm where the modem layer has calibrated the band (see /api/meta bands[].dbm_cal), else relative dB
 const dbmOff = b => { const B = bandOf(b); return B && B.dbm_offset != null ? B.dbm_offset : null; };
 const lv = (b, v) => dbmOff(b) == null ? v : v + dbmOff(b);
@@ -715,7 +1122,7 @@ function marksFor(name){
   if (name === "n41") return n41Carriers().filter(c => ENABLED.has("c:" + c.id)).map(c => ({key: "c:" + c.id, label: c.label, lo: c.lo, hi: c.hi}));
   const B = bandOf(name); if (!B || !B.regions) return [];
   if (name === "focus") return [];
-  const pad = name === "dect" ? 1 : 4;   // regions are the measured cores; show the nominal band edges
+  const pad = name === "dect" ? 1 : GENERIC.has(name) ? 0 : 4;   // regions are the measured cores; show the nominal band edges
   return Object.entries(B.regions).filter(([code]) => ENABLED.has(REGION_KEY[code]))
     .map(([code, r]) => ({key: +code, label: r[0], lo: r[1]-pad, hi: r[2]+pad}));
 }
@@ -753,7 +1160,7 @@ function drawSpec(name, cv){
   const x0 = PAD.l, x1 = w-PAD.r, y0 = PAD.t, y1 = h-PAD.b;
   const B = B0 ? viewOf(name, B0) : null;
   updateZoomChip(c, name, B);
-  if (!B || !L || !L.mean_avg) { g.fillStyle = css("--muted"); g.textAlign="center"; g.font="12px system-ui"; g.fillText("waiting for the first sweep…", (x0+x1)/2, (y0+y1)/2); return; }
+  if (!B || !L || !L.mean_avg) { g.fillStyle = css("--muted"); g.textAlign="center"; g.font="12px system-ui"; g.fillText(emptyWhy(name, "waiting for the first sweep…"), (x0+x1)/2, (y0+y1)/2); return; }
   const meanAll = dec(L.mean_avg), mxAll = dec(L.max_hold);
   const i0 = Math.max(0, Math.floor((B.win[0]-B0.f_lo)/B0.step)), i1 = Math.min(meanAll.length-1, Math.ceil((B.win[1]-B0.f_lo)/B0.step));
   const mean = meanAll.slice(i0, i1+1), mx = mxAll.slice(i0, i1+1);
@@ -791,6 +1198,7 @@ function drawSpec(name, cv){
   };
   c.onmouseleave = () => tip.style.display="none";
   enableSelect(c, name, B, x0, x1);
+  if (!compact) tagHook(c, name);
 }
 
 // ---------- waterfall (any band) ----------
@@ -803,9 +1211,9 @@ function drawWF(name){
   updateZoomChip(c, name, B);
   g.fillStyle = css("--grid"); g.fillRect(x0, y0, x1-x0, y1-y0);
   if (B) freqAxis(g, B, h, x0, x1);
-  if (!B || !WF || !WF.rows.length) { g.fillStyle = css("--muted"); g.textAlign="center"; g.font="12px system-ui"; g.fillText("no data yet in this range", (x0+x1)/2, (y0+y1)/2); return; }
+  if (!B || !WF || !WF.rows.length) { g.fillStyle = css("--muted"); g.textAlign="center"; g.font="12px system-ui"; g.fillText(emptyWhy(name, "no sweeps in this window yet"), (x0+x1)/2, (y0+y1)/2); return; }
   const rows = WF.rows.map(r => [r[0], r[1], dec(r[2])]);
-  const vals = rows.flatMap(r => Array.from(r[2])).sort((a,b)=>a-b);
+  const vals = rows.flatMap(r => Array.from(r[2])).filter(Number.isFinite).sort((a,b)=>a-b);
   const lo = vals[Math.floor(vals.length*.02)], hi = vals[Math.floor(vals.length*.998)];
   const n = rows[0][2].length;
   const i0 = Math.max(0, Math.floor((B.win[0]-B0.f_lo)/B0.step)), i1 = Math.min(n-1, Math.ceil((B.win[1]-B0.f_lo)/B0.step));
@@ -813,7 +1221,8 @@ function drawWF(name){
   const og = off.getContext("2d"), id = og.createImageData(n, rows.length);
   rows.forEach((r, k) => {
     const yy = rows.length-1-k;
-    for (let i=0;i<n;i++){ const [R,G,Bc] = ramp((r[2][i]-lo)/(hi-lo)); const p = (yy*n+i)*4; id.data[p]=R; id.data[p+1]=G; id.data[p+2]=Bc; id.data[p+3]=255; }
+    for (let i=0;i<n;i++){ const p = (yy*n+i)*4; if (!Number.isFinite(r[2][i])) { id.data[p+3] = 0; continue; }
+      const [R,G,Bc] = ramp((r[2][i]-lo)/(hi-lo)); id.data[p]=R; id.data[p+1]=G; id.data[p+2]=Bc; id.data[p+3]=255; }
   });
   og.putImageData(id, 0, 0);
   g.imageSmoothingEnabled = false;
@@ -931,7 +1340,7 @@ function drawWF(name){
     if (row && (!HOV || HOV[0] !== row[0])) setHover(row[0], row[1]);
     const ok = row && t - row[0] <= Math.max(maxGap, row[1]-row[0]);
     tip.style.display="block"; tip.style.left = Math.min(mx+12, w-230)+"px"; tip.style.top = Math.max(my-30, 0)+"px";
-    tip.textContent = `${fmtD(t)} · ${fAt(B0,i).toFixed(B.step < 0.1 ? 3 : 1)} MHz · ${ok && row[2][i] != null ? lv(name, row[2][i]).toFixed(1) + " " + unit(name) : "no data"}`;
+    tip.textContent = `${fmtD(t)} · ${fAt(B0,i).toFixed(B.step < 0.1 ? 3 : 1)} MHz · ${ok && Number.isFinite(row[2][i]) ? lv(name, row[2][i]).toFixed(1) + " " + unit(name) : "no data"}`;
     // dwell over a detection box for ~1 s -> details popup
     const hit = drawnBoxes.filter(q => mx >= q.xa - 2 && mx <= q.xb + 2 && my >= q.ya - 2 && my <= q.yb + 2).sort((a,b) => (a.xb-a.xa) - (b.xb-b.xa))[0];
     const k = hit ? boxKey(hit.d) + hit.d.t0 : null;
@@ -940,7 +1349,8 @@ function drawWF(name){
       if (hit) popTimer = setTimeout(() => { tip.style.display = "none"; showPop(c, detDetailsHTML(hit.d), hit.d.color, mx, my); }, 900);
     }
   };
-  c.onmouseleave = () => { tip.style.display="none"; hidePop(c); clearHover(); c.style.cursor = ""; };
+  c.onmouseleave = e => { tip.style.display="none"; clearHover(); c.style.cursor = "";
+    if (!(e.relatedTarget && e.relatedTarget.closest && e.relatedTarget.closest(".detpop"))) hidePop(c); };
   evHook(c, (mx, my) => my >= y0 && my <= y1 && mx <= x1 ? WF.t1 - (my - y0) / (y1 - y0) * (WF.t1 - WF.t0) : null);
   drawHoverLines();
 }
@@ -981,7 +1391,7 @@ $("#qbtn").addEventListener("click", async () => {
   } catch(e) { $("#qbanner").hidden = false; $("#qbanner").textContent = "Couldn't turn the radio off: " + e.message; }
   b.disabled = false; b.textContent = "Turn off";
 });
-setInterval(showQuietBanner, 15000); showQuietBanner();
+every(showQuietBanner, 15000); showQuietBanner();
 
 // ---------- drag-to-select, zoom and focus scan ----------
 let SEL = null, DRAG = null;
@@ -1113,14 +1523,18 @@ function drawBoxes(g, name, B, WF, T, x0, x1, y0, y1){
 }
 function detDetailsHTML(d){
   const span = d.t0 && d.t1 ? `<br><span class="mutedc">seen ${fmtD(d.t0)} – ${fmtD(d.t1)}${d.chunks ? ` (${d.chunks} × ${Math.round((d.t1 - d.t0) / d.chunks / 60)} min windows)` : ""}</span>` : "";
-  return `<b>${esc(d.label)}</b> <span class="conf ${d.confidence}">${d.confidence === "radio" ? "radio ✓" : d.confidence}</span><br>${fmtF(d.lo, d.hi)}${span}<div style="margin-top:4px">${esc(d.evidence)}</div>`;
+  return `<b>${esc(d.label)}</b> <span class="conf ${d.confidence}">${d.confidence === "radio" ? "radio ✓" : d.confidence === "decoded" ? "decoded ✓" : d.confidence}</span><br>${fmtF(d.lo, d.hi)}${span}<div style="margin-top:4px">${esc(d.evidence)}</div>${d.media ? `<div style="margin-top:6px">${MEDIA_ICON[d.media.type]} ${esc(d.media.label)} · ${esc(d.media.what)} ${playBtn(d.media)}</div>` : ""}`;
 }
 let popTimer = null, popKey = null;
 function showPop(c, html, color, px, py){
   let pop = c.parentElement.querySelector(".detpop");
   if (!pop) { pop = document.createElement("div"); pop.className = "detpop"; c.parentElement.appendChild(pop); }
   pop.style.setProperty("--cc", color); pop.innerHTML = html; pop.style.display = "block";
-  const w = c.clientWidth; pop.style.left = Math.min(px + 14, w - pop.offsetWidth - 4) + "px"; pop.style.top = Math.max(py - 10, 0) + "px";
+  pop.classList.add("live");                                  // its ▶ and links can be clicked
+  pop.onmouseleave = e => { if (!c._tagPinned && e.relatedTarget !== c) hidePop(c); };
+  const w = c.clientWidth, ph = pop.offsetHeight;
+  pop.style.left = Math.max(0, Math.min(px + 14, w - pop.offsetWidth - 4)) + "px";
+  pop.style.top = (py - 10 + ph > c.clientHeight + 30 ? Math.max(0, py - ph - 24) : Math.max(py - 10, 0)) + "px";   // above it near the bottom
 }
 function hidePop(c){ const pop = c.parentElement.querySelector(".detpop"); if (pop) pop.style.display = "none"; clearTimeout(popTimer); popKey = null; }
 
@@ -1163,6 +1577,19 @@ function updateTimeChip(c){ updateTwinBar(); }
 // ---------- what's on the air ----------
 let CLS = {}, RAW = null, BLE = null, HILITE = null, AIRF = null;
 const esc = t => String(t ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+// A detection's media tag (media.py): what it carries and how to play or decode it
+const MEDIA_ICON = {audio: "♪", pictures: "▣", video: "📺"};
+function playBtn(md, cls){
+  if (!md || !md.playable) return md && md.type === "video" ? `<span class="mtag video" title="${esc(md.what)}">TV</span>` : "";
+  const txt = md.mode === "iq" ? "Record pass" : md.decoder ? (md.decoder === "wefax" ? "▶ Fax" : "▶ SSTV") : "▶ Listen";
+  return `<button class="${cls || "playb"}" data-play="${md.mhz}" data-mode="${md.mode || "auto"}" data-dec="${md.decoder || ""}" title="${esc(md.label)} · ${esc(md.what)}${md.decoder && md.mode !== "iq" ? " · plays and decodes the pictures" : ""}">${txt}</button>`;
+}
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-play]"); if (!b) return;
+  e.stopPropagation();
+  if (b.dataset.mode === "iq") { openRecDlg(); return; }
+  listenStart(+b.dataset.play, b.dataset.mode, false, b.dataset.dec || null);
+}, true);
 const fmtF = (lo, hi) => (hi - lo) < 3 ? `${((lo+hi)/2).toFixed(1)} MHz` : `${lo.toFixed(0)}–${hi.toFixed(0)} MHz`;
 function drawHilite(g, name, B, x0, x1, y0, y1){
   if (!HILITE || HILITE.band !== name) return;
@@ -1171,22 +1598,79 @@ function drawHilite(g, name, B, x0, x1, y0, y1){
   g.strokeRect(xa, y0+1, Math.max(3, xb-xa), y1-y0-2); g.restore();
 }
 // Small tags for narrow detections on a band's spectrum.
+const KIND_TAG = {ble_adv: "BLE", zigbee: "ZB", cw: "CW", dect: "DECT", unknown_burst: "?", wifi: "Wi-Fi", known: "•"};
 function drawDetTags(g, name, B, x0, x1, y0, y1){
-  const C = CLS[name]; if (!C) return;
+  const C = CLS[name], cv = g.canvas; cv._tags = [];
+  if (!C) return;
   g.save(); g.font = "600 10px system-ui"; g.textAlign = "center";
-  let lastX = -1e9;
-  for (const d of C.detections) {
+  const levels = [];                                           // right edge of the last tag on each row
+  for (const d of [...C.detections].sort((a, b) => a.center - b.center)) {
     if (d.hi - d.lo > 3 || d.kind === "spur") continue;
-    if (d.center < B.f_lo || d.center > B.f_lo + spanOf(B)) continue;
-    const x = fX(B, d.center, x0, x1); if (x - lastX < 28) continue; lastX = x;
-    const t = {ble_adv: "BLE", zigbee: "ZB?", cw: "CW", dect: "DECT", unknown_burst: "?"}[d.kind] || "";
-    if (!t) continue;
-    const tw = g.measureText(t).width + 8, y = y1 - 30;
+    if (d.center < B.win[0] || d.center > B.win[1]) continue;
+    const t = d.media ? {audio: "♪", pictures: "IMG", video: "TV"}[d.media.type] : KIND_TAG[d.kind] || "•";
+    const x = fX(B, d.center, x0, x1), tw = Math.max(16, g.measureText(t).width + 8);
+    let lvl = levels.findIndex(r => x - tw / 2 > r + 2); if (lvl < 0) { if (levels.length >= 3) continue; lvl = levels.length; levels.push(0); }
+    levels[lvl] = x + tw / 2;
+    const y = y1 - 30 - lvl * 17;
     g.fillStyle = d.color; g.beginPath(); g.roundRect ? g.roundRect(x - tw/2, y, tw, 14, 7) : g.rect(x - tw/2, y, tw, 14); g.fill();
     g.fillStyle = "#fff"; g.fillText(t, x, y + 10);
+    cv._tags.push({xa: x - tw/2, xb: x + tw/2, ya: y, yb: y + 14, d: {...d, band: d.band || name}});
   }
   g.restore();
 }
+// Hover a tag on a spectrum: the signal's details (with ▶ for audio). Click: pin it, highlight it everywhere and keep
+// the card open; "In the list" scrolls to it in the band's detection list.
+function tagAt(c, x, y){ return (c._tags || []).find(t => x >= t.xa - 3 && x <= t.xb + 3 && y >= t.ya - 3 && y <= t.yb + 3); }
+function tagPop(c, t, x, y, pinned){
+  const d = t.d;
+  showPop(c, detDetailsHTML(d) + `<div class="popact"><button class="playb" data-detlist="${esc(d.band)}" data-key="${esc(boxKey(d))}">In the list</button>${pinned ? `<span class="mutedc">click the tag again to unpin</span>` : `<span class="mutedc">click to pin</span>`}</div>`, d.color, x, y + 10);
+  const pop = c.parentElement.querySelector(".detpop");
+  pop.onmouseleave = e => { if (!c._tagPinned && e.relatedTarget !== c) { c._tagKey = null; hidePop(c); } };
+}
+function tagHook(c, name){
+  const mv = c.onmousemove, pd = c.onpointerdown, ml = c.onmouseleave;
+  c.onmousemove = e => {
+    if (DRAG) return mv && mv(e);
+    const r = c.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, t = tagAt(c, x, y);
+    if (t) {
+      tipOf(c).style.display = "none"; c.style.cursor = "pointer";
+      const k = boxKey(t.d);
+      if (c._tagKey !== k && !c._tagPinned) { c._tagKey = k; tagPop(c, t, t.xb, t.yb, false); }
+      return;
+    }
+    if (c.style.cursor === "pointer") c.style.cursor = "";
+    if (c._tagKey && !c._tagPinned) { c._tagKey = null; hidePop(c); }
+    mv && mv(e);
+  };
+  c.onpointerdown = e => {
+    const r = c.getBoundingClientRect(), t = e.button === 0 && tagAt(c, e.clientX - r.left, e.clientY - r.top);
+    if (t) {
+      e.preventDefault(); e.stopPropagation();
+      const k = boxKey(t.d), again = c._tagPinned && c._tagKey === k;
+      c._tagPinned = !again; c._tagKey = again ? null : k;
+      if (again) { hidePop(c); PIN = null; HILITE = null; renderAir(); redrawBand(t.d.band); return; }
+      PIN = {key: k, band: t.d.band, hl: {band: t.d.band, lo: t.d.lo, hi: t.d.hi, color: t.d.color}}; HILITE = PIN.hl;
+      renderAir(); redrawBand(t.d.band);
+      const c2 = $("#spec-" + name), t2 = c2 && (c2._tags || []).find(q => boxKey(q.d) === k);
+      if (c2 && t2) { c2._tagPinned = true; c2._tagKey = k; tagPop(c2, t2, t2.xb, t2.yb, true); }
+      return;
+    }
+    if (c._tagPinned) { c._tagPinned = false; c._tagKey = null; hidePop(c); }
+    pd && pd(e);
+  };
+  c.onmouseleave = e => {
+    if (e.relatedTarget && e.relatedTarget.closest && e.relatedTarget.closest(".detpop")) return;
+    if (!c._tagPinned) { c._tagKey = null; hidePop(c); }
+    ml && ml(e);
+  };
+}
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-detlist]"); if (!b) return;
+  const box = $("#dets-" + b.dataset.detlist); if (!box) return;
+  const row = [...box.querySelectorAll(".det")].find(r => r.dataset.key === b.dataset.key) || box;
+  row.scrollIntoView({behavior: "smooth", block: "center"});
+  row.classList.add("flash"); setTimeout(() => row.classList.remove("flash"), 1600);
+});
 function renderAir(){
   // ---- detections (all shown bands) ----
   const shown = bandsShown(), rank = {radio: -1, high: 0, likely: 1, possible: 2}, merged = new Map();
@@ -1210,9 +1694,9 @@ function renderAir(){
 function renderDetList(band, dets){
   if (AIRF && AIRF.band === band) dets = dets.filter(d => d.lo <= AIRF.f + 0.5 && d.hi >= AIRF.f - 0.5);
   const el = $("#dets-" + band); if (!el) return;
-  el.innerHTML = dets.length ? dets.map((d, i) => `<div class="det" data-i="${i}"><i style="background:${d.color}"></i>
-      <span><b>${esc(d.label)}</b> <span class="mutedc">· ${fmtF(d.lo, d.hi)}${d.band !== "wifi" ? " · " + esc(bandOf(d.band)?.label || d.band) : ""}</span></span>
-      <span class="conf ${d.confidence}" title="${d.confidence === "radio" ? "Confirmed by the ESP32-C5's own Wi-Fi receiver (decoded, checksum-verified beacons)" : ""}">${d.confidence === "radio" ? "radio ✓" : d.confidence}</span><small>seen ${fmtT(d.t0)}–${fmtT(d.t1)} · ${esc(d.evidence)}</small></div>`).join("")
+  el.innerHTML = dets.length ? dets.map((d, i) => `<div class="det" data-i="${i}" data-key="${esc(boxKey(d))}"><i style="background:${d.color}"></i>
+      <span><b>${esc(d.label)}</b>${d.media ? ` <span class="mtag ${d.media.type}" title="${esc(d.media.what)}">${MEDIA_ICON[d.media.type]} ${esc(d.media.label)}</span>` : ""} <span class="mutedc">· ${fmtF(d.lo, d.hi)}${d.src_band ? " · found in " + esc(bandOf(d.src_band)?.label || d.src_band) : d.band !== "wifi" ? " · " + esc(bandOf(d.band)?.label || d.band) : ""}</span> ${playBtn(d.media)}</span>
+      <span class="conf ${d.confidence}" title="${d.confidence === "radio" ? "Confirmed by the ESP32-C5's own Wi-Fi receiver (decoded, checksum-verified beacons)" : d.confidence === "decoded" ? "Decoded from the radio signal (rtl_433 or another listener), checksum-verified" : ""}">${d.confidence === "radio" ? "radio ✓" : d.confidence === "decoded" ? "decoded ✓" : d.confidence}</span><small>seen ${fmtT(d.t0)}–${fmtT(d.t1)} · ${esc(d.evidence)}</small></div>`).join("")
     : `<span class="mutedc">${AIRF && AIRF.band === band ? "nothing identified at this frequency" : TL[band] ? "nothing identified in this window" : "analysing…"}</span>`;
   el.querySelectorAll(".det").forEach(row => {
     const d = dets[+row.dataset.i];
@@ -1253,7 +1737,7 @@ function renderAirRest(){
         pk.map(p => `<tr><td>${fmtT(p.ts)}</td><td>${p.ch}</td><td>${esc(p.name || p.kind || p.vendor || p.pdu)}${p.name && (p.kind || p.vendor) ? ` <span class="mutedc">(${esc(p.kind || p.vendor)})</span>` : ""}<br><span class="mutedc">${esc(p.pdu)} · ${esc(p.addr)}${p.also_seen_by_scanner ? " · also heard by the BLE scanner" : ""}</span></td></tr>`).join("") + `</table>`;
     }
     $("#raw").innerHTML = h;
-    renderDecoded(R.decoded || null);
+    renderDecoded(R.decoded || null); renderDecodedGeneric(R.decoded || null);
   }
   // ---- BLE devices ----
   const B = BLE;
@@ -1334,6 +1818,19 @@ function renderDecoded(D){
     $("#dec-n41").innerHTML = x + invLine((D.inventory || {}).n41);
   }
 }
+function renderDecodedGeneric(D){
+  for (const b of GENERIC) {
+    const el = $("#dec-" + b); if (!el) continue;
+    const G = ((D || {}).bands || {})[b], devs = (((D || {}).devices || {})[b]) || [];
+    const dt = devs.length ? `<table class="tbl"><tr><th>decoded device</th><th>MHz</th><th>#</th><th>last</th></tr>` + devs.slice(0, 20).map(e =>
+      `<tr><td><b>${esc(e.model || "?")}</b>${e.id ? ` #${esc(e.id)}` : ""}<br><span class="mutedc">${esc(e.brief || "")}${e.rssi != null ? ` · RSSI ${e.rssi.toFixed(1)} dB` : ""} · ${esc(e.source)}</span></td>
+       <td>${e.freq.toFixed(3)}</td><td>${e.n}</td><td>${fmtT(e.last)}</td></tr>`).join("") + `</table>` : "";
+    if (!G || !G.captures) { el.innerHTML = dt + `<span class="mutedc">${devs.length ? "" : "nothing decoded yet; "}no raw captures in this band yet</span>`; continue; }
+    const outs = Object.entries(G.outputs || {});
+    el.innerHTML = dt + `<p class="decsum">${G.captures} capture(s), last ${fmtT(G.last)}.${outs.length ? " Decoded: " + outs.map(([k, n]) => `${esc(k)} <b>${n}</b>`).join(" · ") : " No plugin decoder for this band yet: bursts are measured and classified by shape."}</p>` +
+      invLine((D.inventory || {})[b]) + (G.errors ? `<div class="inv">${G.errors} capture(s) had decoder errors</div>` : "");
+  }
+}
 let MODEM = null;
 function renderModem(){
   const M = MODEM; if (!M) return;
@@ -1342,16 +1839,16 @@ function renderModem(){
     const box = $(el); if (!box) continue;
     const ns = M.networks.filter(n => n.band === band);
     if (!ns.length) { box.innerHTML = `<span class="mutedc">${M.last_survey ? "no networks heard in this window" : "waiting for the first radio survey (the C5 runs one every couple of minutes)"}</span>`; continue; }
-    const mine = ns.filter(n => n.ap), other = ns.filter(n => !n.ap);
-    const row = n => `<tr><td class="ssid"><b>${n.ssid ? esc(n.ssid) : '<span class="mutedc">(hidden)</span>'}</b><br><span class="mutedc" style="font-family:ui-monospace,monospace;font-size:11px">${esc(n.bssid)}</span></td>
-      <td>${n.ap ? `<span class="ap">${esc(n.ap)}</span>` : '<span class="mutedc">not yours</span>'}</td>
+    const mine = ns.filter(n => n.owner === "mine"), other = ns.filter(n => n.owner !== "mine");
+    const row = n => `<tr><td class="ssid"><b>${n.ssid ? esc(n.ssid) : '<span class="mutedc">(hidden)</span>'}</b>${n.ssid_name ? ` <span class="mutedc">· ${esc(n.ssid_name)}</span>` : ""}<br><span class="mutedc" style="font-family:ui-monospace,monospace;font-size:11px">${esc(n.bssid)}</span></td>
+      <td title="${esc(n.owner_why || "")}">${n.owner === "mine" ? `<span class="ap">${esc(n.ap_name || "your AP")}</span>` : n.ap_name ? `<span class="mutedc">${esc(n.ap_name)}</span>` : '<span class="mutedc">neighbour</span>'}</td>
       <td class="chw">ch ${n.channel}${n.width ? ` · ${n.width} MHz` : ""}${n.block && n.block[0] !== n.block[1] ? `<br><span class="mutedc">${n.block[0]}–${n.block[1]}</span>` : ""}${band === "5" && DFS5.has(n.channel) ? ' <span class="mutedc">DFS</span>' : ""}</td>
       <td class="chw">${n.rssi} dBm</td><td>${n.color >= 0 && n.color != null ? "#" + n.color : "–"}</td>
       <td title="${(n.client_list || []).map(c => c.addr + (c.label ? " · " + c.label : "") + " · " + c.rssi + " dBm").join("\n")}">${n.clients || 0}</td>
       <td class="mutedc" style="white-space:nowrap">${ago(n.last)}</td></tr>`;
     box.innerHTML = `<table class="tbl nettbl"><tr><th>network</th><th>AP</th><th>channel</th><th>signal</th><th>BSS colour</th><th>clients</th><th>heard</th></tr>` +
       [...mine, ...other].slice(0, 40).map(row).join("") + `</table>` +
-      `<div class="inv">${mine.length} of yours, ${other.length} others${M.last_survey ? ` · last survey ${ago(M.last_survey)}` : ""} · widths come from each AP's own beacon, so they're exact</div>`;
+      `<div class="inv">${mine.length} of yours, ${other.length} neighbours'${M.last_survey ? ` · last survey ${ago(M.last_survey)}` : ""} · widths come from each AP's own beacon, so they're exact · <a href="#netmgr" class="netmgr-open">which are yours?</a></div>`;
     if (band === "5" || band === "2.4") {
       const L = M.labels, chs = Object.values(L.by_channel).filter(e => band === "5" ? e.channel > 14 : e.channel <= 14);
       if (chs.length) {
@@ -1363,6 +1860,40 @@ function renderModem(){
       }
     }
   }
+}
+// ---- "Your networks": which APs and SSIDs are yours, their names, and labels for neighbours ----
+function myAP5(){ const O = MODEM && MODEM.owners; return O ? [...new Set(O.aps.filter(a => a.owner === "mine").flatMap(a => a.channels.filter(c => c > 14)))].sort((a, b) => a - b) : []; }
+async function netLabel(body){
+  try { const r = await fetch("/api/netlabel", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+        if (!r.ok) throw new Error(await r.text()); await refreshModem(); }
+  catch (e) { alert("Couldn't save: " + e.message); }
+}
+function renderNetMgr(){
+  const box = $("#netmgr"), O = MODEM && MODEM.owners; if (!box || !O) return;
+  if (box.contains(document.activeElement) && document.activeElement.tagName === "INPUT") return;   // don't redraw under the cursor
+  const own = (o, set) => `<select class="own" data-set="${set ? 1 : 0}"><option value="auto"${set ? "" : " selected"}>auto: ${o === "mine" ? "yours" : o === "mixed" ? "partly yours" : "neighbour"}</option>` +
+    `<option value="mine"${set && o === "mine" ? " selected" : ""}>yours</option><option value="neighbour"${set && o === "neighbour" ? " selected" : ""}>neighbour</option></select>`;
+  const pi = O.pi ? `The Pi is connected to <b>${esc(O.pi.ssid || O.pi.bssid)}</b>, so that network, every AP carrying it, and everything those APs broadcast count as yours.`
+    : `The Pi isn't on Wi-Fi (or the radio hasn't heard its AP yet), so nothing is marked as yours automatically: mark your networks below.`;
+  const aps = O.aps.slice(0, 60), ss = O.ssids.slice(0, 60);
+  box.innerHTML = `<p class="sub">${pi} Change anything here; "auto" goes back to what the scanner works out. Names are just for you (neighbours too).</p>
+  <h4 style="margin:10px 0 4px">Access points <span class="mutedc" style="font-weight:400;font-size:12px">· BSSIDs grouped by address: one AP broadcasts several</span></h4>
+  <table class="tbl"><tr><th>name</th><th>whose</th><th>SSIDs</th><th>channels</th><th>BSSIDs</th><th>signal</th></tr>` +
+    aps.map(a => `<tr data-kind="ap" data-key="${esc(a.ap_id)}" title="${esc(a.why)}"><td><input class="nm" value="${esc(a.name || "")}" placeholder="${esc(a.auto_name || (a.owner === "mine" ? "name it" : "label it"))}" maxlength="60"></td>
+      <td>${own(a.owner, a.set_by_you && a.owner)}${a.pi ? ' <span class="mutedc">· the Pi\'s</span>' : ""}</td><td>${a.ssids.map(esc).join(", ") || '<span class="mutedc">hidden</span>'}</td>
+      <td>${a.channels.join(", ")}</td><td class="mutedc" style="font-family:ui-monospace,monospace;font-size:11px">${a.bssids.slice(0, 3).map(esc).join("<br>")}${a.bssids.length > 3 ? `<br>+${a.bssids.length - 3} more` : ""}</td><td>${a.rssi ?? "–"} dBm</td></tr>`).join("") + `</table>
+  <h4 style="margin:14px 0 4px">Networks (SSIDs)</h4>
+  <table class="tbl"><tr><th>SSID</th><th>whose</th><th>label</th><th>APs</th><th>signal</th></tr>` +
+    ss.map(s => `<tr data-kind="ssid" data-key="${esc(s.ssid)}"><td><b>${esc(s.ssid)}</b>${s.pi ? ' <span class="mutedc">· the Pi\'s network</span>' : ""}</td><td>${own(s.owner, s.set_by_you)}</td>
+      <td><input class="nm" value="${esc(s.name || "")}" placeholder="label" maxlength="60"></td><td>${s.mine_aps ? `${s.mine_aps} yours` : ""}${s.mine_aps && s.aps > s.mine_aps ? " + " : ""}${s.aps > s.mine_aps ? `${s.aps - s.mine_aps} neighbour` : ""}</td><td>${s.rssi ?? "–"} dBm</td></tr>`).join("") + `</table>`;
+  box.querySelectorAll("tr[data-kind]").forEach(tr => {
+    const kind = tr.dataset.kind, key = tr.dataset.key;
+    tr.querySelector("select.own").onchange = e => netLabel({kind, key, owner: e.target.value});
+    const inp = tr.querySelector("input.nm");
+    const save = () => { if (inp.value !== inp.defaultValue) netLabel({kind, key, name: inp.value}); };
+    inp.onkeydown = e => { if (e.key === "Enter") inp.blur(); if (e.key === "Escape") { inp.value = inp.defaultValue; inp.blur(); } };
+    inp.onblur = save;
+  });
 }
 function renderZigbee(){
   const box = $("#net-zigbee"), Z = MODEM && MODEM.zigbee; if (!box || !Z || Z.error) return;
@@ -1378,7 +1909,16 @@ function renderZigbee(){
       : `<span class="mutedc">no 802.15.4 frames decoded in the last 6 h</span>`) +
     `<div class="inv">Frames per 802.15.4 channel (11–26): ${ed}<br>Last survey ${ago(Z.last_survey)} · only frames with a valid checksum count · traffic is encrypted, so this shows networks and devices, not what they say</div>`;
 }
-async function refreshModem(){ try { MODEM = await j(`/api/modem?${winQ()}`); renderModem(); renderZigbee(); } catch(e) {} }
+async function refreshModem(){ try { MODEM = await j(`/api/modem?${winQ()}`); renderModem(); renderZigbee(); renderNetMgr(); initCh5(); } catch(e) {} }
+function initCh5(){        // the first time your APs are known, start with their 5 GHz channels selected
+  try {
+    if (localStorage.getItem("airscan.ch5init")) return;
+    const cs = myAP5(); if (!cs.length) return;
+    cs.forEach(c => ENABLED.add(k5(c))); localStorage.setItem("airscan.ch5init", "1"); localStorage.setItem("airscan.channels", JSON.stringify([...ENABLED]));
+    if (typeof renderChips === "function") renderChips();
+  } catch(e) {}
+}
+document.addEventListener("click", e => { const a = e.target.closest && e.target.closest(".netmgr-open"); if (a) { e.preventDefault(); const d = $("#netmgr-wrap"); d.open = true; d.scrollIntoView({behavior: "smooth"}); } });
 async function refreshAir(){
   refreshModem(); if (!iqTimer) refreshIQ();
   try {
@@ -1564,10 +2104,11 @@ function drawPiNow(g, B, x0, x1, y0, y1){
 
 // ---------- noise floor trend ----------
 let TR = null;
-const trendKeys = () => [...(focusOn() ? ["900"] : []), ...enabledList().map(String), ...(BANDS_ON.has("wifi5") ? enabled5().map(code5) : []), ...(BANDS_ON.has("dect") ? ["102", "101"] : []), ...(BANDS_ON.has("n41") ? ["141"] : [])];
+const trendKeys = () => [...PANELS.filter(p => GENERIC.has(p) && BANDS_ON.has(p)).flatMap(trendKeysFor), ...(focusOn() ? ["900"] : []), ...enabledList().map(String), ...(BANDS_ON.has("wifi5") ? enabled5().map(code5) : []), ...(BANDS_ON.has("dect") ? ["102", "101"] : []), ...(BANDS_ON.has("n41") ? ["141"] : [])];
 const trendKeysFor = band => band === "wifi" ? enabledList().map(String) : band === "wifi5" ? enabled5().map(code5)
   : band === "dect" ? ["102", "101"]
-  : band === "n41" ? ["141"] : band === "focus" ? ["900"] : [];
+  : band === "n41" ? ["141"] : band === "focus" ? ["900"]
+  : Object.keys((bandOf(band) || {}).regions || {}).filter(c => ENABLED.has(REGION_KEY[c]));
 function drawTrend(){ for (const b of bandsShown()) drawTrendFor(b); }
 function drawTrendFor(band){
   const c = $("#trend-" + band); if (!c || c.closest("[hidden]")) return;
@@ -1622,6 +2163,16 @@ function drawCards(band, keys){
   }).join("");
 }
 
+// Hardware panel: a receiver's band pills, grouped (Survey, Sensors and meters, Aviation, ...), with region tags
+function bandPillGroups(opts){
+  const groups = [];
+  for (const o of opts) { let g = groups.find(x => x.name === (o.group || "Other")); if (!g) groups.push(g = {name: o.group || "Other", opts: []}); g.opts.push(o); }
+  const pill = o => `<button class="bpill${o.supported === "partial" ? " partial" : ""}" data-bandpill="${o.id}" aria-pressed="${o.on}" ${o.supported === "no" ? "disabled" : ""}
+    title="${esc((o.title ? o.title + " · " : "") + (o.range ? o.range + " · " : "") + (o.supported === "no" ? "Not supported: " : "") + (o.note || o.about || (o.on ? "Tap to stop scanning it here" : "Tap to scan it with this receiver")))}">${esc(o.label)}${o.supported === "partial" ? "<sup>½</sup>" : ""}${o.region ? `<small class="bregion">${esc(o.region)}</small>` : ""}</button>`;
+  return groups.length < 2 ? `<div class="bandpills">${groups.map(g => g.opts.map(pill).join("")).join("")}</div>`
+    : groups.map(g => `<div class="bpgroup"><div class="bpgname">${esc(g.name)} <small>${g.opts.filter(o => o.on).length || ""}</small></div><div class="bandpills">${g.opts.map(pill).join("")}</div></div>`).join("");
+}
+
 // ---------- toggles: band pills + channel pills for the band in view ----------
 let CTX = "wifi";
 function n41Carriers(){
@@ -1649,7 +2200,11 @@ function renderChips(){
       h += `<span class="ctxlbl">${n.replace("UNII-", "U")}</span>` + CH5.filter(c => c >= a && c <= b).map(c => chip(k5(c), c, DFS5.has(c) ? "dfs" : "",
         `5 GHz channel ${c} · ${FC5(c)} MHz · ${n}${DFS5.has(c) ? " · DFS (shared with radar)" : ""}`)).join("") + `<span class="chipsep" aria-hidden="true"></span>`;
     }
-    pre = `<button data-p="w5_seen" title="Channels the classifier found busy">Busy</button><button data-p="w5_aps" title="Your UniFi APs' 5 GHz primaries: 36, 108, 149">APs</button><button data-p="w5_none">None</button>`;
+    pre = `<button data-p="w5_seen" title="Channels the classifier found busy">Busy</button><button data-p="w5_aps" title="Your APs' 5 GHz channels, as the radio hears them">APs</button><button data-p="w5_none">None</button>`;
+  } else if (GENERIC.has(CTX)) {
+    const B = bandOf(CTX) || {};
+    h = `<span class="ctxlbl">${esc(B.short || CTX)}</span>` + Object.entries(B.regions || {}).map(([code, rg]) => chip("r" + code, esc(rg[0]), "extra", `${rg[0]} · ${rg[1]}–${rg[2]} MHz`)).join("") +
+      (B.about ? `<span class="mutedc ctxabout" title="${esc(B.about)}">${esc(B.about)}</span>` : "");
   } else if (CTX === "n41") {
     const cs = n41Carriers();
     h = `<span class="ctxlbl">n41</span>` + (cs.length ? cs.map(c => chip("c:" + c.id, esc(c.label), c.src === "detected" ? "extra" : "", `${c.src === "detected" ? "Detected by the classifier" : "Your carrier"} · ${c.lo.toFixed(1)}–${c.hi.toFixed(1)} MHz${c.src === "user" ? " · right-click to remove" : ""}`)).join("")
@@ -1680,7 +2235,7 @@ function computeCtx(){
   if (FS) return FS === "focus" ? "wifi" : FS;
   const top = $(".chanbar").getBoundingClientRect().bottom, bot = innerHeight;
   let best = null, area = 0;
-  for (const b of ["wifi", "wifi5", "dect", "n41"]) {
+  for (const b of ["wifi", ...PANELS]) {
     const el = $("#panel-" + b); if (!el || el.hidden) continue;
     const r = el.getBoundingClientRect(), v = Math.max(0, Math.min(r.bottom, bot) - Math.max(r.top, top));
     if (v > area) { area = v; best = b; }
@@ -1690,19 +2245,21 @@ function computeCtx(){
 let ctxRaf = 0;
 function syncCtx(){ cancelAnimationFrame(ctxRaf); ctxRaf = requestAnimationFrame(() => { const c = computeCtx(); if (c !== CTX) { CTX = c; renderChips(); } }); }
 window.addEventListener("scroll", syncCtx, {passive: true}); window.addEventListener("resize", syncCtx);
-$("#bands").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return;
-  const id = b.dataset.band, on = !BANDS_ON.has(id);
-  if (!on && BANDS_ON.size === 1) return;                    // keep at least one band on screen
+// Open or close a band's full charts (spectrum, waterfall, what's on the air, noise floor). A band whose panel isn't on
+// the page yet (a custom range added since it loaded) needs a reload to get one.
+function toggleCharts(id, on = !BANDS_ON.has(id)){
+  if (on && !$("#panel-" + id)) { BANDS_ON.add(id); saveBands(); location.reload(); return; }
   on ? BANDS_ON.add(id) : BANDS_ON.delete(id); saveBands();
   if (on) CTX = id;
-  redrawAll();
+  redrawAll(); renderOverview();
   if (on) {
     const panel = $("#panel-" + id).querySelector("section");
-    panel.style.setProperty("--cc", BANDS.find(x => x.id === id).color); panel.classList.remove("flash"); void panel.offsetWidth; panel.classList.add("flash");
+    panel.style.setProperty("--cc", (BANDS.find(x => x.id === id) || {}).color || "#64748b"); panel.classList.remove("flash"); void panel.offsetWidth; panel.classList.add("flash");
     panel.scrollIntoView({behavior: "smooth", block: "start"});
     refreshLive(); refreshHistory(); refreshAir();
   } else syncCtx();
-});
+}
+$("#bands").addEventListener("click", e => { const b = e.target.closest("button"); if (b) toggleCharts(b.dataset.band); });
 $("#chans").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return;
   const v = b.dataset.ch, k = /^\d+$/.test(v) ? +v : v;
   ENABLED.has(k) ? ENABLED.delete(k) : ENABLED.add(k); saveCh(); redrawAll(); });
@@ -1715,7 +2272,7 @@ $("#presets").addEventListener("click", e => { const b = e.target.closest("butto
   else if (p === "dect_none") { DECT_CH.forEach(c => ENABLED.delete(c.k)); ENABLED.delete("dect_us"); ENABLED.delete("dect_eu"); }
   else if (p === "n41_none") [...ENABLED].filter(k => /^c:/.test(k)).forEach(k => ENABLED.delete(k));
   else if (p === "w5_none") CH5.forEach(c => ENABLED.delete(k5(c)));
-  else if (p === "w5_aps") [36, 108, 149].forEach(c => ENABLED.add(k5(c)));
+  else if (p === "w5_aps") myAP5().forEach(c => ENABLED.add(k5(c)));
   else if (p === "w5_seen") { CH5.forEach(c => ENABLED.delete(k5(c)));
     ((CLS.wifi5 || {}).detections || []).filter(d => d.kind === "wifi" && d.channel && !/not seen/.test(d.label)).forEach(d => ENABLED.add(k5(d.channel))); }
   else if (p === "n41_add") { openN41(b); return; }
@@ -1790,7 +2347,7 @@ new IntersectionObserver(([e]) => $(".chanbar").classList.toggle("stuck", e.inte
 // ---------- full-screen band view ----------
 // ---------- "Capture I/Q": dwell sessions, their analysis and SigMF downloads ----------
 let IQ = null, IQOPEN = new Set(), IQRES = {}, iqTimer = null;
-const iqBandOf = (lo, hi) => { const c = (lo + hi) / 2; for (const b of ["wifi", "wifi5", "dect", "n41"]) { const B = bandOf(b); if (B && c >= B.f_lo && c <= B.f_lo + B.step * (B.n - 1)) return b; } return null; };
+const iqBandOf = (lo, hi) => { const c = (lo + hi) / 2; for (const b of ["wifi", ...PANELS]) { const B = bandOf(b); if (B && c >= B.f_lo && c <= B.f_lo + B.step * (B.n - 1)) return b; } return null; };
 async function refreshIQ(){
   try { IQ = await j("/api/iq"); } catch(e) { return; }
   const busy = IQ.request && ["queued", "capturing", "analysing"].includes(IQ.request.state) && Date.now() / 1000 - IQ.request.ts < 600;
@@ -1843,7 +2400,7 @@ function renderIQ(){
       const st = req.state === "queued" ? "waiting for the receiver…" : req.state === "capturing" ? `capturing: ${req.got || 0} with activity of ${req.tried || 0} tried (want ${req.n}, up to ${req.seconds} s)` : "analysing on the Pi…";
       h += `<div class="iqs iqrun"><div class="iqh"><span class="iqt">I/Q ${req.lo.toFixed(2)}–${req.hi.toFixed(2)} MHz</span><span class="iqm">${st}</span></div></div>`;
     } else if (req && req.state === "failed" && mine(req) && Date.now() / 1000 - req.ts < 600) h += `<div class="iqs"><div class="iqv">I/Q capture failed: ${esc(req.error || "")}</div></div>`;
-    const ss = IQ.sessions.filter(mine).slice(0, 6);
+    const ss = (IQ.sessions || []).filter(mine).slice(0, 6);
     for (const s of ss) {
       const open = IQOPEN.has(s.id), v = s.verdict;
       h += `<div class="iqs" data-id="${s.id}"><div class="iqh"><span class="iqt">${open ? "▾" : "▸"} I/Q ${s.lo.toFixed(2)}–${s.hi.toFixed(2)} MHz</span>
@@ -1952,7 +2509,7 @@ document.addEventListener("keydown", e => {
   else if (e.key === "End") { e.preventDefault(); const span = curWin()[1] - curWin()[0]; shuttleTo(nowS(), span); }
   else if (e.key === "Home") { e.preventDefault(); const span = curWin()[1] - curWin()[0]; shuttleTo(nowS() - KEEP_S + span, span); }
 });
-setInterval(updateShuttles, 5000);
+every(updateShuttles, 5000);
 
 let FS = null;
 const FS_LABEL = `⛶<span class="fslab"> Full screen</span>`, FS_EXIT = `✕<span class="fslab"> Exit full screen</span>`;
@@ -2038,7 +2595,7 @@ function renderSdr(){
     <p><b>To fix:</b> reseat the USB cable at both ends, or try another cable or socket. Some USB-C cables are charge-only and carry no data. The scanner reconnects on its own within a few seconds of the ESP32 reappearing.</p>`;
   else if (sdr.state === "error") h += `<p>The ESP32 is plugged in but not answering since <b>${when(since)}</b>. The scanner keeps retrying.</p>
     <p>A power-cycle of the USB sockets usually clears this.</p>`;
-  else h += `<p>No new sweeps since <b>${when(since)}</b>. The capture service may have stopped or hung (try <code>sudo systemctl restart airscan-capture</code> on the Pi), or the ESP32 has stopped answering.</p>`;
+  else h += `<p>No new sweeps since <b>${when(since)}</b>. The capture service may have stopped or hung (try <code>sudo systemctl restart airscan-rx</code> on the Pi), or the ESP32 has stopped answering.</p>`;
   if (sdr.err) h += `<p class="mutedc">Last error: <code>${esc(sdr.err)}</code></p>`;
   if (P.undervolt_now || P.undervolt_since_boot) h += `<p class="warnline">⚠ The Pi ${P.undervolt_now ? "is reporting <b>undervoltage right now</b>" : "has reported undervoltage since it booted"}. A weak power supply can make USB devices drop out. Use a 5 V, 2.5 A or larger supply and a short, thick cable.</p>`;
   if (rec && rec.ts) h += `<p class="mutedc">Last USB power-cycle: ${when(rec.ts)}${rec.auto ? ", automatic" : ""}${rec.ok ? "" : ", failed: " + esc(rec.msg || "")}${sdr.state === "disconnected" && rec.ok ? ". The ESP32 didn't come back, so it is likely the cable or connector." : ""}</p>`;
@@ -2063,7 +2620,7 @@ $("#sdr-retry").onclick = async () => {
 let HW = null, HWOPEN = null;
 let HWPOLL = 0;
 async function refreshHw(force){
-  try { HW = await j("/api/hw" + (force ? "?force=1" : "")); renderHw(); } catch(e) {}
+  try { HW = await j("/api/hw" + (force ? "?force=1" : "")); if (!TOK) await refreshTok(); renderHw(); } catch(e) {}
   // while a board is being identified / flashed, poll quickly so the progress bar moves
   clearTimeout(HWPOLL);
   if (HW && HW.devices.some(d => d.job && (d.job.state === "identify" || d.job.state === "flash"))) HWPOLL = setTimeout(() => refreshHw(true), 1200);
@@ -2078,8 +2635,9 @@ const espSeen = () => { try { return JSON.parse(localStorage.getItem("airscan.es
 function renderHw(){
   if (!HW) return;
   $("#hwbar").innerHTML = `<span class="hwlbl">Hardware</span>` + HW.devices.map(d =>
-    `<span class="hwchipw"><button class="hwchip st-${d.state}${d.enabled === false ? " disabled" : ""}" data-id="${d.id}" aria-expanded="${HWOPEN === d.id}" title="${esc(d.title)} · ${esc(d.summary)}"><i></i>${esc(d.name)}</button>` +
-    (d.enabled !== undefined ? `<button class="rxpow" data-pow="${d.id}" aria-pressed="${d.enabled}" title="${d.enabled ? "Disable" : "Enable"} the ${esc(d.name)}${d.enabled ? " (no sweeps, no warnings)" : ""}">${d.enabled ? "on" : "off"}</button>` : "") + `</span>`).join("");
+    `<span class="hwchipw"><button class="hwchip st-${d.state}${d.enabled === false ? " disabled" : ""}" data-id="${d.id}" aria-expanded="${HWOPEN === d.id}" title="${esc(d.title)} · ${esc(d.summary)}"><i></i>${esc(d.name)}${d.range_label ? `<small class="hwrange">${esc(d.range_label)}</small>` : ""}</button>` +
+    (d.enabled !== undefined ? `<button class="rxpow" data-pow="${d.id}" aria-pressed="${d.enabled}" title="${d.enabled ? "Disable" : "Enable"} the ${esc(d.name)}${d.enabled ? " (no sweeps, no warnings)" : ""}">${d.enabled ? "on" : "off"}</button>` : "") + `</span>`).join("") +
+    `<span class="hwchipw"><button class="hwchip st-${TOK && TOK.required ? "ok" : "off"}" data-id="mcp" aria-expanded="${HWOPEN === "mcp"}" title="AI assistants (MCP): ${TOK && TOK.required ? "token required" : "open, no token needed"}"><i></i>AI access${TOK ? `<small class="hwrange">${TOK.required ? TOK.tokens.length + " token" + (TOK.tokens.length > 1 ? "s" : "") : "open"}</small>` : ""}</button></span>`;
   $("#hwbar").querySelectorAll(".hwchip").forEach(b => b.onclick = () => HWOPEN === b.dataset.id ? closeHw() : openHw(b.dataset.id, b));
   $("#hwbar").querySelectorAll(".rxpow").forEach(b => b.onclick = async e => {
     e.stopPropagation(); const on = b.getAttribute("aria-pressed") !== "true"; b.disabled = true; b.textContent = "…";
@@ -2092,7 +2650,50 @@ function renderHw(){
   dot.title = issues.length ? "Hardware: " + issues.map(d => `${d.name} – ${d.summary}`).join(" · ") : "Hardware: all OK";
   if (HWOPEN && !$("#hwpop").contains(document.activeElement)) renderHwPop();
 }
+// ---- AI access: API tokens for the MCP endpoint ----
+let TOK = null, TOKNEW = null;
+async function refreshTok(){ try { TOK = await j("/api/tokens"); } catch(e) {} }
+function renderTokPop(){
+  const pop = $("#hwpop"), on = TOK && TOK.required, url = location.origin + "/mcp";
+  pop.className = "hwpop st-" + (on ? "ok" : "off");
+  const when = t => { if (!t) return "never"; const a = Date.now() / 1000 - t; return a < 120 ? "just now" : a < 5400 ? Math.round(a / 60) + " min ago" : a < 172800 ? (a / 3600).toFixed(1) + " h ago" : Math.round(a / 86400) + " d ago"; };
+  pop.innerHTML = `<div class="hwph"><i></i><b>AI assistants · MCP endpoint</b><button aria-label="Close" data-x>✕</button></div>
+    <div class="hwsum">${on ? "A token is required for " : "Open: anything on your network can use "}<code>${esc(url)}</code></div>
+    ${TOKNEW ? `<div class="toknew"><b>New token “${esc(TOKNEW.name)}” (${TOKNEW.scope === "read" ? "read-only" : "full access"})</b>
+        <div class="tokrow"><input readonly value="${esc(TOKNEW.token)}" id="toknewv"><button class="hb" data-copy>Copy</button></div>
+        <div class="hwhelp">Copy it now: only a hash is kept, so it can't be shown again. Clients send it as <code>Authorization: Bearer …</code>, e.g.<br>
+        <code>claude mcp add --transport http air-scanner ${esc(url)} --header "Authorization: Bearer ${esc(TOKNEW.token)}"</code></div></div>` : ""}
+    ${TOK && TOK.tokens.length ? `<table class="toktab"><tr><td>Name</td><td>Access</td><td>Last used</td><td></td></tr>${TOK.tokens.map(t =>
+      `<tr><td title="${esc(t.hint)} · made ${esc(new Date(t.created * 1000).toLocaleString())}">${esc(t.name)}</td><td>${t.scope === "read" ? "read-only" : "full"}</td>
+       <td title="${esc(t.last_ip || "")}">${when(t.last_used)}</td><td><button class="hb" data-revoke="${t.id}" data-name="${esc(t.name)}">Revoke</button></td></tr>`).join("")}</table>` : ""}
+    <h4>New token</h4>
+    <div class="hwcfg tokform"><input id="tokname" maxlength="60" placeholder="Name, e.g. Claude on my laptop">
+      <select id="tokscope"><option value="full">Full access</option><option value="read">Read-only</option></select>
+      <button class="hb go" data-make>Create</button></div>
+    <div class="hwhelp">${on ? "Revoke the last token and the endpoint is open again." : "Making the first token locks the endpoint: from then on every request needs one."}
+      Read-only tokens see only the tools that don't change anything. Tokens protect the MCP endpoint only; this page itself has no login.
+      Over SSH (stdio) no token is needed. See docs/mcp.md.</div>
+    <div class="hwmsg" id="hwmsg"></div>`;
+  pop.querySelector("[data-x]").onclick = closeHw;
+  const msg = t => { const m = $("#hwmsg"); if (m) m.textContent = t; };
+  const cp = pop.querySelector("[data-copy]");
+  if (cp) cp.onclick = async () => { const v = $("#toknewv"); v.select();
+    try { await navigator.clipboard.writeText(v.value); msg("Copied"); } catch(e) { document.execCommand && document.execCommand("copy"); msg("Selected: press Ctrl/⌘-C if it didn't copy"); } };
+  pop.querySelector("[data-make]").onclick = async e => {
+    e.target.disabled = true; msg("Creating…");
+    try { TOKNEW = await evPost("/api/tokens", {name: $("#tokname").value, scope: $("#tokscope").value}); await refreshTok(); renderHw(); renderTokPop(); }
+    catch(err) { msg("Couldn't create it: " + err.message); e.target.disabled = false; }
+  };
+  pop.querySelectorAll("[data-revoke]").forEach(b => b.onclick = async () => {
+    const last = TOK.tokens.length === 1;
+    if (!confirm(`Revoke “${b.dataset.name}”? Anything using it stops working${last ? ", and with no tokens left the endpoint is open to your whole network again" : ""}.`)) return;
+    b.disabled = true;
+    try { await evPost("/api/tokens/revoke", {id: +b.dataset.revoke}); TOKNEW = null; await refreshTok(); renderHw(); renderTokPop(); }
+    catch(err) { msg("Couldn't revoke it: " + err.message); b.disabled = false; }
+  });
+}
 function renderHwPop(){
+  if (HWOPEN === "mcp") return renderTokPop();
   const d = HW && HW.devices.find(x => x.id === HWOPEN); const pop = $("#hwpop");
   if (!d) { closeHw(); return; }
   pop.className = "hwpop st-" + d.state;
@@ -2100,7 +2701,10 @@ function renderHwPop(){
     <div class="hwsum">${esc(d.summary)}</div>
     <table>${d.details.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join("")}</table>
     ${d.config.length ? `<h4>Settings</h4>` + d.config.map(c => c.type === "pills"
-      ? `<div class="hwcfg hwbands"><span>${esc(c.label)}</span><div class="bandpills">${c.options.map(o => `<button class="bpill${o.supported === "partial" ? " partial" : ""}" data-bandpill="${o.id}" aria-pressed="${o.on}" ${o.supported === "no" ? "disabled" : ""} title="${esc((o.supported === "no" ? "Not supported: " : "") + (o.note || (o.on ? "Tap to stop scanning it here" : "Tap to scan it with this receiver")))}">${esc(o.label)}${o.supported === "partial" ? "<sup>½</sup>" : ""}</button>`).join("")}</div><div class="hwhelp">${esc(c.help || "")}${c.options.some(o => o.on && o.note) ? "<br>" + c.options.filter(o => o.on && o.note).map(o => esc(o.label + ": " + o.note)).join("<br>") : ""}</div></div>`
+      ? `<div class="hwcfg hwbands"><span>${esc(c.label)}</span><div class="bandpills">${c.options.filter(o => o.on).map(o => `<span class="bpill" aria-pressed="true" title="${esc((o.title || o.label) + " · " + (o.range || ""))}">${esc(o.label)}</span>`).join("") || `<span class="mutedc">none</span>`}
+          <button class="hb go" data-openbands>Choose bands…</button></div><div class="hwhelp">The Bands dialog shows every band this receiver can hear, what each adds to its cycle, and lets you add your own range.${c.options.some(o => o.on && o.note) ? "<br>" + c.options.filter(o => o.on && o.note).map(o => esc(o.label + ": " + o.note)).join("<br>") : ""}</div></div>`
+      : c.type === "select"
+      ? `<div class="hwcfg"><label for="hwc-${c.key}">${esc(c.label)}</label><select id="hwc-${c.key}" data-cfgsel="${c.key}">${c.options.map(o => `<option value="${esc(o.value)}" ${o.value === c.value ? "selected" : ""}>${esc(o.label)}</option>`).join("")}</select><span></span><div class="hwhelp">${esc(c.help || "")}</div></div>`
       : c.type === "toggle"
       ? `<div class="hwcfg"><span>${esc(c.label)}</span><span></span><button class="pilltog" data-cfg="${c.key}" data-type="toggle" aria-pressed="${c.value}"><span class="dotmark"></span>${c.value ? "On" : "Off"}</button><div class="hwhelp">${esc(c.help || "")}</div></div>`
       : `<div class="hwcfg"><label for="hwc-${c.key}">${esc(c.label)}</label><input type="number" id="hwc-${c.key}" value="${c.value}" min="${c.min}" max="${c.max}" step="1"><button class="hb" data-cfg="${c.key}">Apply</button><div class="hwhelp">${esc(c.help || "")} (${c.min}–${c.max})</div></div>`).join("") : ""}
@@ -2112,6 +2716,12 @@ function renderHwPop(){
     <div class="hwmsg" id="hwmsg"></div>`;
   pop.querySelector("[data-x]").onclick = closeHw;
   const msg = t => { const m = $("#hwmsg"); if (m) m.textContent = t; };
+  pop.querySelectorAll("[data-cfgsel]").forEach(sel => sel.onchange = async () => {
+    sel.disabled = true; msg("Saving…");
+    try { const r = await evPost("/api/hw/config", {device: d.id, key: sel.dataset.cfgsel, value: sel.value}); msg(r.note ? "Saved · " + r.note : "Saved"); refreshOverview(); }
+    catch(e) { msg("Couldn't save: " + e.message); }
+    sel.disabled = false;
+  });
   pop.querySelectorAll("[data-cfg]").forEach(b => b.onclick = async () => {
     const key = b.dataset.cfg, value = b.dataset.type === "toggle" ? b.getAttribute("aria-pressed") !== "true" : $("#hwc-" + key).value;
     b.disabled = true; msg("Saving…");
@@ -2119,6 +2729,7 @@ function renderHwPop(){
     catch(e) { msg("Couldn't save: " + e.message); }
     b.disabled = false; document.activeElement && document.activeElement.blur(); setTimeout(() => refreshHw(true), 1500);
   });
+  pop.querySelectorAll("[data-openbands]").forEach(b => b.onclick = () => { closeHw(); openBandDlg(); });
   pop.querySelectorAll("[data-bandpill]").forEach(b => b.onclick = async () => {
     const on = b.getAttribute("aria-pressed") !== "true"; b.disabled = true; msg(on ? "Assigning…" : "Stopping…");
     try { const r = await evPost("/api/hw/config", {device: d.id, key: "bands", value: {band: b.dataset.bandpill, on}}); msg(r.note ? "Saved · " + r.note : "Saved");
@@ -2149,7 +2760,7 @@ function openHw(id, anchor){
   pop.style.left = Math.max(8, Math.min(r.left, innerWidth - w - 8)) + "px";
   pop.style.top = top + "px"; pop.style.maxHeight = (innerHeight - top - 8) + "px";
 }
-function closeHw(){ HWOPEN = null; $("#hwpop").hidden = true; renderHw(); }
+function closeHw(){ if (HWOPEN === "mcp") TOKNEW = null; HWOPEN = null; $("#hwpop").hidden = true; renderHw(); }
 $("#hwdot").onclick = () => {
   const bad = HW && HW.devices.find(d => d.state === "bad") || HW && HW.devices.find(d => d.state === "warn");
   window.scrollTo(0, 0);
@@ -2225,7 +2836,7 @@ async function refreshLive(){
     try { const pl = await j("/api/pilink?seconds=1"); PILINK.now = pl.now; } catch(e) {}
     renderPiLink();
     const age = META.now - (META.last_ts||0), dot = age < 15 ? "ok" : age < 120 ? "stale" : "dead";
-    $("#status").innerHTML = `<span class="dot ${dot}"></span>${META.last_ts ? "last sweep "+Math.round(age)+" s ago" : "no sweeps yet"} · ${META.sweeps.toLocaleString()} sweeps stored · gain ${["sdr", "sdr5"].filter(k => META[k] && ["ok", "stalled", "error"].includes(META[k].state)).map(k => (k === "sdr" ? "ESP32 " + META.gain : "C5 " + (META.gain5 ?? "?"))).join(" / ") || META.gain}`;
+    $("#status").innerHTML = `<span class="dot ${dot}"></span>${META.last_ts ? "last sweep "+Math.round(age)+" s ago" : "no sweeps yet"} · ${META.sweeps.toLocaleString()} sweeps stored${(g => g ? " · gain " + g : "")(["sdr", "sdr5"].filter(k => META[k] && ["ok", "stalled", "error"].includes(META[k].state)).map(k => (k === "sdr" ? "ESP32 " + META.gain : "C5 " + (META.gain5 ?? "?"))).join(" / "))}`;
     for (const b of bands) drawSpec(b);
   } catch(e) {
     const quiet = QUIET_END > Date.now()/1000;
@@ -2264,11 +2875,586 @@ function seg(id, attr, cb){
   $(id).addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return;
     $(id).querySelectorAll("button").forEach(x=>x.setAttribute("aria-pressed", x===b)); cb(b.dataset[attr]); });
 }
-seg("#range", "s", v => { RANGE = +v; TWIN = null; clearHover(); refreshHistory(); refreshAir(); });
+seg("#range", "s", v => { RANGE = +v; TWIN = null; clearHover(); refreshHistory(); refreshAir(); refreshOverview(); });
 
 window.addEventListener("resize", () => { for (const b of bandsShown()) { drawSpec(b); drawWF(b); } drawTrend(); });
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", redrawAll);
-(async () => { refreshHw(); setInterval(refreshHw, 10000); await refreshLive(); await refreshHistory(); refreshAir(); setTimeout(fsFromHash, 300); setInterval(refreshLive, 3000); setInterval(refreshHistory, 15000); setInterval(refreshAir, 15000); })();
+
+// ---------- band cards: one summary per band being scanned (or with data in the window) ----------
+let OV = null;
+const fmtS = s => s == null ? "–" : s < 0.1 ? "<0.1 s" : s < 1 ? s.toFixed(1) + " s" : s < 90 ? Math.round(s) + " s" : s < 5400 ? Math.round(s / 60) + " min" : (s / 3600).toFixed(1) + " h";
+const agoT = t => t ? fmtS(Date.now() / 1000 - t) + " ago" : "never";
+const RXSTATE = {ok: ["", "scanning"], listening: ["", "listening (sweeps paused)"], disabled: ["off", "turned off"], absent: ["off", "not plugged in"], gone: ["off", "not plugged in"],
+                 stalled: ["bad", "stalled"], stopped: ["bad", "stopped"], error: ["bad", "error"]};
+async function refreshOverview(){
+  try { OV = await j(`/api/overview?seconds=${TWIN ? Math.round(TWIN[1] - TWIN[0]) : Math.min(RANGE, 86400)}`); renderOverview(); } catch(e) {}
+}
+function spark(v, color){
+  if (!v || !v.length) return `<svg viewBox="0 0 96 30" preserveAspectRatio="none" aria-hidden="true"></svg>`;
+  const top = Math.max(20, ...v), n = v.length, y = x => (30 - Math.max(0, Math.min(x, top)) / top * 28).toFixed(1);
+  const pts = v.map((x, i) => `${(i / (n - 1 || 1) * 96).toFixed(1)},${y(x)}`).join(" ");
+  return `<svg viewBox="0 0 96 30" preserveAspectRatio="none" aria-label="Peak level across the band"><polygon points="0,30 ${pts} 96,30" fill="${color}" fill-opacity=".18"/><polyline points="${pts}" fill="none" stroke="${color}" stroke-width="1.2" vector-effect="non-scaling-stroke"/></svg>`;
+}
+function renderOverview(){
+  const g = $("#ovgrid"); if (!g || !OV) return;
+  const rxs = Object.fromEntries((OV.receivers || []).map(r => [r.id, r]));
+  $("#ov-note").textContent = `· ${OV.cards.length} band${OV.cards.length === 1 ? "" : "s"} · last ${fmtS(OV.seconds)} · open a card's charts for the waterfall and details`;
+  if (!OV.cards.length) { g.innerHTML = `<span class="mutedc">No band is being scanned. Choose bands… to start.</span>`; return; }
+  const order = ["decoded", "radio", "high", "likely", "possible"];
+  const quiet = c => !c.sweeps ? 2 : !c.receiver ? 1 : 0;              // cards with data first, empty ones last
+  g.innerHTML = [...OV.cards].sort((a, b) => quiet(a) - quiet(b)).map(c => {
+    const rx = rxs[c.receiver] || {}, st = RXSTATE[rx.state] || (rx.state ? ["", rx.state] : ["off", "not connected"]), open = BANDS_ON.has(c.id);
+    const idle = !c.receiver || st[0] === "off";
+    const rng = `${c.lo.toFixed(c.hi - c.lo < 5 ? 3 : 1)}–${c.hi.toFixed(c.hi - c.lo < 5 ? 3 : 1)} MHz`;
+    if (!c.sweeps && idle) return `<article class="bcard idle mini" style="--cc:${c.color || "#64748b"}" data-card="${c.id}">
+      <h4>${esc(c.short)}<span class="bl" title="${esc(c.label)}">${esc(c.label)}</span></h4>
+      <div class="brx"><i class="off"></i>${c.receiver ? `${esc(c.receiver_name || c.receiver)} · ${esc(st[1])}` : "not scanned now"} · no sweeps in this window</div></article>`;
+    const conf = c.by_confidence || {};
+    return `<article class="bcard${idle ? " idle" : ""}${open ? " open" : ""}" style="--cc:${c.color || "#64748b"}" data-card="${c.id}">
+      <h4>${esc(c.short)}<span class="bl" title="${esc(c.label)}">${esc(c.label)}</span></h4>
+      <div class="brx"><span>${rng}</span>${c.custom ? `<span class="conf">custom</span>` : ""}</div>
+      <div class="brx">${c.receiver ? `<i class="${st[0]}"></i>${esc(c.receiver_name || c.receiver)} · ${esc(st[1])}` : `<i class="off"></i>not scanned now`}</div>
+      ${c.antenna ? `<div class="brx af-line"><span class="tag af ${c.antenna.fit}">antenna ${c.antenna.fit}</span><span title="${esc(c.antenna.note)}">${esc(c.antenna.note)}</span></div>` : ""}
+      ${spark(c.spark, c.color || "#64748b")}
+      <div class="bst">
+        <span>Last sweep<b>${c.last_sweep ? agoT(c.last_sweep) : "–"}</b></span>
+        <span>${c.every_s ? "Every" : "Repeats"}<b>${c.every_s ? fmtS(c.every_s) : c.interval_s != null ? "every " + fmtS(c.interval_s) : "–"}</b></span>
+        <span title="${c.sweep_measured ? "Measured" : "Estimated"} time for one sweep of this band">Sweep<b>${c.sweep_s != null ? (c.sweep_measured ? "" : "≈") + fmtS(c.sweep_s) : "–"}</b></span>
+        <span>Sweeps<b>${c.sweeps}</b></span>
+        <span title="Strongest peak over the band's floor">Peak<b>${c.peak_over_floor != null ? "+" + Math.round(c.peak_over_floor) + " dB" : "–"}</b></span>
+        <span title="Share of the band with peaks 8 dB or more over its floor">Busy<b>${c.busy_pct != null ? c.busy_pct + "%" : "–"}</b></span>
+      </div>
+      ${c.detections ? `<div class="bconf">${order.filter(k => conf[k]).map(k => `<span class="conf ${k}">${conf[k]} ${k === "decoded" ? "decoded ✓" : k}</span>`).join("")}${c.decoded ? `<span class="conf decoded">${c.decoded} device${c.decoded > 1 ? "s" : ""}</span>` : ""}</div>
+        <ul>${(c.top || []).map(t => `<li>${t.media && canListen(c) && t.media.playable ? `<button class="lis" data-play="${t.media.mhz}" data-mode="${t.media.mode || "auto"}" data-dec="${t.media.decoder || ""}" title="${esc(t.media.label)}: ${t.media.mode === "iq" ? "record a pass" : t.media.decoder ? "play and decode" : "listen"}">${t.media.type === "pictures" ? "▣" : "▶"}</button>` : canListen(c) && t.hi - t.lo < 0.3 ? `<button class="lis" data-listen="${((t.lo + t.hi) / 2).toFixed(4)}" title="Listen to ${((t.lo + t.hi) / 2).toFixed(4)} MHz">▶</button>` : ""}<span class="conf ${t.confidence}">${esc(t.confidence)}</span><span class="t" title="${esc(t.label)} · ${t.lo.toFixed(3)}–${t.hi.toFixed(3)} MHz">${esc(t.label)}</span></li>`).join("")}</ul>`
+        : `<div class="mutedc" style="font-size:12px">${c.sweeps ? "Nothing identified in this window" + (c.antenna && c.antenna.fit === "poor" ? " — probably the antenna (see above)" : "") : idle ? "" : "Waiting for the first sweeps…"}${c.decoded ? ` · ${c.decoded} decoded` : ""}</div>`}
+      <footer><button data-charts="${c.id}" aria-pressed="${open}" title="${open ? "Close" : "Open"} the spectrum, waterfall and detections">${open ? "Close charts" : "Charts"}</button></footer>
+    </article>`;
+  }).join("");
+}
+$("#ovgrid").addEventListener("click", e => {
+  const l = e.target.closest("[data-listen]"); if (l) { listenStart(+l.dataset.listen, "auto", false); return; }
+  const b = e.target.closest("[data-charts]"); if (b) toggleCharts(b.dataset.charts); });
+
+// ---------- listening: AM / FM / SSB audio in this browser (Web Audio) or on the Pi's speaker ----------
+const canListen = c => c.receiver && OV && (OV.receivers || []).some(r => r.id === c.receiver && r.streams);
+const P = {ctx: null, gain: null, ctrl: null, t: 0, sess: null, poll: null};
+const lmsg = (t, err) => { const m = $("#l-msg"); m.textContent = t; m.className = "mutedc l-msg" + (err ? " err" : ""); };
+$("#listenbtn").onclick = async () => {
+  const pop = $("#lpop"); pop.hidden = !pop.hidden;
+  if (!pop.hidden) { $("#l-mhz").focus(); refreshListenRx(); }
+};
+async function refreshListenRx(){
+  const mhz = parseFloat($("#l-mhz").value); const sel = $("#l-rx"), cur = sel.value;
+  if (!(mhz > 0)) return;
+  try {
+    const r = await j(`/api/audio/receivers?mhz=${mhz}`);
+    sel.innerHTML = `<option value="">Automatic</option>` + r.receivers.map(d => `<option value="${d}">${esc(((OV && OV.receivers || []).find(x => x.id === d) || {}).name || d)}</option>`).join("");
+    if ([...sel.options].some(o => o.value === cur)) sel.value = cur;
+    lmsg(r.receivers.length ? "The receiver pauses its sweeps while it plays." : `No receiver here can play ${mhz} MHz.`, !r.receivers.length);
+  } catch(e) {}
+}
+$("#l-mhz").addEventListener("change", refreshListenRx);
+$("#l-mhz").addEventListener("keydown", e => { if (e.key === "Enter") $("#l-play").click(); });
+$("#l-play").onclick = () => listenStart(parseFloat($("#l-mhz").value), $("#l-mode").value, false);
+$("#l-pi").onclick = () => listenStart(parseFloat($("#l-mhz").value), $("#l-mode").value, true);
+$("#p-stop").onclick = () => listenStop(true);
+$("#p-vol").oninput = e => { if (P.gain) P.gain.gain.value = +e.target.value; };
+async function listenStart(mhz, mode, pi, decoder){
+  if (!(mhz > 0)) { lmsg("Enter a frequency in MHz.", true); $("#lpop").hidden = false; return; }
+  $("#l-mhz").value = mhz;
+  if (mode && [...$("#l-mode").options].some(o => o.value === mode)) $("#l-mode").value = mode;
+  if (decoder !== undefined) $("#l-dec").value = decoder || "";
+  await listenStop(false);
+  let s;
+  try { s = await postJSON("/api/audio/start", {mhz, mode, rx: $("#l-rx").value || null, pi, minutes: +$("#l-min").value || 30,
+                                              squelch: $("#l-sq").checked ? null : false, decoder: decoder !== undefined ? decoder : ($("#l-dec").value || null)}); }
+  catch(e) { lmsg("Couldn't start: " + e.message, true); $("#lpop").hidden = false; return; }
+  P.sess = s;
+  $("#pbar").hidden = false;
+  $("#p-what").textContent = `${(+s.mhz).toFixed(s.mhz < 30 ? 4 : 3)} MHz`;
+  $("#p-sub").textContent = `${s.label} · ${s.rx_name}${pi ? " · Pi speaker" : ""} · starting…`;
+  lmsg(pi ? `Playing on the Pi for ${$("#l-min").value} min.` : "Playing here.");
+  clearInterval(P.poll); P.poll = setInterval(listenPoll, 2000);
+  if (s.decoder) { $("#picsec").hidden = false; refreshPictures(); }
+  if (!pi) playStream(s).catch(e => { if (e.name !== "AbortError") lmsg("Playback stopped: " + e.message, true); });
+}
+async function playStream(s){
+  if (!P.ctx) { P.ctx = new (window.AudioContext || window.webkitAudioContext)(); P.gain = P.ctx.createGain(); P.gain.connect(P.ctx.destination); }
+  P.gain.gain.value = +$("#p-vol").value; await P.ctx.resume();
+  const ctrl = new AbortController(); P.ctrl = ctrl; P.t = 0;
+  const r = await fetch(`/api/audio/stream?id=${encodeURIComponent(s.id)}`, {signal: ctrl.signal});
+  if (!r.ok) throw new Error(await r.text());
+  const rate = +r.headers.get("X-Audio-Rate") || s.fs, reader = r.body.getReader();
+  let carry = null;
+  for (;;) {
+    const {value, done} = await reader.read(); if (done) break;
+    let bytes = value;
+    if (carry) { const b = new Uint8Array(carry.length + value.length); b.set(carry); b.set(value, carry.length); bytes = b; carry = null; }
+    const n = bytes.length >> 1; if (bytes.length & 1) carry = bytes.slice(bytes.length - 1);
+    if (!n) continue;
+    const dv = new DataView(bytes.buffer, bytes.byteOffset, n * 2), f = new Float32Array(n);
+    for (let i = 0; i < n; i++) f[i] = dv.getInt16(i * 2, true) / 32768;
+    const buf = P.ctx.createBuffer(1, n, rate); buf.getChannelData(0).set(f);
+    const src = P.ctx.createBufferSource(); src.buffer = buf; src.connect(P.gain);
+    const now = P.ctx.currentTime;
+    if (P.t < now + 0.05 || P.t > now + 2) P.t = now + 0.3;          // (re)build a 0.3 s cushion; never drift behind
+    src.start(P.t); P.t += n / rate;
+  }
+}
+async function listenStop(tell){
+  if (P.ctrl) { P.ctrl.abort(); P.ctrl = null; }
+  clearInterval(P.poll); P.poll = null;
+  if (P.sess && tell) { try { await postJSON("/api/audio/stop", {id: P.sess.id}); } catch(e) {} }
+  if (tell) { P.sess = null; $("#pbar").hidden = true; }
+}
+async function listenPoll(){
+  if (!P.sess) return;
+  let a; try { a = await j("/api/audio"); } catch(e) { return; }
+  if (!a.active || !a.request || a.request.id !== P.sess.id) { listenStop(false); P.sess = null; $("#pbar").hidden = true; return; }
+  const st = a.state || {};
+  if (st.state === "error") { $("#p-sub").textContent = "error: " + st.error; return; }
+  const lvl = st.level_db != null ? Math.max(0, Math.min(100, (st.level_db + 60) * 2)) : 0;
+  $("#p-lvl").style.width = lvl + "%";
+  if (P.sess.mode === "follow") {
+    const on = st.state === "playing"; $("#p-dot").classList.toggle("closed", !(on && st.talking)); if (!on) $("#p-lvl").style.width = 0;
+    $("#p-what").textContent = on ? st.name : "Police & Fire"; $("#p-sub").textContent = on ? `${(+st.mhz).toFixed(4).replace(/0$/, "")} MHz${st.tone ? " · tone " + st.tone.toFixed(1) : ""}` : "listening for a call…"; return;
+  }
+  $("#p-dot").classList.toggle("closed", st.squelch_open === false || st.state !== "playing");
+  $("#p-sub").textContent = `${a.request && P.sess.label} · ${P.sess.rx_name}${P.sess.pi ? " · Pi speaker" : ""} · ${st.state === "playing" ? (st.squelch_open === false ? "squelch closed" : "playing") : "starting…"}`;
+}
+
+// ---------- the Bands dialog: who scans what, what it costs, your own ranges ----------
+let BCAT = null, BQ = {q: "", region: "all", only: false, rx: "", fit: "", all: false};
+try { BQ.region = localStorage.getItem("airscan.region") || "all"; } catch(e) {}
+const bmsg = (t, err) => { const m = $("#bdlg-msg"); m.textContent = t || ""; m.className = "bdlg-msg" + (err ? " err" : ""); };
+async function openBandDlg(){
+  $("#banddlg").hidden = false; bmsg("Loading…");
+  try { BCAT = await j("/api/bands"); bmsg(""); renderBandDlg(); } catch(e) { bmsg("Couldn't load the bands: " + e.message, true); }
+  setTimeout(() => $("#bdlg-q").focus(), 50);
+}
+function closeBandDlg(){ $("#banddlg").hidden = true; refreshOverview(); refreshHw(true); }
+function renderBandDlg(){
+  if (!BCAT) return;
+  // a band given to a receiver that's turned off isn't being scanned: say so in its picker
+  const rxOff = id => { const r = rxs.find(r => r.id === id); return r && ["disabled", "absent", "gone"].includes(r.state) ? ` (${RXSTATE[r.state][1]})` : ""; };
+  const rxs = BCAT.receivers, rxName = id => ((rxs.find(r => r.id === id) || {}).name || id) + rxOff(id);
+  if (BQ.rx && !rxs.some(r => r.id === BQ.rx)) BQ.rx = "";
+  $("#bdlg-rx").innerHTML = rxs.map(r => { const st = RXSTATE[r.state] || (r.state ? ["", r.state] : ["off", "not connected"]);
+    const opts = (BCAT.antenna_options || []).map(o => `<option value="${o.value}" ${o.value === r.antenna ? "selected" : ""}>${esc(o.value === "unknown" ? "Not set" : o.label)}</option>`).join("");
+    return `<div class="rxc${BQ.rx === r.id ? " sel" : ""}"><button class="rxpick" data-rxpick="${r.id}" aria-pressed="${BQ.rx === r.id}" title="Show only the bands the ${esc(r.name)} can tune"><b>${esc(r.name)}</b> · ${esc(st[1])} · ${r.ranges.map(x => `${x[0]}–${x[1]}`).join(", ")} MHz</button>
+      <label class="rxant">Antenna <select data-ant="${r.id}" aria-label="Antenna on the ${esc(r.name)}">${opts}</select></label>
+      <span>${r.bands.length} band${r.bands.length === 1 ? "" : "s"} · cycle ${r.cycle_s != null ? fmtS(r.cycle_s) : "≈" + fmtS(r.cycle_est_s)}</span></div>`; }).join("");
+  const rxf = $("#bdlg-rxf");
+  rxf.innerHTML = `<option value="">any receiver here can tune</option>` + rxs.map(r => `<option value="${r.id}">the ${esc(r.name)} can tune (${r.ranges.map(x => `${x[0]}–${x[1]}`).join(", ")} MHz)</option>`).join("");
+  rxf.value = BQ.rx; $("#bdlg-fit").value = BQ.fit; $("#bdlg-all").checked = BQ.all;
+  $("#bdlg-fit").disabled = false;
+  document.querySelectorAll("#bdlg-region button").forEach(b => b.setAttribute("aria-pressed", b.dataset.r === BQ.region));
+  const q = BQ.q.trim().toLowerCase();
+  const tunable = b => Object.entries(b.support).filter(([d, v]) => v !== "no" && (!BQ.rx || d === BQ.rx)).map(([d]) => d);
+  const fitOk = b => { if (!BQ.fit) return true;
+    const fs = tunable(b).map(d => b.antenna && b.antenna[d]).filter(Boolean);
+    if (!fs.length) return !tunable(b).length ? false : true;           // antenna not set: don't hide it
+    return fs.some(f => f.fit === "good" || (BQ.fit === "ok" && f.fit === "usable")); };
+  const ability = b => b.assigned && (!BQ.rx || b.assigned === BQ.rx) || (BQ.all && !BQ.rx) || (tunable(b).length > 0 && fitOk(b));
+  const match = b => ability(b) && (!BQ.only || b.assigned) && (BQ.region === "all" || !b.region || b.region === BQ.region || b.assigned) &&
+    (!q || [b.label, b.short, b.about, b.group, String(b.lo), String(b.hi)].join(" ").toLowerCase().includes(q));
+  const groups = [...BCAT.groups.filter(g => g !== "Other"), "Custom", "Other"];
+  let html = "";
+  for (const gname of groups) {
+    const rows = BCAT.bands.filter(b => (b.custom ? "Custom" : b.group) === gname && match(b));
+    if (!rows.length) continue;
+    html += `<div class="bdlg-g">${esc(gname)} <small>${rows.filter(b => b.assigned).length ? rows.filter(b => b.assigned).length + " on" : ""}</small></div>`;
+    for (const b of rows) {
+      const can = Object.entries(b.support).filter(([, v]) => v !== "no");
+      const sel = `<select data-band="${b.id}" class="${b.assigned ? "on" : ""}" aria-label="Receiver for ${esc(b.short)}">
+        <option value="">Off</option>${can.map(([d, v]) => `<option value="${d}" ${b.assigned === d ? "selected" : ""}>${esc(rxName(d))}${v === "partial" ? " (part)" : ""}</option>`).join("")}
+        ${b.assigned && !can.some(([d]) => d === b.assigned) ? `<option value="${b.assigned}" selected>${esc(rxName(b.assigned))}</option>` : ""}</select>`;
+      const who = (BQ.rx && b.support[BQ.rx] && b.support[BQ.rx] !== "no" ? BQ.rx : null) || b.assigned || (can[0] || [])[0], cost = who && b.cost[who];
+      const costTxt = b.every_s ? `${cost ? (cost.measured ? "" : "≈") + fmtS(cost.s) + ", " : ""}every ${fmtS(b.every_s)}` : cost ? `${cost.measured ? "" : "≈"}${fmtS(cost.s)} per sweep` : "";
+      const notes = Object.values(b.notes || {}).join("; ");
+      const af = who && b.antenna && b.antenna[who];
+      const afTag = af ? `<span class="tag af ${af.fit}" title="${esc(((BCAT.receivers.find(r => r.id === who) || {}).antenna_label || "Antenna") + ": " + af.note)}">antenna ${af.arm_cm ? (af.fit === "good" ? "" : af.fit + " ") + "· " + Math.round(af.arm_cm) + " cm" : af.fit}</span>` : "";
+      html += `<div class="brow" style="--cc:${b.color || "#64748b"}">
+        <div class="bn"><i></i>${esc(b.label)}${b.region ? `<span class="tag">${esc(b.region)}</span>` : ""}${afTag}</div>
+        <div class="bc"><span class="cost" title="${b.every_s ? "Swept on its own schedule" : "Time this band adds to the receiver's cycle"}">${costTxt}</span>${sel}${b.custom ? `<button class="del" data-del="${b.id}" title="Delete this range">Delete</button>` : ""}</div>
+        <div class="bd" title="${esc(b.about + (notes ? " · " + notes : ""))}">${b.lo}–${b.hi} MHz${b.about ? " · " + esc(b.about) : ""}${notes ? " · " + esc(notes) : ""}</div>
+      </div>`;
+    }
+  }
+  const hidden = BCAT.bands.filter(b => !ability(b)).length;
+  $("#bdlg-list").innerHTML = (html || `<div class="mutedc" style="padding:12px 0">No band matches.</div>`) +
+    (hidden ? `<div class="mutedc bdlg-hidden">${hidden} band${hidden === 1 ? "" : "s"} hidden: ${BQ.rx ? `out of the ${esc(rxName(BQ.rx))}'s range` : "no receiver here tunes them"}${BQ.fit ? " or the antenna doesn't suit them" : ""}.</div>` : "");
+  // custom-range receiver choices
+  const cur = $("#cr-rx").value;
+  $("#cr-rx").innerHTML = rxs.map(r => `<option value="${r.id}">${esc(r.name)} (${r.ranges.map(x => `${x[0]}–${x[1]}`).join(", ")} MHz)</option>`).join("") + `<option value="">Don't scan yet</option>`;
+  if (cur !== undefined && [...$("#cr-rx").options].some(o => o.value === cur)) $("#cr-rx").value = cur;
+}
+async function postJSON(u, body){
+  const r = await fetch(u, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+  const t = await r.json().catch(() => ({}));
+  if (!r.ok || t.error) throw new Error(t.error || r.status);
+  return t;
+}
+$("#bandsbtn").onclick = openBandDlg;
+$("#banddlg").addEventListener("click", e => { if (e.target.id === "banddlg" || e.target.closest("[data-bdx]")) closeBandDlg(); });
+document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("#banddlg").hidden) { e.preventDefault(); closeBandDlg(); } });
+$("#bdlg-q").addEventListener("input", e => { BQ.q = e.target.value; renderBandDlg(); });
+$("#bdlg-on").addEventListener("change", e => { BQ.only = e.target.checked; renderBandDlg(); });
+$("#bdlg-rxf").addEventListener("change", e => { BQ.rx = e.target.value; renderBandDlg(); });
+$("#bdlg-fit").addEventListener("change", e => { BQ.fit = e.target.value; renderBandDlg(); });
+$("#bdlg-all").addEventListener("change", e => { BQ.all = e.target.checked; renderBandDlg(); });
+$("#bdlg-rx").addEventListener("click", e => { const b = e.target.closest("[data-rxpick]"); if (!b) return; BQ.rx = BQ.rx === b.dataset.rxpick ? "" : b.dataset.rxpick; renderBandDlg(); });
+$("#bdlg-rx").addEventListener("change", async e => {
+  const s = e.target.closest("select[data-ant]"); if (!s) return;
+  s.disabled = true; bmsg("Saving…");
+  try { const r = await postJSON("/api/hw/config", {device: s.dataset.ant, key: "antenna", value: s.value});
+        BCAT = await j("/api/bands"); renderBandDlg(); bmsg(r.note ? r.note[0].toUpperCase() + r.note.slice(1) + ": band fits updated." : "Saved."); }
+  catch(err) { bmsg("Couldn't change it: " + err.message, true); s.disabled = false; }
+});
+$("#bdlg-region").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; BQ.region = b.dataset.r;
+  try { localStorage.setItem("airscan.region", BQ.region); } catch(e) {} renderBandDlg(); });
+$("#bdlg-list").addEventListener("change", async e => {
+  const sel = e.target.closest("select[data-band]"); if (!sel) return;
+  const band = sel.dataset.band, b = BCAT.bands.find(x => x.id === band), to = sel.value;
+  sel.disabled = true; bmsg("Saving…");
+  try {
+    const r = to ? await postJSON("/api/hw/config", {device: to, key: "bands", value: {band, on: true}})
+                 : await postJSON("/api/hw/config", {device: b.assigned, key: "bands", value: {band, on: false}});
+    bmsg(`${b.short}: ${to ? "scanned by " + ((BCAT.receivers.find(x => x.id === to) || {}).name || to) + " from its next cycle" : "off"}${r.note && r.note.includes("·") ? " · " + r.note.split("· ").slice(1).join("· ") : ""}`);
+    BCAT = await j("/api/bands"); renderBandDlg();
+  } catch(err) { bmsg("Couldn't change it: " + err.message, true); sel.disabled = false; }
+});
+$("#bdlg-list").addEventListener("click", async e => {
+  const d = e.target.closest("[data-del]"); if (!d) return;
+  const b = BCAT.bands.find(x => x.id === d.dataset.del);
+  if (!confirm(`Delete the range “${b.label}”? Its receiver stops scanning it; data already recorded stays until it ages out.`)) return;
+  try { await postJSON("/api/custom-range/delete", {key: b.id}); BANDS_ON.delete(b.id); saveBands(); bmsg(`Deleted ${b.label}.`); BCAT = await j("/api/bands"); renderBandDlg(); }
+  catch(err) { bmsg("Couldn't delete it: " + err.message, true); }
+});
+$("#cr-add").onclick = async () => {
+  const body = {label: $("#cr-label").value, lo: parseFloat($("#cr-lo").value), hi: parseFloat($("#cr-hi").value), receiver: $("#cr-rx").value || null};
+  if (!(body.lo < body.hi)) { bmsg("Enter From and To in MHz, From lower than To.", true); return; }
+  $("#cr-add").disabled = true; bmsg("Adding…");
+  try {
+    const r = await postJSON("/api/custom-range", body);
+    bmsg(`Added “${r.band.label}” (${r.band.lo}–${r.band.hi} MHz, ${r.band.step * 1000 >= 1 ? +(r.band.step * 1000).toFixed(2) + " kHz" : r.band.step + " MHz"} steps)${body.receiver ? ", scanning from the next cycle" : ""}. Its card appears once it has data; its charts need a page reload.`);
+    ["#cr-label", "#cr-lo", "#cr-hi"].forEach(k => $(k).value = "");
+    BCAT = await j("/api/bands"); renderBandDlg();
+  } catch(err) { bmsg("Couldn't add it: " + err.message, true); }
+  $("#cr-add").disabled = false;
+};
+
+// ---------- pictures: weather fax, SSTV, satellites ----------
+let PICS = [], PIC_T = 0;
+const tstr = t => t ? new Date(t * 1000).toLocaleString([], {month: "short", day: "numeric", hour: "2-digit", minute: "2-digit"}) : "–";
+const PICKIND = {wefax: "Weather fax", sstv: "SSTV", satellite: "Satellite"};
+async function refreshPictures(){
+  let p, a;
+  try { [p, a] = await Promise.all([j("/api/pictures"), j("/api/audio")]); } catch(e) { return; }
+  PICS = p.pictures;
+  const live = a.active && a.request && (a.request.decoder || a.request.mode === "iq") ? a : null;
+  $("#picsec").hidden = !PICS.length && !live;
+  if ($("#picsec").hidden) return;
+  const st = (live && live.state) || {};
+  $("#picnow").innerHTML = live ? `<span class="pdot"></span><b>${esc(live.request.label || (live.request.mhz + " MHz"))}</b>
+    ${live.request.mode === "iq" ? `recording raw I/Q at ${live.request.mhz} MHz · ${st.seconds != null ? fmtS(st.seconds) + ", " + st.mb + " MB" : "starting…"}`
+      : `listening for ${esc({wefax: "weather fax", sstv: "SSTV", auto: "fax or SSTV"}[live.request.decoder] || "pictures")} at ${live.request.mhz} MHz ${esc(live.request.mode)} · ${(st.pictures || []).map(x => x.image ? `receiving${x.mode ? " " + esc(x.mode) : ""}, ${x.lines} lines` : x.decoder === "sstv" ? "waiting for an SSTV header" : x.state === "start" ? "fax start tone heard" : x.state === "phasing" ? "fax phasing" : "waiting for a fax start tone").join(" · ") || "starting…"}`}
+    · until ${new Date(live.request.until * 1000).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"})}` : "";
+  const bust = Math.floor(Date.now() / 5000);
+  $("#picgrid").innerHTML = PICS.slice(0, 60).map(m => `<div class="pic${m.state === "receiving" ? " live" : ""}">
+      <a class="im" href="/api/picture?file=${encodeURIComponent(m.file)}" target="_blank" rel="noopener">${m.ready ? `<img loading="lazy" alt="${esc(PICKIND[m.kind] || m.kind)} ${esc(tstr(m.started))}" src="/api/picture?file=${encodeURIComponent(m.file)}${m.state === "receiving" ? "&t=" + bust : ""}">` : ""}</a>
+      <div class="pm"><b title="${esc(m.mode || "")}">${esc(PICKIND[m.kind] || m.kind)}${m.mode ? " · " + esc(m.mode) : ""}</b>
+        <div class="row"><span>${esc(tstr(m.started))} · ${m.mhz != null ? (+m.mhz).toFixed(m.mhz < 30 ? 4 : 3) + " MHz" : ""}</span></div>
+        <div class="row"><span>${m.state === "receiving" ? `receiving · ${m.lines} lines` : m.lines ? m.lines + " lines" : ""}${m.state === "partial" ? " · cut short" : ""}</span><button data-picdel="${esc(m.id)}" title="Delete this picture">Delete</button></div></div></div>`).join("");
+}
+$("#picgrid").addEventListener("click", async e => {
+  const d = e.target.closest("[data-picdel]"); if (!d) return;
+  if (!confirm("Delete this picture?")) return;
+  try { await postJSON("/api/pictures/delete", {id: d.dataset.picdel}); refreshPictures(); } catch(err) { alert("Couldn't delete it: " + err.message); }
+});
+
+// ---------- the Recordings dialog ----------
+let REC = null;
+const rmsg = (t, err) => { const m = $("#rec-msg"); m.textContent = t || ""; m.className = "bdlg-msg" + (err ? " err" : ""); };
+const utcHM = local => { const [h, m] = local.split(":").map(Number); const d = new Date(); d.setHours(h, m, 0, 0); return `${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}`; };
+const localHM = utc => { const [h, m] = utc.split(":").map(Number); const d = new Date(); d.setUTCHours(h, m, 0, 0); return d.toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"}); };
+const compass = a => ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][Math.round(a / 45) % 8];
+async function openRecDlg(){ $("#recdlg").hidden = false; rmsg("Loading…"); await loadRec(); }
+async function loadRec(){
+  try { const [r, b] = await Promise.all([j("/api/recordings"), j("/api/baseband")]); REC = r; REC.bb = b; rmsg(""); renderRec(); }
+  catch(e) { rmsg("Couldn't load: " + e.message, true); }
+}
+function renderRec(){
+  const r = REC;
+  $("#rec-list").innerHTML = r.recordings.length ? r.recordings.map(x => `<tr><td><b>${esc(x.label)}</b><br><span class="mutedc">${esc(x.mode)}${x.decoder ? " · decode " + esc(x.decoder) : ""}</span></td>
+    <td>${(+x.mhz).toFixed(x.mhz < 30 ? 4 : 3)} MHz</td><td>${x.daily ? "daily " + localHM(x.daily) : "once " + tstr(x.at)} · ${x.minutes} min</td>
+    <td>${x.enabled === false ? "off" : x.next ? tstr(x.next) : "–"}</td>
+    <td><button data-ren="${esc(x.id)}" data-on="${x.enabled === false ? 1 : 0}">${x.enabled === false ? "Turn on" : "Turn off"}</button> <button class="del" data-rdel="${esc(x.id)}">Delete</button></td></tr>`).join("")
+    : `<tr><td colspan="5" class="mutedc">Nothing scheduled. Pick a preset below or add your own.</td></tr>`;
+  $("#rec-presets").innerHTML = r.presets.map((p, i) => `<button class="ovbtn" data-preset="${i}" title="${esc(p.note || "")}">${esc(p.label)}</button>`).join("");
+  const st = r.station || {};
+  $("#s-on").checked = !!st.sats; $("#s-lat").value = st.lat ?? ""; $("#s-lon").value = st.lon ?? ""; $("#s-el").value = st.min_el ?? 25;
+  const tl = Object.values(r.tles || {});
+  $("#s-note").textContent = `Your location stays on this Pi and is only used to work out when satellites are overhead (two decimals, about 1 km, is plenty). ` +
+    (tl.length ? `Orbits from Celestrak, updated ${tl.map(t => fmtS(Date.now() / 1000 - t.fetched) + " ago").join(", ")}. ` : st.sats ? "Fetching orbits from Celestrak… " : "") +
+    (r.bb.satdump ? "SatDump is installed: passes are turned into pictures automatically." : "SatDump isn't installed, so passes are kept as raw recordings to download and decode elsewhere (see the user guide).") +
+    ` Needs a 137 MHz antenna (a V-dipole or QFH outdoors).`;
+  $("#s-passes").innerHTML = st.sats ? (r.passes.length ? r.passes.map(p => `<tr><td>${esc(p.name)}</td><td>${tstr(p.aos)}</td><td>${p.max_el}°</td><td>${new Date(p.los * 1000).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"})}</td><td>${compass(p.az_aos)} → ${compass(p.az_los)}</td></tr>`).join("")
+    : `<tr><td colspan="5" class="mutedc">${st.lat == null ? "Enter your location to see passes." : "Working out passes… (the list refreshes hourly)"}</td></tr>`) : `<tr><td colspan="5" class="mutedc">Off</td></tr>`;
+  $("#bb-list").innerHTML = r.bb.recordings.length ? r.bb.recordings.map(m => `<tr><td>${tstr(m.started)}</td><td>${esc(m.label || m.mhz + " MHz")}</td>
+    <td>${m.seconds != null ? fmtS(m.seconds) + ", " + Math.round((m.bytes || 0) / 1e6) + " MB" : "…"}</td><td>${esc(m.state)}${m.pictures && m.pictures.length ? " · " + m.pictures.length + " pictures" : ""}${m.note ? `<br><span class="mutedc">${esc(m.note)}</span>` : ""}</td>
+    <td>${m.kept ? `<a href="/api/baseband/file?file=${encodeURIComponent(m.file)}&download=1" title="8-bit I/Q (cu8) at ${m.fs / 1000} kS/s centred on ${m.mhz} MHz">Download</a>` : ""}</td></tr>`).join("")
+    : `<tr><td colspan="5" class="mutedc">None yet.</td></tr>`;
+}
+$("#recbtn").onclick = openRecDlg;
+$("#recdlg").addEventListener("click", async e => {
+  if (e.target.id === "recdlg" || e.target.closest("[data-rdx]")) { $("#recdlg").hidden = true; refreshPictures(); return; }
+  const p = e.target.closest("[data-preset]");
+  if (p) { const x = REC.presets[+p.dataset.preset]; $("#r-label").value = x.label; $("#r-mhz").value = x.mhz; $("#r-mode").value = x.mode; $("#r-dec").value = x.decoder || ""; $("#r-min").value = x.minutes;
+    $("#r-note").textContent = (x.note ? x.note + " " : "") + "Set the time from the broadcaster's schedule, then Add."; $("#r-time").focus(); return; }
+  const d = e.target.closest("[data-rdel]");
+  if (d) { try { await postJSON("/api/recordings/delete", {id: d.dataset.rdel}); await loadRec(); } catch(err) { rmsg(err.message, true); } return; }
+  const en = e.target.closest("[data-ren]");
+  if (en) { try { await postJSON("/api/recordings/enable", {id: en.dataset.ren, enabled: en.dataset.on === "1"}); await loadRec(); } catch(err) { rmsg(err.message, true); } }
+});
+$("#r-mode").addEventListener("change", e => { if (e.target.value === "iq") $("#r-dec").value = ""; });
+// fax and SSTV schedules are published in UTC: show what the local time entered is in UTC, so it can be checked
+const showUtc = () => { const v = $("#r-time").value; $("#r-utc").textContent = v ? " = " + utcHM(v) + " UTC" : ""; };
+$("#r-time").addEventListener("input", showUtc); showUtc();
+$("#r-add").onclick = async () => {
+  const body = {label: $("#r-label").value, mhz: parseFloat($("#r-mhz").value), mode: $("#r-mode").value, decoder: $("#r-dec").value || null,
+                minutes: +$("#r-min").value || 20, daily: utcHM($("#r-time").value || "12:00")};
+  if (!(body.mhz > 0)) { rmsg("Enter a frequency in MHz.", true); return; }
+  try { await postJSON("/api/recordings", body); rmsg(`Added: ${body.label || body.mhz + " MHz"}, every day at ${$("#r-time").value}.`); await loadRec(); }
+  catch(err) { rmsg("Couldn't add it: " + err.message, true); }
+};
+$("#s-save").onclick = async () => {
+  const lat = $("#s-lat").value.trim(), lon = $("#s-lon").value.trim();
+  if ($("#s-on").checked && (!lat || !lon)) { rmsg("Enter a latitude and longitude for satellite passes.", true); return; }
+  try { await postJSON("/api/station", {lat: lat === "" ? null : +lat, lon: lon === "" ? null : +lon, sats: $("#s-on").checked, min_el: +$("#s-el").value || 25});
+        rmsg($("#s-on").checked ? "Saved. Passes appear here within a minute." : "Saved."); setTimeout(loadRec, 8000); await loadRec(); }
+  catch(err) { rmsg("Couldn't save: " + err.message, true); }
+};
+document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("#recdlg").hidden) { e.preventDefault(); $("#recdlg").hidden = true; } });
+every(refreshPictures, 5000); refreshPictures();
+
+// ---------- the Media page ----------
+let MED = null, MQ = {t: "all", q: "", mine: false};
+const MRX = id => ((MED && MED.receivers || []).find(r => r.id === id) || {}).name || id;
+const fmtMHz = f => f < 30 ? +(f * 1000).toFixed(1) + " kHz" : (+f).toFixed(f >= 1000 ? 0 : 3).replace(/\.?0+$/, "") + " MHz";
+async function openMedia(){
+  $("#mediapg").hidden = false; document.body.style.overflow = "hidden";
+  if (location.hash !== "#media") history.pushState({pg: 1}, "", "#media");
+  await loadMedia();
+}
+function closeMedia(back){
+  $("#mediapg").hidden = true; document.body.style.overflow = "";
+  if (back !== false && location.hash === "#media") history.state && history.state.pg ? history.back() : history.replaceState(null, "", location.pathname + location.search);   // opened from a link: nothing to go back to
+}
+async function loadMedia(){ try { MED = await j("/api/media"); renderMedia(); } catch(e) { $("#m-now").innerHTML = `<span class="mutedc">Couldn't load: ${esc(e.message)}</span>`; } }
+function mfilter(x){
+  if (MQ.t !== "all" && x.type !== MQ.t) return false;
+  if (MQ.mine && !(x.receivers || []).length) return false;
+  const q = MQ.q.trim().toLowerCase();
+  return !q || [x.label, x.what, x.mode, x.band, String(x.mhz ?? x.lo), x.decoder].join(" ").toLowerCase().includes(q);
+}
+function renderMedia(){
+  if (!MED) return;
+  document.querySelectorAll("#m-type button").forEach(b => b.setAttribute("aria-pressed", b.dataset.t === MQ.t));
+  // by band, then frequency: a list in the order the stations sit on the dial is far easier to scan than "most recent first"
+  const byDial = (a, b) => (a.band || "").localeCompare(b.band || "") || a.mhz - b.mhz;
+  const heard = MED.heard.filter(mfilter).sort((a, b) => (b.live - a.live) || byDial(a, b)), now = heard.filter(h => h.live);
+  $("#m-now-n").textContent = now.length ? `· ${now.length} in the last few minutes` : "";
+  const md = h => ({type: h.type, mode: h.mode, decoder: h.decoder, mhz: h.mhz, label: h.label, what: "", playable: h.type !== "video" && (h.receivers || []).length > 0});
+  $("#m-now").innerHTML = now.length ? now.map(h => `<div class="mcard ${h.type}"><b>${h.type === "video" ? "" : MEDIA_ICON[h.type] + " "}${esc(h.label)}</b>
+      <span>${[fmtMHz(h.mhz), h.mode, h.decoder, "+" + Math.round(h.peak_db) + " dB"].filter(Boolean).map(esc).join(" · ")}</span>
+      <div class="row"><span>${esc(bandOf(h.band)?.short || h.band)} · seen ${agoT(h.last)}</span>${playBtn(md(h))}</div></div>`).join("")
+    : `<span class="mutedc">Nothing right now${MQ.t !== "all" || MQ.q ? " that matches" : ""}. Bands are checked every minute; scan more of the places below to find more.</span>`;
+  $("#m-heard").innerHTML = heard.length ? `<thead><tr><th>What</th><th>Frequency</th><th>Seen</th><th>Last</th><th></th></tr></thead><tbody>` + heard.slice(0, 120).map(h =>
+      `<tr><td><span class="mtag ${h.type}">${MEDIA_ICON[h.type]}</span> <b>${esc(h.label)}</b><br><span class="mutedc">${esc(bandOf(h.band)?.label || h.band)}</span></td>
+       <td>${fmtMHz(h.mhz)}<br><span class="mutedc">${esc(h.mode || "")}</span></td><td>${h.times} × <span class="mutedc">since ${esc(tstr(h.first))}</span></td>
+       <td>${h.live ? `<span class="mst on">now</span>` : agoT(h.last)}</td><td>${playBtn(md(h))}</td></tr>`).join("") + "</tbody>"
+    : `<tbody><tr><td class="mutedc">Nothing yet. As bands are swept, stations the scanner finds where sound or pictures are carried are listed here.</td></tr></tbody>`;
+  $("#m-pics").innerHTML = (MED.pictures || []).map(m => `<div class="pic"><a class="im" href="/api/picture?file=${encodeURIComponent(m.file)}" target="_blank" rel="noopener">${m.ready ? `<img loading="lazy" alt="" src="/api/picture?file=${encodeURIComponent(m.file)}">` : ""}</a>
+      <div class="pm"><b>${esc(PICKIND[m.kind] || m.kind)}${m.mode ? " · " + esc(m.mode) : ""}</b><span>${esc(tstr(m.started))}</span></div></div>`).join("") || `<span class="mutedc" style="grid-column:1/-1">None yet: use ▣ on a fax or SSTV signal, or ⏱ Recordings.</span>`;
+  const places = MED.places.filter(mfilter);
+  const order = {audio: 0, pictures: 1, video: 2}, title = {audio: "♪ Sound", pictures: "▣ Pictures", video: "TV Video"};
+  let html = "", last = null;
+  const reach = p => p.scanned.length ? 0 : p.receivers.length ? 1 : 2;      // what can be heard here first
+  for (const p of [...places].sort((a, b) => order[a.type] - order[b.type] || reach(a) - reach(b) || a.lo - b.lo)) {
+    if (p.type !== last) { html += `<tr><th colspan="4">${title[p.type]}</th></tr>`; last = p.type; }
+    const single = p.hi - p.lo < 0.02, f = single ? p.lo : null;
+    const st = p.scanned.length ? `<span class="mst on" title="Swept as ${esc(p.scanned.map(s => bandOf(s.band)?.short || s.band).join(", "))}">scanned · ${esc(MRX(p.scanned[0].rx))}</span>`
+      : p.receivers.length ? `<span class="mst can">${esc(MRX(p.receivers[0]))} can tune it</span>` : `<span class="mst no">${p.lo < 24 ? "needs an HF receiver" : "no receiver here tunes it"}</span>`;
+    let act = "";
+    if (p.playable && p.receivers.length) {
+      act = single ? playBtn({type: p.type, mode: p.mode, decoder: p.decoder, mhz: f, label: p.label, what: p.what, playable: true})
+        : `<button class="playb" data-tune="${p.lo}" data-mode="${p.mode || "auto"}" data-dec="${p.decoder || ""}" title="Open Listen at the start of this range">Tune…</button>`;
+      if (!p.scanned.length && p.bands.length) act += ` <button class="playb" data-scanband="${p.bands[0]}" data-rx="${p.receivers[0]}" title="Sweep ${esc(bandOf(p.bands[0])?.label || p.bands[0])} so stations here are found">Scan</button>`;
+    }
+    html += `<tr><td><b>${esc(p.label)}</b>${p.heard ? ` <span class="mst on">${p.heard} heard</span>` : ""}<br><span class="mutedc">${esc(p.what)}</span></td>
+      <td>${single ? fmtMHz(p.lo) : `${fmtMHz(p.lo)}–${fmtMHz(p.hi)}`}<br><span class="mutedc">${esc(p.mode || "")}${p.decoder ? " · " + esc(p.decoder) : ""}</span></td><td>${st}</td><td>${act}</td></tr>`;
+  }
+  $("#m-places").innerHTML = html || `<tr><td class="mutedc">No match.</td></tr>`;
+}
+$("#mediabtn").onclick = openMedia;
+$("#m-back").onclick = () => closeMedia();
+window.addEventListener("popstate", () => { if (location.hash === "#media") { if ($("#mediapg").hidden) openMedia(); } else if (!$("#mediapg").hidden) closeMedia(false); });
+$("#m-type").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; MQ.t = b.dataset.t; renderMedia(); });
+$("#m-q").addEventListener("input", e => { MQ.q = e.target.value; renderMedia(); });
+$("#m-mine").addEventListener("change", e => { MQ.mine = e.target.checked; renderMedia(); });
+$("#m-places").addEventListener("click", async e => {
+  const t = e.target.closest("[data-tune]");
+  if (t) { closeMedia(); $("#lpop").hidden = false; $("#l-mhz").value = t.dataset.tune; $("#l-mode").value = t.dataset.mode;
+           $("#l-dec").value = t.dataset.dec || ""; refreshListenRx(); $("#lpop").scrollIntoView({block: "center"}); $("#l-mhz").focus(); $("#l-mhz").select(); return; }
+  const s = e.target.closest("[data-scanband]");
+  if (s) { s.disabled = true;
+    try { await postJSON("/api/hw/config", {device: s.dataset.rx, key: "bands", value: {band: s.dataset.scanband, on: true}}); s.textContent = "Scanning"; setTimeout(loadMedia, 1500); }
+    catch(err) { s.disabled = false; alert("Couldn't add it: " + err.message); } }
+});
+every(() => { if (!$("#mediapg").hidden) loadMedia(); }, 20000);
+if (location.hash === "#media") setTimeout(openMedia, 300);
+// ---------- the Police & Fire page ----------
+let SAF = null, SNEAR = null, SQ = {c: "", q: "", all: false}, SOPEN = new Set();
+const smsg = (t, bad, el) => { const e = $(el || "#s-msg"); e.textContent = t; e.classList.toggle("bad", !!bad); };
+const SCAT = c => `<span class="scat ${c}">${esc(SAF.categories[c] || c)}</span>`;
+const sfreq = f => (+f).toFixed(4).replace(/0$/, "") + " MHz";
+const SAFE = ["police", "fire", "ems", "dispatch"];
+async function openSafety(){
+  $("#safetypg").hidden = false; document.body.style.overflow = "hidden";
+  if (location.hash !== "#safety") history.pushState({pg: 1}, "", "#safety");
+  await loadSafety(true);
+}
+function closeSafety(back){
+  $("#safetypg").hidden = true; document.body.style.overflow = "";
+  if (back !== false && location.hash === "#safety") history.state && history.state.pg ? history.back() : history.replaceState(null, "", location.pathname + location.search);   // opened from a link: nothing to go back to
+}
+async function loadSafety(near){
+  try {
+    const was = SAF && SAF.data.busy; SAF = await j("/api/channels"); renderSafety();
+    if ((near || was && !SAF.data.busy) && SAF.data.ready && SAF.location) { SNEAR = await j("/api/channels/near"); renderNear(); }
+    if (SAF.data.busy) setTimeout(() => { if (!$("#safetypg").hidden) loadSafety(); }, 1500);
+  } catch(e) { smsg("Couldn't load: " + e.message, true); }
+}
+// tones heard on a channel: tap one to play only calls that carry it (tells agencies on one frequency apart)
+function toneRow(r){
+  const cur = parseFloat(r.tone), T = (r.tones || []).slice(0, 4);
+  if (cur && !T.some(t => t[0] === cur) && r.gate) T.unshift([cur, 0]);
+  return T.length ? `<div class="sub" style="margin-top:3px">Only play tone: ${T.map(t => { const on = r.gate && t[0] === cur;
+    return `<button class="stone" data-stone="${r.id}" data-t="${on ? "" : t[0]}" aria-pressed="${!!on}">${t[0].toFixed(1)}${t[1] ? ` · ${t[1]}×` : ""}</button>`; }).join(" ")}</div>` : "";
+}
+function renderFollow(){
+  const F = SAF.following, el = $("#s-fol"), n = SAF.selected.filter(r => r.playable && !r.mute && !r.steady).length;
+  el.hidden = !SAF.selected.length;
+  if (!F) {
+    if (el.dataset.m === "off" + n) return; el.dataset.m = "off" + n; el.classList.remove("talk");
+    el.innerHTML = `<div class="big">Follow your channels<small>Stops on whichever is talking, like a scanner radio. ${n ? `${n} channel${n === 1 ? "" : "s"}.` : "None of these can be followed: it needs analog channels a receiver here can tune."} The dongle's other bands, meters and sensors included, pause meanwhile.</small></div>
+      <button class="ovbtn go" id="s-go"${n ? "" : " disabled"}>▶ Follow</button>
+      <select id="s-out" aria-label="Where to play"><option value="here">Play here</option><option value="pi">Play on the Pi, 1 hour</option><option value="log1">Only log calls, 1 hour</option><option value="log8">Only log calls, 8 hours</option></select>
+      <span class="sfmsg" id="s-folmsg"></span>`;
+    return;
+  }
+  const S = F.state || {}, on = S.state === "playing", talk = on && S.talking; el.dataset.m = "on"; el.classList.toggle("talk", !!talk);
+  const where = F.request.quiet ? "only logging" : F.request.pi ? "on the Pi" : P.sess && P.sess.id === F.request.id ? "playing here" : "playing in another browser";
+  const last = S.last_call;
+  const err = S.state === "error" ? S.error : "";
+  el.innerHTML = `<div class="big">${err ? "Couldn't follow" : on ? esc(S.name) : "Listening for a call…"}<small>${err ? esc(err) : on ? `${sfreq(S.mhz)}${S.tone ? " · tone " + S.tone.toFixed(1) : ""}${talk ? "" : " · waiting for a reply"}` :
+      `${S.channels != null ? `${S.channels} channels, each checked every ${Math.max(0.1, S.round_s || 0).toFixed(1)} s` : "starting"}${S.resting ? ` · ${S.resting} resting` : ""}`}${last && !on ? `<br>Last: ${esc(last.name)}, ${agoT(last.start + last.secs)}` : ""}<br>${where}${F.request.pi || F.request.quiet ? " until " + new Date(F.request.until * 1000).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"}) : ""}</small></div>
+    ${on ? `<button class="ovbtn" id="s-skip">Skip ⏭</button>` : ""}<button class="ovbtn" id="s-end">■ Stop</button>`;
+}
+function renderCalls(){
+  const C = SAF.calls || []; $("#s-callbox").hidden = !C.length;
+  $("#s-calls").innerHTML = C.map(c => `<div class="scall"><span><b>${esc(c.name)}</b> ${sfreq(c.mhz)}${c.tone ? " · " + c.tone.toFixed(1) : ""}${c.kind !== "analog" ? ` · ${esc(c.kind)}, not playable` : ""}</span><span>${Math.max(1, Math.round(c.secs))} s · ${agoT(c.start)}</span></div>`).join("");
+}
+function renderSafety(){
+  const d = SAF.data, L = SAF.location; renderFollow(); renderCalls();
+  // once channels are picked they come first, and finding more moves down to the agencies
+  const body = document.querySelector("#safetypg .mbody"), low = SAF.selected.length > 0;
+  if (low !== body.contains($("#s-loc"))) { if (low) $("#s-nearbox").before($("#s-data"), $("#s-loc")); else body.before($("#s-data"), $("#s-loc")); }
+  $("#s-data").innerHTML = d.busy ? `<span>Downloading the US channel list… ${d.got_mb} MB</span>`
+    : d.ready ? `<span class="sfmsg">US channel list from FCC licences, ${esc(d.date)}: ${d.channels.toLocaleString()} channels, ${d.agencies.toLocaleString()} agencies.</span><button class="playb" data-sdl>Check for a newer one</button>`
+    : `<span style="flex:1 1 220px">In the US, download the channel list to find the agencies near you (about 11 MB). Elsewhere, add channels below.</span><button class="ovbtn go" data-sdl>Download the list</button>`;
+  if (d.error && !d.busy) $("#s-data").insertAdjacentHTML("beforeend", `<span class="sfmsg bad full">${esc(d.error)}</span>`);
+  $("#s-loc").hidden = !d.ready; $("#s-sat").hidden = !SAF.station;
+  if (L && document.activeElement !== $("#s-q") && !$("#s-q").value) $("#s-q").placeholder = `Now: ${L.label} (ZIP, or Town, ST)`;
+  if (L && !$("#s-mi").dataset.set) { const o = [...$("#s-mi").options].find(o => +o.value === L.miles); if (o) $("#s-mi").value = o.value; $("#s-mi").dataset.set = 1; }
+  $("#s-nearbox").hidden = !(d.ready && L);
+  const S = SAF.selected, heard = S.filter(r => r.last).length;
+  $("#s-sel-n").textContent = S.length ? `· ${S.length}, ${heard} heard · ${SAF.ranges.length} range${SAF.ranges.length === 1 ? "" : "s"} swept` : "";
+  const same = {}; for (const r of S) (same[r.mhz] = same[r.mhz] || []).push(r.agency);
+  $("#s-sel").innerHTML = S.map(r => {
+    const mode = [...r.modes].map(m => SAF.modes[m]).join(" or "), sh = same[r.mhz].filter(a => a !== r.agency);
+    const st = r.live ? `<span class="mst on">on now</span>` : r.last ? `heard ${agoT(r.last)} · ${r.n}×` : r.steady ? "always on: data or interference" : r.band ? "not heard yet" : r.receiver ? "not swept" : "no receiver here tunes it";
+    return `<div class="srow${r.live ? " live" : ""}${r.mute ? " muted" : ""}"><div><b>${esc(r.agency)}</b> ${SCAT(r.cat)}<div class="sub">${sfreq(r.mhz)} · ${esc(mode)}${r.tone ? " · tone " + esc(r.tone) : ""}${sh.length ? " · shared with " + esc(sh.join(", ")) : ""}</div><div class="sub">${st}${r.mute ? " · skipped when following" : ""}</div>${toneRow(r)}</div>
+      <div class="act">${r.playable ? playBtn({type: "audio", mode: "nfm", mhz: r.mhz, label: r.agency, what: "Listen to this channel", playable: true}) : r.receiver ? `<span class="sfmsg">can't play ${esc(mode)}</span>` : ""}${r.playable ? `<button class="rm" data-smute="${r.id}" aria-pressed="${!!r.mute}" title="${r.mute ? "Following skips this channel: tap to include it" : "Skip this channel when following"}" aria-label="${r.mute ? "Include" : "Skip"} ${esc(r.agency)} ${sfreq(r.mhz)} when following">${r.mute ? "🔇" : "🔊"}</button>` : ""}<button class="rm" data-srm="${r.id}" aria-label="Remove ${esc(r.agency)} ${sfreq(r.mhz)}">✕</button></div></div>`;
+  }).join("") || `<span class="mutedc">None yet. ${d.ready ? (L ? "Add agencies from the list below." : "Set your location to see the agencies near you.") : ""} The scanner then watches their channels, and the ones it hears move to the top.</span>`;
+}
+function renderNear(){
+  if (!SNEAR) return;
+  document.querySelectorAll("#s-cat button").forEach(b => b.setAttribute("aria-pressed", b.dataset.c === SQ.c));
+  const q = SQ.q.trim().toLowerCase(), hit = c => !SQ.c || c === SQ.c || (c === "dispatch" && SQ.c !== "ems");
+  const L = SNEAR.agencies.filter(a => (SQ.c ? a.cats.some(hit) : SQ.all || a.cats.some(c => c !== "other")) &&
+    (!q || [a.agency, a.town, a.state, ...a.channels.map(c => c.mhz)].join(" ").toLowerCase().includes(q)));
+  $("#s-near-n").textContent = `· ${L.length} within ${SNEAR.location.miles} miles`;
+  const can = f => SAF.tunable.some(r => r[0] <= f && f <= r[1]);
+  $("#s-near").innerHTML = L.slice(0, 150).map(a => {
+    const id = a.agency + "|" + a.state, n = a.channels.filter(c => c.picked).length, all = a.channels.every(c => c.trunk);
+    return `<details class="sfag" data-ag="${esc(id)}"${SOPEN.has(id) ? " open" : ""}><summary><div class="srow"><div><b>${esc(a.agency)}</b> ${a.cats.filter(c => a.safety ? SAFE.includes(c) : true).map(SCAT).join(" ")}
+      <div class="sub">${esc(a.town)}, ${esc(a.state)} · ${a.miles < 1 ? "under 1 mile" : Math.round(a.miles) + " mi"} · ${a.channels.length} channel${a.channels.length === 1 ? "" : "s"}${n ? ` · <b>${n} added</b>` : ""} ▾</div></div>
+      <div class="act">${all ? `<span class="sfmsg">trunked</span>` : `<button class="playb" data-spick="${n ? 0 : 1}">${n ? "Remove" : "Add"}</button>`}</div></div></summary>
+      <div class="sfch">${a.channels.map(c => `<label><input type="checkbox" data-sch="${c.mhz}"${c.picked ? " checked" : ""}${c.trunk ? " disabled" : ""}> <span>${sfreq(c.mhz)} ${SCAT(c.cat)} ${esc([...c.modes].map(m => SAF.modes[m]).join(" or "))}
+        <span class="mutedc">${[c.kind === "b" ? "base or repeater" : "radios in vehicles or hands", c.trunk ? "trunked" : "", c.lapsed ? `licence ran out ${c.lapsed}` : "", can(c.mhz) ? "" : "no receiver here tunes it", c.call].filter(Boolean).map(esc).join(" · ")}</span></span></label>`).join("")}</div></details>`;
+  }).join("") + (L.length > 150 ? `<p class="mutedc">Showing the nearest 150: search, or choose a shorter distance.</p>` : "") || `<span class="mutedc">None match.</span>`;
+}
+async function safDo(what, body, el){
+  try { const r = await postJSON("/api/channels/" + what, body); smsg(r.note || "", false, el); await loadSafety(what !== "data"); return r; }
+  catch(e) { smsg(e.message, true, el); await loadSafety(); }
+}
+$("#safetybtn").onclick = openSafety;
+$("#s-back").onclick = () => closeSafety();
+window.addEventListener("popstate", () => { if (location.hash === "#safety") { if ($("#safetypg").hidden) openSafety(); } else if (!$("#safetypg").hidden) closeSafety(false); });
+$("#s-data").addEventListener("click", e => { if (e.target.closest("[data-sdl]")) safDo("data", {}); });
+$("#s-loc").addEventListener("submit", async e => { e.preventDefault(); smsg("Looking…"); if (await safDo("location", {q: $("#s-q").value.trim(), miles: +$("#s-mi").value})) { $("#s-q").value = ""; renderSafety(); smsg("Your location stays on this scanner."); } });
+$("#s-sat").onclick = () => safDo("location", {station: true, miles: +$("#s-mi").value});
+$("#s-sel").addEventListener("click", e => { const b = e.target.closest("[data-srm]"); if (b) { b.disabled = true; safDo("remove", {ids: [+b.dataset.srm]}); } });
+$("#s-sel").addEventListener("click", e => {
+  const m = e.target.closest("[data-smute]"), t = e.target.closest("[data-stone]");
+  if (m) { m.disabled = true; safDo("set", {id: +m.dataset.smute, mute: m.getAttribute("aria-pressed") !== "true"}); }
+  if (t) { t.disabled = true; const r = SAF.selected.find(x => x.id === +t.dataset.stone); safDo("set", {id: r.id, tone: t.dataset.t || r.tone, gate: !!t.dataset.t}); }
+});
+$("#s-fol").addEventListener("click", async e => {
+  const b = e.target.closest("button"); if (!b) return;
+  b.disabled = true;
+  try {
+    if (b.id === "s-go") { const o = $("#s-out").value; await followStart(o); }
+    if (b.id === "s-skip") await postJSON("/api/audio/skip", {});
+    if (b.id === "s-end") { if (P.sess && P.sess.mode === "follow") await listenStop(true); else await postJSON("/api/audio/stop", {}); }
+    await loadSafety();
+  } catch(err) { b.disabled = false; const m = $("#s-folmsg"); if (m) { m.textContent = err.message; m.classList.add("bad"); } }
+});
+async function followStart(o){
+  if (o === "here" && !P.ctx) { P.ctx = new (window.AudioContext || window.webkitAudioContext)(); P.gain = P.ctx.createGain(); P.gain.connect(P.ctx.destination); }
+  if (o === "here") P.ctx.resume();                                  // inside the tap: phones refuse to start sound later
+  await listenStop(false);
+  const s = await postJSON("/api/audio/start", {mode: "follow", pi: o === "pi", quiet: o.startsWith("log"), minutes: o === "log8" ? 480 : 60});
+  if (o !== "here") { P.sess = null; $("#pbar").hidden = true; return; }
+  P.sess = s; $("#pbar").hidden = false; $("#p-what").textContent = "Police & Fire"; $("#p-sub").textContent = "starting…";
+  P.poll = setInterval(listenPoll, 1000);
+  playStream(s).catch(e => { if (e.name !== "AbortError") $("#p-sub").textContent = "stopped: " + e.message; });
+}
+$("#s-near").addEventListener("toggle", e => { const d = e.target.closest("[data-ag]"); if (d) SOPEN[d.open ? "add" : "delete"](d.dataset.ag); }, true);
+const sagency = el => { const [agency, state] = el.closest("[data-ag]").dataset.ag.split("|"); return {agency, state}; };
+$("#s-near").addEventListener("click", e => { const b = e.target.closest("[data-spick]"); if (b) { e.preventDefault(); b.disabled = true; safDo("pick", {...sagency(b), on: b.dataset.spick === "1"}); } });
+$("#s-near").addEventListener("change", e => { const c = e.target.closest("[data-sch]"); if (c) { c.disabled = true; safDo("pick", {...sagency(c), mhz: +c.dataset.sch, on: c.checked}); } });
+$("#s-cat").addEventListener("click", e => { const b = e.target.closest("button"); if (b) { SQ.c = b.dataset.c; renderNear(); } });
+$("#s-find").addEventListener("input", e => { SQ.q = e.target.value; renderNear(); });
+$("#s-all").addEventListener("change", e => { SQ.all = e.target.checked; renderNear(); });
+$("#s-add").addEventListener("submit", async e => { e.preventDefault(); if (await safDo("add", {mhz: $("#s-mhz").value.trim(), agency: $("#s-name").value, cat: $("#s-kind").value}, "#s-addmsg")) { $("#s-mhz").value = $("#s-name").value = ""; } });
+$("#s-csv").addEventListener("change", async e => { const f = e.target.files[0]; e.target.value = ""; if (f) safDo("import", {csv: await f.text()}, "#s-addmsg"); });
+every(() => { if (!$("#safetypg").hidden) loadSafety(); }, 15000);
+every(() => { if (!$("#safetypg").hidden && SAF && SAF.following) loadSafety(); }, 1000);
+if (location.hash === "#safety") setTimeout(openSafety, 300);
+(async () => { refreshHw(); every(refreshHw, 10000); refreshOverview(); every(refreshOverview, 20000); await refreshLive(); await refreshHistory(); refreshAir(); setTimeout(fsFromHash, 300); every(refreshLive, 3000); every(refreshHistory, 15000); every(refreshAir, 15000); })();
 </script>
 </body>
 </html>

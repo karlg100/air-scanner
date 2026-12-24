@@ -1,9 +1,9 @@
 """Minimal ESP-SDR serial client (burst firmware, UART)."""
-import serial, time, zlib, struct, json, os, secrets
+import serial, time, zlib, struct, os, secrets
 
 def is_native_usb(port):
     """Is this tty an Espressif native USB-Serial/JTAG port (USB vendor 303a)?"""
-    d = os.path.realpath(f"/sys/class/tty/{os.path.basename(port)}/device")
+    d = os.path.realpath(os.environ.get("AIRSCAN_SYSFS", "/sys") + f"/class/tty/{os.path.basename(port)}/device")
     for _ in range(6):
         p = os.path.join(d, "idVendor")
         if os.path.exists(p):

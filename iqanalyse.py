@@ -11,7 +11,7 @@ Given N short captures (the ESP-SDR burst engine delivers ~16 k samples per capt
   * builds spectrogram / per-capture spectrum images for the page,
   * writes the samples as SigMF (ci8) so they open in inspectrum, URH, GNU Radio, SDR++, etc.
 """
-import json, os, time, base64
+import json, time, base64
 import numpy as np
 
 def _movavg(a, n):
@@ -267,7 +267,8 @@ def analyse(caps, fs, fc, lo, hi, meta=None):
     # group bursts by their guess and size
     groups = {}
     for b in allb:
-        key = (b["guess"], round(b["center_mhz"] * 2) / 2)
+        q = 0.5 if fs >= 8e6 else 0.005           # group by 0.5 MHz for Wi-Fi-scale captures, 5 kHz for narrow (kHz-wide) ones
+        key = (b["guess"], round(round(b["center_mhz"] / q) * q, 4))
         g = groups.setdefault(key, dict(label=b["guess"], conf=b["conf"], center_mhz=key[1], bursts=0, caps=set(), dur=[], bw=[], snr=[], why=b["why"], ex=[]))
         g["bursts"] += 1; g["caps"].add(b["cap"]); g["dur"].append(b["dur_us"]); g["bw"].append(b["bw_khz"]); g["snr"].append(b["snr_db"])
         if len(g["ex"]) < 3: g["ex"].append({k: b[k] for k in ("cap", "start", "n", "dur_us", "bw_khz", "snr_db", "env_cv", "fsk", "chirp", "ofdm") if k in b})

@@ -2,6 +2,195 @@
 
 The full narrative, with measurements and dead ends, is in [docs/history.md](docs/history.md).
 
+## v1.1.0 — 2026-12-24
+**Updating a Pi that runs v1.0.0:** run `scripts/install.sh` once instead of `scripts/deploy.sh`. It replaces the two capture
+services with `airscan-rx` and installs librtlsdr, rtl_433 and the new Python packages. History and settings are kept.
+
+- **Police & Fire page:** find the police, fire and EMS agencies near a ZIP code or town, tick the ones to watch, and the
+  scanner makes the scan ranges itself. Channels it hears move to the top, with ▶ Listen for analog ones. US channels come
+  from a list built monthly from FCC licences ([docs/channel-list.md](docs/channel-list.md)); anywhere else, add channels by
+  hand or import a CSV. The location stays on the Pi. Three MCP tools go with it.
+- **Follow mode** on the Police & Fire page: the dongle stays on the picked channels and plays whichever is talking, here or
+  on the Pi, or only logs the calls. It reads the CTCSS tone of each call, which tells agencies sharing a frequency apart
+  and can be used as a filter, and recognises P25 and DMR so they're skipped instead of buzzing. Skip leaves a channel for
+  a minute. Recent calls are listed for 90 days.
+- **Fix: `scripts/deploy.sh` left services on old code** when only a newer module changed (`channels.py`, `follow.py`,
+  `media.py` and others). It now restarts every service that uses a changed file.
+- **Fix: scheduled recordings** no longer go to a receiver that's switched off or unplugged when another one can do them, and
+  saving the satellite settings again no longer empties the list of passes for up to an hour.
+- **FM voice** no longer plays the CTCSS hum under the speech, and a silent carrier isn't amplified into hiss.
+- **Player bar** is one compact row on phones.
+- **Fix: Back on the Media page left the scanner** when the page had been opened from a link.
+- **Raspberry Pi 5:** tested, booting from NVMe. The USB power-cycle button now works there (power drops only when the
+  ports of all four root hubs are off; the Pi 3's hub address did nothing).
+- **Moving to a new Pi:** `scripts/merge-db.py` merges the old Pi's database into the new one: history, labels, tokens and
+  events come across, nothing is doubled, and the new Pi's settings stay.
+- **Fix: rtl_433 decoded nothing weak, utility meters above all.** On an 8-bit dongle a meter well above the noise is
+  still only a few steps high, and rtl_433 ignores pulses that small. The scanner now amplifies weak streams before
+  handing them over; on the same recording that turns zero decodes into SCM+ meters. On a Pi 5 the 915 MHz band is
+  also listened to 2.4 MHz at a time.
+- **Fix: "Bluetooth" bursts on FM, pager and other bands.** The burst inventory named bursts by width and length alone.
+  Bluetooth, 802.15.4 and Wi-Fi names are now only used at frequencies where those protocols operate; elsewhere it says
+  "narrow burst" or "wideband burst". Captures already stored are shown with the corrected names too.
+- **Fix: any Raspberry Pi was called "likely this scanner".** "This scanner" now means the address belongs to one of the
+  scanner's own network interfaces; other Pis are just "Raspberry Pi".
+- **Fix: an ESP32-C5 could stay dead after the Pi rebooted** until someone pressed Identify. A known board that doesn't
+  answer is now reset by itself.
+- **Fix: fresh installs could fail to start.** If the Bluetooth scanner (root) created the database first, its WAL files
+  belonged to root and the receivers stopped with "attempt to write a readonly database".
+- **No touchscreen:** `scripts/install.sh --no-tft` leaves out the PiTFT overlay, touch driver and touchscreen app, and
+  keeps the desktop. It's remembered for later updates; run it once with `--tft` after fitting a screen.
+- **rtl_433 listening:** listens at its own gain (**rtl_433 listen gain**, default 49.6 dB, the R820T's maximum), not
+  the sweep gain. At 30 dB a weak sensor sits within a few steps of the 8-bit converter's zero, and rtl_433's pulse
+  detector never sees it. The hardware card shows, for each band, how long it has been listened to and how many
+  messages were decoded ("Decoder listening").
+- **Fix: sensors and remotes missed.** The classifier only counted bins over the floor in 10% of sweeps; a 433 MHz
+  sensor that a sweep catches about one time in ten (a few ms every minute or so) slipped under it. Bins well over the
+  floor in at least 3% of sweeps (two or more) now count as a bursty signal. On the Pi this finds the 433.93 MHz
+  device and ADS-B bursts that were missing.
+- **Spectrum tags for every detection:** each detected signal gets a tag on its spectrum (♪ audio, IMG pictures, CW,
+  BLE, ? unidentified, • known). Hover shows the same details card as the waterfall (with ▶ to play audio); click pins
+  it and highlights it everywhere; **In the list** jumps to it in the detection list. The waterfall's card can be
+  clicked into now too.
+- **Survey:** its waterfall fills in the bands being swept inside its range at their own sweeps (empty where nothing
+  was swept), and its detection list includes what those bands found ("found in …").
+- **Bands dialog:**
+  - Filter by what a receiver can tune (tap a receiver, or **Show bands**) and by how well its antenna suits the band.
+    Bands no receiver here can tune are hidden unless you ask for them.
+  - Each receiver's **antenna** can be chosen at the top of the dialog.
+  - New antenna profiles: V-dipole for weather satellites, single-rod telescopic whip. Telescopic antennas now know
+    their length limits and suggest three-quarter-wave lengths where a quarter wave is too short.
+- **HF on the NESDR SMArt v5 (and RTL-SDR Blog V3):** direct sampling (Q branch) is switched in below 24 MHz, so the
+  dongle covers 0.1–28.8 MHz with no extra hardware. On automatically for dongles built for it; setting **HF by direct
+  sampling** (Automatic / On / Off). docs/hardware.md compares the Nooelec and RTL-SDR Blog dongles. Driver settings
+  can now be drop-down selects.
+- **Media:** signals where stations carry sound, pictures or video get a tag (`media.py`): demodulator,
+  channel-snapped frequency, decoder. They show ♪ / ▣ / TV on the spectrum, and the detection list and details popup
+  get **▶ Listen** / **▶ Fax** / **▶ SSTV**. Band cards play the snapped frequency in the right mode.
+  - A **📻 Media** page lists what's on the air now, everything heard before (meta table `media_seen`, updated every
+    minute from the swept bands) and every place sound, pictures or video can be, with Tune… and Scan. MCP:
+    `list_media`; `whats_on_the_air` detections include `media`.
+  - Empty charts say why (band not scanned, or waiting for its receiver).
+  - The background timeline warmer only works on bands that are being swept.
+- **Pictures from the air:** HF weather fax (120 lpm, IOC 576: start/stop tones, phasing), SSTV (Martin M1/M2, Scottie
+  S1/S2, Robot 36, PD 90/120/180, VIS header, sync-tracked lines) and Meteor-M weather satellites.
+  - `imaging.py`: numpy-only decoders on the listening audio; pictures grow line by line into PNGs (data/images).
+  - **Recordings:** a schedule (daily UTC or once) the supervisor starts by itself, with presets for the main fax
+    stations and the ISS; a scheduled recording holds its receiver. Listen gains **Decode pictures**.
+  - **Satellites:** Celestrak orbits and SGP4 pass prediction (`satpass.py`, needs `sgp4`) for the Pi's location (kept
+    in its database only). Passes are recorded as raw I/Q (data/baseband, newest three kept) and decoded by SatDump
+    when it's installed.
+  - Pictures section and ⏱ Recordings dialog on the page. MCP: `list_pictures`, `get_picture` (returns the image),
+    `list_recordings`, `schedule_recording`, `delete_recording`; `play_on_pi_speaker` can decode.
+- **Fix: audio fell behind on a Pi 3.** The RTL-SDR's stream read and processed on one thread, and read_sync drops
+  what arrives while it isn't being called: about a quarter of the samples at 250 kS/s. A reader thread now keeps the
+  transfers going (measured 0.99 of real time, was 0.73). `audio_state` reports `load` and `realtime`.
+- **Fix: phone layout.** A band's description in the sticky bar wrapped into a tall column that covered half the
+  screen; it's now one truncated line on wide screens and hidden on phones. The Bands buttons, Recordings dialog and
+  pictures also fit a phone.
+- **Listen to stations:** AM, FM broadcast, FM voice and SSB, in the browser (Web Audio, nothing to install) or on the
+  Pi's headphone jack.
+  - Demodulation is plain numpy at 250 kS/s (`audio.py`) in the receiver's worker, which pauses its sweeps meanwhile.
+  - Narrow FM gets a noise squelch, as in a radio.
+  - "Listen" panel, a player bar, ▶ on the cards' signals.
+  - MCP: `play_on_pi_speaker`, `stop_audio`.
+- **Antenna profiles** per receiver, with good / usable / poor fit per band in the Bands dialog and on the cards, and
+  telescopic-dipole arm lengths per band.
+- **HF:** RTL-SDR Blog V4 detection (HF from 500 kHz, checked against the installed librtlsdr), an upconverter offset
+  setting for other dongles, and an HF band group: survey, AM, NAVTEX, WWV, shortwave, amateur 160–10 m, 13.56 MHz.
+  The classifier finds switch-mode supply noise combs and labels AM/shortwave stations in kHz.
+- **Band cards:** the page opens on one summary card per band instead of every band's charts. Each card shows the
+  receiver, last sweep, repeat interval, measured sweep time, peak, how busy the band is, a peak spectrum, the
+  classifier's findings and decodes. **Charts** opens a band's full section.
+- **Bands dialog:** every band a receiver can hear, grouped and searchable, with a US/EU filter. Each band has a
+  receiver menu (or Off) and the time it adds to that receiver's cycle; each receiver shows its cycle time. Replaces
+  the band pills in the hardware card.
+- **Your own scan ranges:** name, From and To MHz, a receiver. They're swept, classified and charted like any band;
+  stored in meta `custom_bands` and picked up by every process without a restart. MCP: `add_scan_range`,
+  `delete_scan_range`; plus `get_band_overview` (the cards).
+- Scanners record each band's measured sweep time and their cycle time (meta `band_times`).
+- **Band catalogue for the RTL-SDR (and any wide-range I/Q receiver):** 26 opt-in bands in groups, including a
+  whole-range survey (24–1766 MHz every 10 minutes), 315/345 MHz, airband, marine/AIS, NOAA weather, satellites, CB,
+  amateur, FRS/MURS, FM and TV, pagers, LTE downlinks, trunked radio, GPS, Inmarsat and Iridium (docs/hardware.md).
+  Bands can set their own dwell and minimum interval; opt-in bands are never auto-assigned.
+- **902–928 MHz identification:** hopping networks over many sweeps, named as ERT meters, LoRa/Meshtastic or a
+  smart-meter mesh, and Wi-Fi HaLow (802.11ah) blocks. rtl_433 rotates four 915 MHz windows to catch ERT meters, and
+  listens on 315 and 345 MHz.
+- **Security:** every web API request now checks its Host header, which stops DNS rebinding (`AIRSCAN_HOSTS` adds
+  names). Every POST checks its Origin, which stops cross-site requests from other web pages. Request bodies are
+  capped at 1 MB.
+- **Fixes:**
+  - Durations and deadlines use the monotonic clock. NTP stepping the Pi's clock after boot showed a 223 s sweep
+    "cycle" and could cut captures short.
+  - The RTL-SDR treats empty reads as unplugged, and closing it twice no longer frees it twice.
+  - Stitching keeps narrow peaks on coarse grids and no longer builds a grid × LO matrix (150 MB for the survey).
+- **README: AI assistants (MCP)**: what the tools cover; setup for Claude Code, Claude Desktop, Codex, ChatGPT (via
+  Secure MCP Tunnel) and OpenCode; an example agent session; use cases.
+- **Demodulating captured bursts** (`iqdemod.py`; MCP tools `demodulate` and `get_iq_samples`; `/api/iq/demod`,
+  `/api/iq/samples`), so an AI can work out a signal the built-in decoders don't know.
+  - OOK: pulse and gap widths clustered like `rtl_433 -A`, line code (PWM, PPM, NRZ, Manchester), bits per packet
+    with repeats. On the rtl_433_tests Acurite recording the bits match rtl_433's own slicer exactly.
+  - FSK: levels, deviation, symbol rate, bits, preamble and sync word.
+  - Narrow bursts are also handed to rtl_433 to try its device decoders.
+  - `get_iq_samples` returns a burst's samples (tuned and filtered, or raw) for custom analysis.
+- **API tokens for the MCP endpoint,** managed from the web page (Hardware bar → AI access).
+  - Make as many as you like, each full access or read-only; see when each was last used; revoke any.
+  - Only a hash is stored, so a token is shown once.
+  - `/mcp` stays open until the first token exists, then requires `Authorization: Bearer`. The SSH route needs none.
+- **Hardware list shows frequency ranges:** each receiver's chip shows what it can tune; its card has "Can scan" and
+  "Bands it can sweep" rows, and band pills show each band's range. `get_hardware` (MCP) returns `can_scan_mhz`.
+- **Fix:** the MCP `whats_on_the_air` tool failed on bands with packet-confirmed Wi-Fi or Zigbee detections.
+- **Receiver plugins:** every receiver is now managed by a plugin (`receivers/`), plug and play.
+  - A plugin finds its hardware, identifies it, manages its firmware, resets it, and supplies its own settings form
+    and actions.
+  - Built in: `esp_sdr` (the ESP32 and ESP32-C5, unchanged behaviour), `rtlsdr` (RTL2832U dongles through
+    librtlsdr) and `sim` (a simulated receiver for development).
+  - Plugins can also add bands, band classifiers, raw-capture decoders and capture schedules.
+  - See docs/plugins.md.
+- **One supervisor service, `airscan-rx`,** replaces `airscan-capture` and `airscan-capture5`.
+  - It discovers receivers, keeps one scanner worker per receiver (restarted alone if it fails), and runs hardware
+    jobs from the web page.
+  - Jobs: identify, flash, reset, restart, USB power-cycle.
+  - It also handles the USB power-cycle recovery for any receiver, Pi Wi-Fi link polling and pruning.
+  - The ESP32 keeps the id `sdr24` and the C5 `sdr5`, so history, settings and band assignment carry over.
+- **scanner.py is hardware-agnostic:** it drives any receiver through the plugin interface (spectrum, raw capture,
+  plans, on-device jobs). Raw-capture scheduling and analysis moved to `rawjobs.py`.
+- **New bands for I/Q receivers:** 433 MHz ISM, 868 MHz ISM, 915 MHz ISM and 1090 MHz ADS-B, each with its own grid
+  (5–25 kHz).
+  - Each gets a generated page panel and a generic classifier that finds signals and names expected ones (433.92 MHz
+    devices, Z-Wave, LoRaWAN, ADS-B).
+  - Sweep plans keep LOs off expected signals.
+- **Hardware panel built from the plugins:** receiver cards, settings forms validated against each plugin's schema,
+  plugin actions, and job progress for any device; the touchscreen prompts for any new device.
+- **rtl_433 decoding** on the 433/868/915 MHz bands: the receiver listens continuously for `listen_s` every
+  `listen_every_s` and streams I/Q into rtl_433. Decodes go to a `decodes` table; matching detections become
+  **decoded ✓** and each band lists the decoded devices with their readings. Listeners are a plugin hook
+  (`api.add_listener`).
+- **Supervisor fixes from the first run on the Pi:**
+  - a CH340 ESP32 that ignores the gentle probe gets a reset-then-SYNC, the way the scanner connects;
+  - failed probes are retried after a minute;
+  - pruning deletes in small batches so workers never hit "database is locked".
+- **Hardware list** shows which bands each receiver covers.
+- **MCP server** (`mcp_server.py`, docs/mcp.md): AI assistants can query and control everything the web page can.
+  - 42 tools, among them: status, hardware, detections, spectra, metrics, networks, Bluetooth, decoded packets, events,
+    I/Q capture, scan mode, receiver settings, band assignment, hardware actions, quiet mode, network labels.
+  - Two transports: stdio (e.g. Claude Desktop through SSH) and Streamable HTTP at `/mcp` on the web server, with an
+    Origin check.
+  - Every tool goes through the web API, so the same checks apply.
+- **Your networks** (`netlabels.py`): which APs and SSIDs are yours is worked out automatically from the Pi's own Wi-Fi
+  link, with BSSIDs grouped into APs by address (any brand; nothing vendor-specific). On the page you can mark APs and
+  SSIDs as yours or a neighbour's, name your APs, and label neighbours. Labels live in the database (`net_labels`).
+  `ap_names.json` is optional and imported once as names. Your APs' 5 GHz channels (presets, touchscreen) come from
+  their beacons instead of a fixed list.
+- **I/Q analysis** groups bursts at 5 kHz resolution for narrow captures (was 0.5 MHz always).
+- **Install:** librtlsdr, an RTL-SDR TV-driver blacklist, udev rules for receivers, `dialout`/`plugdev` groups; the
+  old capture units are removed.
+- **Tests:**
+  - an emulated ESP-SDR board on a pseudo-terminal;
+  - a fake librtlsdr;
+  - an end-to-end supervisor test with both;
+  - plugin, classifier and planner tests.
+
 ## v1.0.0 — 2026-12-12
 First tagged release.
 - **Docs:**

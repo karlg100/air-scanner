@@ -5,29 +5,48 @@ The server is `web.py` on port 8080. Every response is JSON with `Cache-Control:
 **Time windows:** endpoints that take a window accept either `seconds=N` (ending now) or `t0=…&t1=…` (Unix seconds).
 Each endpoint clamps the window to its own limits.
 
-**Bands:** `band` is one of `wifi`, `wifi5`, `dect`, `n41`, `focus`.
+**Bands:** `band` is one of `wifi`, `wifi5`, `dect`, `n41`, `ism433`, `ism868`, `ism915`, `adsb`, `focus`, or a band a plugin added.
 
 ## Reading
 
 | Endpoint | Parameters | Returns |
 | --- | --- | --- |
-| `GET /api/meta` | – | Bands with grid, `last_ts`, `dbm_offset`/`dbm_cal`; receivers; band assignment; receiver health (`sdr`, `sdr5`); gains; scan mode; Pi power flags |
+| `POST /mcp` | JSON-RPC (MCP); `Authorization: Bearer <token>` once any token exists | The MCP server for AI assistants: every capability of this API as tools ([mcp.md](mcp.md)) |
+| `GET /api/meta` | – | Bands with grid, `last_ts`, `dbm_offset`/`dbm_cal`; receivers (name, chip, ranges, driver); band assignment; receiver health (`sdr`, `sdr5`, and `rx` for plugin receivers); gains; scan mode; Pi power flags |
 | `GET /api/latest` | `band` | Latest spectrum (mean and peak) for a band |
 | `GET /api/spectrum_at` | `band`, `t0`, `t1` | Spectrum averaged over a time span (hover replay) |
 | `GET /api/waterfall` | `band`, window (default 1 h), `rows` (≤1200), `kind=max\|mean` | `{t0, t1, rows: [[t_start, t_end, base64 uint8 row], …]}` |
 | `GET /api/metrics` | window (default 24 h), `buckets` (≤2000) | Per-channel floor, level and peak over time |
 | `GET /api/classify` | `band`, `seconds` (20–1800, default 120) | Detections from the spectral classifier, cross-checked with decoders and the radio |
 | `GET /api/classify_timeline` | `band`, window | Detections per time slice (waterfall outlines, "What's on the air") |
-| `GET /api/rawcap` | window (default 15 min) | Decoder results from raw captures, summarised per band |
-| `GET /api/modem` | window (default 30 min) | C5 radio survey: `networks`, `channels`, `labels`, `zigbee` (the 802.15.4 survey always looks back 6 h) |
+| `GET /api/rawcap` | window (default 15 min) | Decoder results from raw captures, summarised per band; `decoded.devices` lists what listeners (rtl_433) decoded per band |
+| `GET /api/modem` | window (default 30 min) | C5 radio survey: `networks` (each with `owner`, `owner_why`, `ap_id`, `ap_name`, `ssid_name`), `owners` (`aps`, `ssids`, `pi`: who owns what), `channels`, `labels`, `zigbee` (the 802.15.4 survey always looks back 6 h) |
 | `GET /api/ble` | window (default 5 min) | Passive BLE scan summary |
 | `GET /api/pilink` | `seconds` | Pi Wi-Fi link history |
 | `GET /api/quiet` | `seconds` | Quiet-radio periods |
 | `GET /api/events` | window (default 24 h) | Event tags, plus recent texts for suggestions |
 | `GET /api/scan` | – | Current scan mode |
-| `GET /api/hw` | `force=1` to refresh | Hardware chips: receivers, Bluetooth, Pi Wi-Fi, touchscreen, power, USB, new ESP32 boards; each with details, config fields and actions |
+| `GET /api/bands` | – | The band catalogue for the Bands dialog: every band a receiver can hear (group, region, range, `support` and `cost` per receiver, measured or estimated seconds per sweep, `assigned`, `custom`, `last_sweep`), plus receivers with their cycle times |
+| `GET /api/overview` | `seconds` (60–86400, default 900) | One summary card per band in use: receiver and state, last sweep, interval, sweep time, floor, peak over floor, busy %, a 96-point peak spectrum (`spark`), detections by confidence and the top four, decoded devices |
+| `GET /api/audio` | – | What's playing: request (station, mode, receiver, Pi or browser, end time), worker state (`playing`, `level_db`, `squelch_open`), listening browsers |
+| `GET /api/audio/receivers` | `mhz` | Receivers that can play that frequency (streaming receivers that tune it) |
+| `GET /api/media` | – | The Media page: `heard` (type, label, mhz, mode, decoder, band, first/last, times, live, receivers), `places` (every band/channel that can carry sound, pictures or video, with the receivers that tune it and the bands that sweep it), recent pictures. Detections from `/api/classify` and the timelines carry a `media` field |
+| `GET /api/channels` | – | The Police & Fire page: `selected` channels (when last heard, times, sweeping band, playable), `location`, `data` (the downloaded list), `ranges` |
+| `GET /api/channels/near` | – | Agencies near the location with their channels, nearest first |
+| `POST /api/channels/<what>` | JSON | `data` downloads the US list; `location` {`q` or `station`, `miles`, `clear`}; `pick` {`agency`, `state`, `mhz`?, `on`}; `add` {`mhz`, `agency`, `cat`, `modes`, `tone`}; `import` {`csv`}; `remove` {`ids` or `all`}; `set` {`id`, `mute`} or {`id`, `tone`, `gate`} |
+| `POST /api/audio/start` {`mode`: `follow`} | JSON | Follow the picked channels: `pi` plays on the Pi, `quiet` only logs, both for `minutes`; otherwise stream it like any session. `POST /api/audio/skip` leaves the current channel for a minute. State and `calls` are in `GET /api/channels` |
+| `GET /api/pictures` | – | Decoded pictures, newest first: id, kind (`wefax`, `sstv`, `satellite`), mode, mhz, started, lines, state (`receiving`, `done`, `partial`), file |
+| `GET /api/picture` | `file` | One picture (PNG) |
+| `GET /api/recordings` | – | The schedule (with each one's next start), presets, station settings, upcoming satellite passes, orbit ages |
+| `GET /api/baseband` | – | Raw I/Q recordings: file, mhz, fs, seconds, bytes, state (`recording`, `recorded`, `decoding`, `decoded`, `failed`), whether the file is still kept; `satdump` installed or not |
+| `GET /api/baseband/file` | `file`, `download?` | A raw recording (8-bit unsigned interleaved I/Q, `cu8`) |
+| `GET /api/audio/stream` | `id` | The audio: raw 16-bit little-endian mono PCM, `X-Audio-Rate` (31250) header, for as long as you read it |
+| `GET /api/tokens` | – | MCP API tokens: `{tokens: [{id, name, hint, scope, created, last_used, last_ip}], required}` (never the tokens themselves) |
+| `GET /api/hw` | `force=1` to refresh | Hardware chips (receivers also carry `ranges` `[[lo, hi], …]` MHz and `range_label`, plus "Can scan" and "Bands it can sweep" detail rows): every receiver (`receiver: true`, built from its plugin's status, settings form and actions), devices the plugins found that aren't receivers yet (`candidate: true`, e.g. a new ESP32 to flash; `prompt: true` asks the user), Bluetooth, Pi Wi-Fi, touchscreen, power, USB; each with details, config fields, actions and a running `job` |
 | `GET /api/iq` | – | `{request, sessions}`: the current or last I/Q dwell request, and saved sessions (newest first) |
 | `GET /api/iq/result` | `id` | The full analysis of one I/Q session |
+| `GET /api/iq/demod` | `id`; a burst: `group` and `example` (from the analysis), or `cap`, `start`, `n`; optional `center_mhz`, `bw_khz`, `burst_only=1`, `mode=auto\|ook\|fsk\|fm\|am` | Demodulate a burst to pulses, symbols and bits (see [mcp.md](mcp.md): the `demodulate` tool) |
+| `GET /api/iq/samples` | as `/api/iq/demod`, plus `format=pairs\|base64`, `max_samples`, `raw=1` | Raw I/Q of a burst: tuned, filtered and decimated, or as captured |
 | `GET /api/iq/file` | `id`, `ext=sigmf-meta\|sigmf-data` | Download the SigMF files |
 
 ## Changing things
@@ -40,8 +59,20 @@ Each endpoint clamps the window to its own limits.
 | `POST /api/quiet/end` | – | Turn them back on now |
 | `POST /api/events` | JSON `{text, ts}` adds; `{id, text?, ts?}` edits | Event tags |
 | `POST /api/events/delete` | JSON `{id}` | Delete a tag |
-| `POST /api/hw/config` | JSON `{device, key, value}` | Receiver settings (`gain`, `dwell_ms`, `extra_every`, `raw_every`, `survey_every_s`, `survey_ms`, `label_caps`, `label_every`, `zsurvey_every_s`, `zsurvey_ms`, `zsurvey_focus_ms`), `bands` (assignment), `enabled` (receiver on/off) |
-| `POST /api/hw/action` | JSON `{device, action, confirm?}` | `recover` (USB power-cycle), `restart` (a service), `radio_on`, `backlight`, and for new boards `identify`, `flash` (needs `confirm`), `ignore`/`unignore` |
+| `POST /api/netlabel` | JSON `{kind, key, owner?, name?}` | Label a network: `kind` `ap` (key = `ap_id` from `owners.aps`), `ssid` or `bssid`; `owner` `mine`, `neighbour` or `auto`; `name` (`""` clears it) |
+| `POST /api/hw/config` | JSON `{device, key, value}` | `enabled` (receiver on/off), `bands` (assignment), or any key in that receiver's settings form (validated against the plugin's min/max; e.g. `gain`, `dwell_ms`, `raw_every`, the C5's survey intervals, the RTL-SDR's `ppm` and `bias_tee`) |
+| `POST /api/audio/start` | JSON `{mhz, mode?, rx?, pi?, minutes?, squelch?, decoder?}` | Start playing a station: `mode` `auto`, `am`, `wfm`, `nfm`, `usb` or `lsb`. `pi: true` plays on the Pi for `minutes`; otherwise read `/api/audio/stream`. `decoder` `wefax`, `sstv` or `auto` also makes pictures. Refused while a scheduled recording runs (`force: true` overrides) |
+| `POST /api/recordings` | JSON `{label?, mhz, mode, decoder?, minutes, daily ("HH:MM" UTC) or at (unix time), rx?, id?}` | Add (or, with `id`, change) a scheduled recording. `mode: "iq"` records raw I/Q |
+| `POST /api/recordings/delete` | JSON `{id}` | Remove one |
+| `POST /api/recordings/enable` | JSON `{id, enabled}` | Turn one on or off |
+| `POST /api/station` | JSON `{lat?, lon?, sats?, min_el?}` | The Pi's location (kept in its database only) and automatic weather-satellite recording |
+| `POST /api/pictures/delete` | JSON `{id}` | Delete a picture |
+| `POST /api/audio/stop` | JSON `{id?}` | Stop playing |
+| `POST /api/custom-range` | JSON `{label, lo, hi, step?, receiver?}` | Add your own band (key `u1`, `u2`…), optionally swept by `receiver` from its next cycle. Refused when no receiver here tunes it |
+| `POST /api/custom-range/delete` | JSON `{key}` | Remove a custom range and stop sweeping it |
+| `POST /api/tokens` | JSON `{name, scope}` | Make an MCP API token; `scope` `full` or `read`. The response has the `token`, shown this once. Refused (403) from another site's page. |
+| `POST /api/tokens/revoke` | JSON `{id}` | Revoke a token |
+| `POST /api/hw/action` | JSON `{device, action, confirm?}` | For receivers and devices: `identify`, `flash` (needs `confirm`), `reset`, `hard_reset`, `restart` (its scanner worker), `recover` (USB power-cycle), `ignore`/`unignore`, or a plugin's own action. These are queued for the supervisor (`rx_cmd`); progress shows as the device's `job`. Others: `restart` (Bluetooth scan, touchscreen app), `quiet15`, `radio_on`, `backlight`. |
 | `POST /api/sdr/recover` | – | Power-cycle USB and reconnect the ESP32 |
 
 ## Examples

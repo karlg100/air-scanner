@@ -48,7 +48,7 @@ ZD1211B + AL2230, 802.11b/g only, no RSSI in radiotap, no IQ. Works in monitor m
 Not used by the scanner.
 
 ## Access
-SSH key for Claude: `.ssh/id_ed25519` in this folder (delete it, or the line in the Pi's
+SSH key for remote work: `.ssh/id_ed25519` in this folder (delete it, or the line in the Pi's
 `~/.ssh/authorized_keys`, to revoke).
 
 ## Extra bands (added 2026-11-18)

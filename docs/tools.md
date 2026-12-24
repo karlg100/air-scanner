@@ -1,7 +1,7 @@
 # Tools (`tools/`)
 
-Bench tests and debugging helpers. Most talk straight to a receiver, so **stop that receiver's capture service first**
-(`sudo systemctl stop airscan-capture5`), or for the C5 create `/tmp/airscan-flash.lock`. Run them on the Pi from
+Bench tests and debugging helpers. Most talk straight to a receiver, so **switch that receiver off on its hardware
+card first** (its scanner lets go of the port), or `sudo systemctl stop airscan-rx`. Run them on the Pi from
 `~/air-scanner` with `~/venv/bin/python tools/<name>`.
 
 | Tool | What it does |
@@ -27,7 +27,7 @@ Bench tests and debugging helpers. Most talk straight to a receiver, so **stop t
 | `compare_rx.py` | ESP32 vs C5 sweep throughput, from stored sweeps |
 | `dbm_cal_test.py` | Prototype of the dBm calibration (noise floor and beacon methods) |
 | **Decoder development** | |
-| `iq_grab.py` | Grab raw captures to `data/iq/` (stop airscan-capture first) |
+| `iq_grab.py` | Grab raw captures to `data/iq/` (switch the ESP32 off on its card first) |
 | `time_analysis.py` | Time the decoders on stored captures |
 | **UI** | |
 | `api_snapshot.py OUT.json` | Save every API response the page needs into one file, for rendering the page elsewhere |
