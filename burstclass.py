@@ -3,7 +3,8 @@
 
 burst_inventory(x, fs, lo)  every burst in the capture with centre, occupied bandwidth, duration, level, and a
                             shape label: wide OFDM-like / DSSS-like / narrow GFSK (Bluetooth) / ~2 MHz (802.15.4-like) /
-                            saturated (a very strong nearby transmitter overloading the receiver)
+                            saturated (a very strong nearby transmitter overloading the receiver). Protocol names are
+                            only used at frequencies where the protocol operates (label_at)
 cell_check(x, fs)           LTE / 5G NR test: cyclic-prefix correlation at the 15 kHz (LTE, NR) and 30 kHz (NR n41)
                             symbol lengths, plus the on/off pattern of a TDD downlink
 """
@@ -38,8 +39,22 @@ def _label_components(mask):
                     lab[u, v] = n; stack.append((u, v))
     return lab, n
 
-def burst_inventory(x, fs, lo_mhz, raw_int8=None, k_db=10):
-    """Time-frequency inventory: every blob of energy with its time span, frequency span and a shape label."""
+ISM24 = (2400.0, 2483.5)                                            # Bluetooth, and 802.15.4 as phy154 decodes it
+WIFI = ((2400.0, 2495.0), (5150.0, 5895.0), (5925.0, 7125.0))
+
+def label_at(label, mhz):
+    """A burst's shape label as it reads at `mhz`. Width and duration alone don't name a protocol: a 1 MHz burst is
+    Bluetooth at 2.4 GHz, but on FM or a pager band it's only a narrow burst."""
+    if label.startswith(("Bluetooth", "802.15.4")) and not ISM24[0] <= mhz <= ISM24[1]: return "narrow burst"
+    if not any(lo <= mhz <= hi for lo, hi in WIFI):
+        if label.startswith("Wi-Fi-like"): return "wideband burst"
+        if label.startswith("saturated"): return "saturated (very strong signal)"      # the Pi only transmits Wi-Fi and Bluetooth
+    return label
+
+def burst_inventory(x, fs, lo_mhz, raw_int8=None, k_db=10, rf_mhz=None):
+    """Time-frequency inventory: every blob of energy with its time span, frequency span and a shape label.
+    rf_mhz: the capture's real centre, when lo_mhz is 0 to get frequencies relative to it."""
+    rf_mhz = lo_mhz if rf_mhz is None else rf_mhz
     x = np.asarray(x, complex)
     N = 64 if fs <= 20e6 else 128; hop = N // 4
     nseg = (len(x) - N) // hop
@@ -91,6 +106,7 @@ def burst_inventory(x, fs, lo_mhz, raw_int8=None, k_db=10):
         elif bw <= 3.0e6 and dur >= 100: lab_s = "802.15.4-like (~2 MHz)"
         elif bw >= 0.6 * min(fs, 20e6): lab_s = "Wi-Fi-like wideband burst"
         else: lab_s = "other"
+        lab_s = label_at(lab_s, rf_mhz + (f0 + f1) / 2e6)
         out.append(dict(at_us=round(t0 * us, 1), dur_us=round(dur, 1), lo_mhz=round(lo_mhz + f0 / 1e6, 2), hi_mhz=round(lo_mhz + f1 / 1e6, 2),
                         bw_mhz=round(bw / 1e6, 2), snr_db=round(float(snr), 1), label=lab_s))
     out.sort(key=lambda b: b["at_us"])

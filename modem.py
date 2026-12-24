@@ -118,7 +118,7 @@ def label_bursts(run, fs=20e6, tol_us=15):
     if not caps: return res
     bursts = []
     for c in caps:
-        inv = burstclass.burst_inventory(c["x"], fs, 0.0)
+        inv = burstclass.burst_inventory(c["x"], fs, 0.0, rf_mhz=ch_freq(run["channel"]))
         # The AGC steps gain inside a frame, which splits one frame into several blobs: merge blobs < 6 us apart.
         merged = []
         for b in sorted(inv["bursts"], key=lambda b: b["at_us"]):
@@ -157,14 +157,21 @@ def label_bursts(run, fs=20e6, tol_us=15):
                                        ra=f["a1"] if f["fcs_ok"] else None, rssi=f["rssi"],
                                        phy=FMT.get(f["fmt"], str(f["fmt"])), frame=SUBT.get((ft, st), f"{FTYPE.get(ft, '?')} {st}"), dt_us=round(best[1], 1)))
         elif b["snr_db"] >= 10:
-            res["unclaimed"].append(dict(info, kind=burst_kind(b)))
+            res["unclaimed"].append(dict(info, kind=burst_kind(b, run["channel"])))
     res["unclaimed_by_kind"] = {}
     for u in res["unclaimed"]: res["unclaimed_by_kind"][u["kind"]] = res["unclaimed_by_kind"].get(u["kind"], 0) + 1
     res["matched_by_frame"] = {}
     for m in res["matched"]: res["matched_by_frame"][m["frame"]] = res["matched_by_frame"].get(m["frame"], 0) + 1
     return res
 
-def burst_kind(b):
+def kind_on(kind, ch):
+    """Bluetooth and 802.15.4 don't exist at 5 GHz: narrow bursts there have no protocol name."""
+    return "narrow burst" if ch > 14 and kind.endswith(("(Bluetooth-like)", "(802.15.4-like)")) else kind
+
+def burst_kind(b, ch):
+    return kind_on(_burst_kind(b), ch)
+
+def _burst_kind(b):
     """Unclaimed bursts: a Wi-Fi-shaped one is usually a frame the modem couldn't decode (wide 11ax data, a collision,
     a weak or partly captured frame); narrow ones are something else on the channel."""
     lab, bw = b["label"], b["bw_mhz"]

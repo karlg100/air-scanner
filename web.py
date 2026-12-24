@@ -1088,8 +1088,23 @@ def ble_summary(t0, t1):
                 note="Phones and AirTags rotate random addresses every ~15 min, so device counts over long windows overstate the number of physical devices.")
 
 # ---- decoded-packet summaries (802.11, 802.15.4, DECT, cellular, burst inventory) ----
-import netlabels
+import netlabels, modem
+from burstclass import label_at
 PI_OUIS = ("b8:27:eb", "dc:a6:32", "e4:5f:01", "d8:3a:dd", "2c:cf:67", "28:cd:c1")
+_OWN = {"t": 0, "v": frozenset()}
+def own_macs(root="/sys/class/net"):
+    """Addresses of this machine's network interfaces (re-read every minute: USB adapters come and go)."""
+    if not _OWN["t"] or time.time() - _OWN["t"] > 60:
+        v = set()
+        try: names = os.listdir(root)
+        except OSError: names = []
+        for n in names:
+            try:
+                with open(os.path.join(root, n, "address")) as f: a = f.read().strip().lower()
+            except OSError: continue
+            if len(a) == 17 and a not in ("00:00:00:00:00:00", "ff:ff:ff:ff:ff:ff"): v.add(a)
+        _OWN.update(t=time.time(), v=frozenset(v))
+    return _OWN["v"]
 _NM = {"t": 0, "v": {}}
 def net_map(force=False):
     """{bssid: network} for every BSSID the radio heard in the last 6 h, with owner and AP name (netlabels.resolve)."""
@@ -1105,11 +1120,12 @@ def ap_name(m, nm=None):
     return n.get("ap") if n else None
 def mac_label(m, nm=None):
     if not m or m in ("ff:ff:ff:ff:ff:ff",): return None
+    if m.lower() in own_macs(): return "this scanner"
     o = m.split(":")
     n = (net_map() if nm is None else nm).get(m.lower()) if len(o) == 6 else None
     if n and n.get("owner") == "mine": return (n.get("ap_name") or "your AP") + " (your AP)"
     if n and n.get("ap_name"): return n["ap_name"] + " (neighbour)"
-    if m[:8] in PI_OUIS: return "Raspberry Pi (likely this scanner)"
+    if m[:8].lower() in PI_OUIS: return "Raspberry Pi"
     if int(o[0], 16) & 2: return "randomised / private address"
     return None
 INV_NAMES = {"other": None}
@@ -1136,14 +1152,15 @@ def decoded_summary(rows):
                 if k not in STD and v: G["outputs"][k] = G["outputs"].get(k, 0) + (len(v) if isinstance(v, (list, dict)) else 1)
             I = INV.setdefault(b, {})
             for lab, n in ((r.get("inventory") or {}).get("by_label") or {}).items():
-                if lab != "other": I[lab] = I.get(lab, 0) + n
+                if lab == "other": continue
+                lab = label_at(lab, freq)                # captures stored before labels depended on the frequency
+                I[lab] = I.get(lab, 0) + n
             continue
         band = "dect" if kind == "dect" else "n41" if kind == "cell" else "5" if kind == "wifi5" else "2.4"
         for lab, n in ((r.get("inventory") or {}).get("by_label") or {}).items():
             if lab == "other": continue
             if lab.startswith("receiver overload") and band == "2.4": lab = "saturated (very strong, likely this Pi)"
-            if lab.startswith("Wi-Fi-like") and band not in ("2.4", "5"): lab = "wideband burst"
-            if band == "5" and (lab.startswith("Bluetooth") or lab.startswith("802.15.4")): lab = "narrow burst"
+            lab = label_at(lab, freq)
             INV[band][lab] = INV[band].get(lab, 0) + n
         if kind in ("wifi", "wifi5"):
             Wd = W if kind == "wifi" else W5; base = 2407 if kind == "wifi" else 5000
@@ -1317,6 +1334,7 @@ def modem_summary(t0, t1):
         e["runs"] += 1; e["bursts"] += r.get("bursts", 0); e["matched"] += len(r.get("matched", []))
         for k, v in (r.get("matched_by_frame") or {}).items(): L["by_frame"][k] = L["by_frame"].get(k, 0) + v
         for k, v in (r.get("unclaimed_by_kind") or {}).items():
+            k = modem.kind_on(k, ch)
             L["unclaimed"][k] = L["unclaimed"].get(k, 0) + v; e["unclaimed"][k] = e["unclaimed"].get(k, 0) + v
         for m in r.get("matched", []):
             src = m.get("addr")
