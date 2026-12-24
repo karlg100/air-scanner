@@ -63,14 +63,14 @@ def test_station_from_the_air(kw):
 
 def test_noise_is_not_a_station():
     r = np.random.default_rng(3); z = (r.standard_normal(2400000) + 1j * r.standard_normal(2400000)).astype(np.complex64)
-    assert rds.pilot_db(rds.Discriminator(240e3)(z), 240e3) < radio.PILOT_MIN and not rds.Receiver(240e3).feed(z).station.fields()
+    assert rds.pilot_db(rds.Discriminator(240e3)(z), 240e3) < radio.PILOT_RDS and not rds.Receiver(240e3).feed(z).station.fields()
 
 
 def test_call_sign_of_a_weak_station():
     """Far too noisy for a single good block, and still the right code: within a few recordings, never a wrong one."""
     bits = station_bits(repeat=9); got = []; w = rds.Weak()
     for i in range(6):
-        z = fm_station(bits, ppm=40, noise=0.72, seed=i); z = rds.Channelizer(240e3, {0: (0, 240e3, radio.WEAK_HALF, 20e3)}).feed(z)[0]
+        z = fm_station(bits, ppm=40, noise=0.95, seed=i); z = rds.Channelizer(240e3, {0: (0, 240e3, radio.WEAK_HALF, 20e3)}).feed(z)[0]
         assert not rds.Receiver(240e3).feed(z).station.fields().get("call")
         got.append(w.feed(rds.Discriminator(240e3)(z), 240e3).pi)
     assert got[-1] == PI and set(got) <= {None, PI}
