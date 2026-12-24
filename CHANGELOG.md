@@ -3,6 +3,10 @@
 The full narrative, with measurements and dead ends, is in [docs/history.md](docs/history.md).
 
 ## Unreleased
+- **Digital police and fire radio.** P25 calls are played, in follow mode, with Listen and on the Pi's speaker, and show the
+  talkgroup, radio number and NAC. DMR calls show talkgroup, radio number, colour code and slot, without sound: their codec is still
+  patented. Encrypted calls are labelled and never decoded. Digital-only channels can now be followed, and the call log and MCP
+  carry all of it ([docs/digital-voice.md](docs/digital-voice.md)).
 - **Aircraft are decoded.** On 1090 MHz an RTL-SDR now reads callsign, position, altitude, speed, climb, squawk and emergencies, and
   works out tail number, country and airline. It listens 4 s every 30 s between sweeps, or without a break with **Watch live**. The
   decoder is part of the scanner: nothing to install. A map shows them, drawn from outlines that come with the scanner.

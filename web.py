@@ -583,7 +583,7 @@ def follow_start(body):
     try: rows = channels.selected(c); c.commit()
     finally: c.close()
     fs = [r["mhz"] for r in channels.follow_list(rows)]
-    if not fs: raise ValueError("pick some analog channels first: digital ones can't be followed")
+    if not fs: raise ValueError("pick some analog, P25 or DMR channels first")
     can = {}
     for f in set(fs):
         for d in audio_receivers(f): can[d] = can.get(d, 0) + 1
@@ -850,7 +850,7 @@ def channels_page():
     for r in sel:
         r["receiver"] = _chan_can(m, r["mhz"]); r["band"] = _chan_cover(m, r["mhz"])
         r["live"] = bool(r["last"] and r["last"] > now - 90)
-        r["playable"] = bool(r["receiver"]) and "a" in r["modes"]; r["tones"] = tones.get(r["mhz"], [])
+        r["playable"] = bool(r["receiver"]) and bool(set(r["modes"]) & set("ap")); r["followable"] = bool(r["receiver"]) and channels.followable(r["modes"]); r["tones"] = tones.get(r["mhz"], [])
     rs = [dict(key=k, lo=B["f_lo"], hi=B["f_hi"], rx=BD.read_assign(m).get(k)) for k, B in BD.BANDS.items()
           if any(r["band"] == k for r in sel)]
     au = audio_status(); fo = au["request"] if au["active"] and au["request"].get("mode") == "follow" else None

@@ -90,6 +90,7 @@ The worker knows nothing about the hardware; everything goes through the `Receiv
 | `iqanalyse.py` | "Capture I/Q" analysis: burst measurement, modulation features, guesses, decoders, spectrogram images, SigMF writer. |
 | `classify.py` | Spectral classifier for stored sweeps (2.4 GHz, 5 GHz, DECT, n41, focus). |
 | `classifiers/` | One file per kind of signal, run by `classify.py`: spurs, combs, cell carriers, sparse networks, everything else. |
+| `digital/` | Digital voice, one file per system (P25, DMR): calls, who is talking, speech. See [digital-voice.md](digital-voice.md). |
 | `unknowns.py` | Signals nothing could name: cases, automatic captures, decoding attempts, learned classifiers. See [unknown-signals.md](unknown-signals.md). |
 | `rawiq.py` | OFDM presence check (cyclic prefix and STF) and the BLE advertising decoder. |
 | `phy80211.py` | 802.11 decoder: OFDM L-SIG, HT-SIG, VHT-SIG-A, HE-SIG-A, legacy MAC; 802.11b DSSS. |
