@@ -716,7 +716,8 @@ class Worker:
                 ps = iqanalyse._movavg(np.abs(y) ** 2, max(4, int(fs * 2e-6), int(8 * fs / span) if q.get("case") else 0))
                 med = float(np.median(ps))
                 if q.get("case") and med > 0: floor = min(floor, med); med = floor      # the quietest look so far: a burst can fill a whole look
-                burst = bool(ps.max() > 6 * med); looks.append((ts - len(x) / fs, ts, burst))
+                on = np.flatnonzero(ps > 6 * med); burst = len(on) > 0; t0 = ts - len(x) / fs
+                looks.append((t0, ts, *((t0 + on[0] / fs, t0 + on[-1] / fs) if len(on) else (None, None))))
                 if len(caps_) >= want: continue                              # only still comparing it with the screen
                 if q.get("steady") or burst: caps_.append(dict(x=x, ts=ts))
                 elif len(idle) < 2: idle.append(dict(x=x, ts=ts))      # a couple of quiet ones as a noise reference

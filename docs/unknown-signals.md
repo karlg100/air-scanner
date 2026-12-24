@@ -13,7 +13,8 @@ for an AI assistant (or you) to work out. What's learned becomes a classifier, s
    - At most one automatic capture every 3 minutes per receiver.
    - It never interrupts Listen, Follow, a recording, focus mode or a capture you asked for. If one of those starts during
      a capture, the capture is dropped within about a second and tried again later.
-   - A try that catches nothing is repeated after 5 minutes, then 1, 6 and 24 hours.
+   - A try that catches nothing, or only something too weak to read, is repeated after 5 minutes, then 1, 6 and 24 hours.
+   - Networks that hop over 863–870 or 902–928 MHz would fill the list, so at most six cases are open in each of those ranges.
 3. **Decoded.** The packet decoders (802.11, BLE, 802.15.4, DECT), the LTE/NR check, rtl_433's device decoders and every
    learned classifier run on it.
 
@@ -31,7 +32,9 @@ as `rtl_433_unproven`.
 **The Pi's own touchscreen:** every redraw of a PiTFT is a 0.1 s burst of radio noise that a receiver beside it hears, on several
 frequencies. The touchscreen app notes when it redraws. If a capture has at least three bursts and they come with the redraws,
 the signal is named *This Pi's touchscreen (interference)* and isn't captured again. A real device on the same frequency would
-carry that name too in the detections; its decoded packets still show up. Signals captured before this check existed need a new
+carry that name too in the detections; its decoded packets still show up. The noise repeats every 1.5625 MHz (the display's pixel
+clock), so once one signal turns out to be the screen, bursts on that pattern with another name, such as pagers or trunked radio,
+get a capture too. They keep their name unless their bursts come with the redraws as well. Signals captured before this check existed need a new
 capture (`capture_unknown_signal`).
 
 **Turning it off:** *Capture unknown signals* in each receiver's settings (`unknown_iq`). `AIRSCAN_UNKNOWN_EVERY_S` changes the

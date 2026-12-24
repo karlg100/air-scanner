@@ -11,7 +11,7 @@ summarised (floor, peaks, a downsampled trace) instead of sent as encoded arrays
 
 No dependencies beyond the standard library and numpy. Protocol: MCP 2025-06-18 (tools), JSON-RPC 2.0.
 """
-import os, sys, json, time, base64, urllib.request, urllib.parse, urllib.error
+import os, sys, json, threading, time, base64, urllib.request, urllib.parse, urllib.error
 
 VERSION = "1.0"
 PROTOCOL = "2025-06-18"
@@ -181,17 +181,18 @@ def t_hw(a):
 
 
 @tool("whats_on_the_air", "What's on the air", "Signals identified in a band over a recent window: label, frequency range, confidence "
-      "(decoded/radio = confirmed from packets; high/likely/possible = from the spectrum), evidence, when seen.",
+      "(decoded/radio = confirmed from packets; high/likely/possible = from the spectrum), evidence. For longer than 30 minutes, or when each was seen: detection_timeline.",
       dict(band=BAND, seconds=dict(type="number", description="How far back to look, 20-1800 s (default 120)")), ["band"])
 def t_air(a):
     r = api("GET", "/api/classify", dict(band=a["band"], seconds=a.get("seconds", 120)), timeout=120)
     dets = [dict(label=d.get("label"), from_mhz=round(d["lo"], 4), to_mhz=round(d["hi"], 4), confidence=d.get("confidence"), kind=d.get("kind"),
-                 evidence=d.get("evidence"), first_seen=iso(d.get("t0")), last_seen=iso(d.get("t1")),
+                 evidence=d.get("evidence"),
                  **({"decoded": [dict(model=e.get("model"), id=e.get("id"), readings=e.get("brief"), packets=e.get("n")) for e in d["decoded"]]}
                     if isinstance(d.get("decoded"), list) else {"packet_confirmed": d["decoded"]} if isinstance(d.get("decoded"), bool) else {}),
                  **({"media": d["media"]} if d.get("media") else {}), **({"unknown_signal": d["case"]} if d.get("case") else {}))
             for d in r.get("detections", [])]
-    return dict(band=a["band"], floor_db=r.get("floor"), sweeps=r.get("sweeps"), window=[iso(r.get("t0")), iso(r.get("t1"))], detections=dets)
+    return dict(band=a["band"], floor_db=r.get("floor"), sweeps=r.get("sweeps"), window=[iso(r.get("t0")), iso(r.get("t1"))], detections=dets,
+                **({"note": "only the last 30 minutes: use detection_timeline for a longer window"} if float(a.get("seconds") or 0) > 1800 else {}))
 
 
 @tool("detection_timeline", "Detection timeline", "When each kind of signal was present in a band over a longer window (the page's "
@@ -352,7 +353,7 @@ def t_iq_get(a):
                                         if not k.startswith("img") and k not in ("spectrogram", "psd", "png", "trace", "mag")}
         if isinstance(x, list): return [slim(v, depth + 1) for v in x[:30]] if not (x and isinstance(x[0], (int, float)) and len(x) > 64) else f"[{len(x)} values]"
         return x
-    out = slim(r); out["files_url"] = {e: f"{BASE}/api/iq/file?id={a['id']}&ext={e}" for e in ("sigmf-meta", "sigmf-data")}
+    out = slim(r); out["files_url"] = {e: f"{getattr(PUBLIC, 'url', None) or BASE}/api/iq/file?id={a['id']}&ext={e}" for e in ("sigmf-meta", "sigmf-data")}
     return out
 
 
@@ -757,8 +758,12 @@ def handle(msg, scope="full"):
         return _error(rid, -32603, str(e))
 
 
-def handle_http(body, scope="full"):
+PUBLIC = threading.local()           # .url: how the assistant's computer reaches this server, for links it can open
+
+
+def handle_http(body, scope="full", url=None):
     """Streamable HTTP (POST /mcp): JSON in, (status, JSON or None) out. Batches allowed."""
+    PUBLIC.url = url
     try: msg = json.loads(body or b"null")
     except ValueError: return 400, _error(None, -32700, "parse error")
     if isinstance(msg, list):

@@ -2845,7 +2845,7 @@ class H(BaseHTTPRequestHandler):
                 self.send_response(401); self.send_header("WWW-Authenticate", 'Bearer realm="air-scanner"')
                 self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(b))); self.end_headers()
                 self.wfile.write(b.encode()); return
-            code, out = mcp_server.handle_http(body, scope)
+            code, out = mcp_server.handle_http(body, scope, f"http://{self.headers['Host']}" if self.headers.get("Host") else None)
             if out is None:
                 self.send_response(202); self.send_header("Content-Length", "0"); self.end_headers(); return
             return self.send(code, json.dumps(out, default=str), "application/json")
