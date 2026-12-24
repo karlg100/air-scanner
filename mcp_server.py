@@ -584,7 +584,7 @@ def t_stop_audio(a):
 
 @tool("read_radio_stations", "Read every radio station now", "Go over the whole FM band at once (about 3 minutes; sweeps on that receiver pause) and read what "
       "each station sends: call sign, name, song and artist, programme type, HD Radio channels. Without this, stations are read a part of "
-      "the band at a time. Results appear with the band's decoded devices (get_decoded_packets). The FM band must be assigned to a receiver.",
+      "the band at a time. Results appear in list_decoded with kind station. The FM band must be assigned to a receiver.",
       {}, [], read_only=False, idempotent=True)
 def t_read_radio(a):
     return api("POST", "/api/listen/now", body=dict(band="fm"))
