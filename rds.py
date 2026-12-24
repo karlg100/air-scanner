@@ -230,6 +230,8 @@ def soft_bits(mpx, fs):
     n = np.arange(len(mpx)); f1 = fs / D
     p = (mpx[:k * D] * np.exp(-2j * np.pi * ((19000.0 / fs * n[:k * D]) % 1.0))).reshape(k, D).mean(1)
     P = np.fft.fft(p); f = np.fft.fftfreq(k, 1 / f1); i = int(np.argmax(np.abs(P) * (np.abs(f) < 4)))      # 4 Hz: a dongle 200 ppm off
+    A = np.abs(P); far = (np.abs(f) > 4) & (np.abs(f) < 50)
+    if A[i] <= A[far].max(): return None                             # lost samples smear the pilot: whatever came out would be made up
     P[np.abs(f - f[i]) > 3] = 0; ph = np.unwrap(np.angle(np.fft.ifft(P)))
     D2 = max(1, int(fs // 40000)); f2 = fs / D2
     y = DecimFIR(lowpass(2600, fs, 32 * D2 + 1), D2)((mpx * np.exp(-2j * np.pi * ((57000.0 / fs * n) % 1.0))).astype(np.complex64))

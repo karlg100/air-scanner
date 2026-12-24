@@ -62,13 +62,14 @@ def next_window(state, now=None):
 
 # ---- recording ----
 def set_level(rx, code, start):
-    """Highest gain at which the strongest station doesn't overload the 8-bit converter."""
+    """A gain that uses a few of the converter's bits and no more. Noise fills the rest: more gain adds nothing to a weak
+    station and mixes the strong ones into it (89.7 MHz here: a pilot of 9 to 16 dB at 30 dB of gain, 5 to 7 at 44)."""
     lo, hi, _ = rx.caps.gain; g = min(max(start, lo), hi); tried = set()
     for _ in range(8):
         rx.set_gain(g); tried.add(round(g)); x, _fs, _ = rx.capture_iq(None, code, 65536)
         if x is None: return g
         top = float(np.mean(np.maximum(np.abs(x.real), np.abs(x.imag)) >= 126)); rms = float(np.sqrt(np.mean(np.abs(x) ** 2) / 2))
-        g2 = g - 5 if top > 1e-3 or rms > 45 else g + 4 if rms < 18 else g
+        g2 = g - 5 if top > 1e-3 or rms > 14 else g + 4 if rms < 5 else g
         g2 = min(max(g2, lo), hi)
         if g2 == g or (g2 > g and round(g2) in tried): break
         g = g2

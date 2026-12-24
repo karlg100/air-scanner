@@ -1,6 +1,11 @@
-"""Offline look at a raw FM recording: python3 fmcheck.py FILE.cu8 FS FC_MHZ CHUNK_SAMPLES CH_MHZ [CH_MHZ ...]   (read-only)"""
+"""Offline look at a raw FM recording (.cu8): is it gap-free, how strong are its stations, and what do the RDS decoders make of them?
+
+  python3 tools/fm_check.py FILE.cu8 2400000 89.0 65536 89.7 [more channels in MHz]
+
+The numbers: sample rate, centre in MHz, block length the recording was made with (the pilot's phase is compared from block to
+block: jumps mean lost samples)."""
 import sys, os, json, numpy as np
-sys.path.insert(0, os.environ.get("APP", "/home/karlg/air-scanner"))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import rds
 path, fs, fc, chunk = sys.argv[1], float(sys.argv[2]), float(sys.argv[3]), int(sys.argv[4]); chs = [float(x) for x in sys.argv[5:]]
 raw = np.memmap(path, np.uint8, "r"); n = len(raw) // 2; print("samples", n, "seconds at fs %.2f" % (n / fs))
@@ -17,8 +22,7 @@ for i in range(0, 2 * n, B):
 for c in chs:
     m = np.concatenate(M.pop(c)); print(f"\n== {c} MHz: {len(m) / FS:.1f} s, power {10 * np.log10(np.mean(P[c])):.1f} dB, deviation rms {m.std():.2f}")
     print(" pilot dB per second:", " ".join("%.0f" % rds.pilot_db(m[k:k + FS], FS) for k in range(0, len(m) - FS + 1, FS)))
-    for lo, name, w in ((19000, "19 kHz", 400), (57000, "57 kHz", 0)):
-        if not w: continue
+    for lo, name, w in ((19000, "19 kHz", 400),):
         for T in (1, 4, 12):
             o = []
             for k in list(range(0, len(m) - T * FS + 1, T * FS))[:4]:

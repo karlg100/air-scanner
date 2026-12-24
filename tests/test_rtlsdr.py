@@ -92,3 +92,26 @@ def test_upconverter_shifts_tuning_and_range(rtl):
         assert rx.caps.ranges == [(24, 1766)] and notes and "covers 24–1766" in notes[0]
     finally:
         rx.close()
+
+
+def test_stream_has_no_gaps_and_ends_on_time(rtl):
+    d = rtl.RtlSdrDriver(); rx = d.open(d.discover()[0], {})
+    try:
+        for chunk, seconds in ((131072, 1.0), (8192, 0.2), (589824, 0.6)):
+            out = [raw for _, raw in rx.stream(100.0, 2400000, seconds, chunk=chunk)]
+            assert {len(r) for r in out[:-1]} == {chunk} and seconds * 2.4e6 <= sum(len(r) for r in out) < seconds * 2.4e6 + 32768 + 256
+            v = np.concatenate(out); n = v[:, 0].astype(int) | v[:, 1].astype(int) << 8
+            assert not np.any((np.diff(n) - 1) % 65536)
+        g = rx.stream(100.0, 2400000, 3600); x, raw = next(g); g.close()      # stopped in the middle, and the dongle works on
+        assert x.dtype == np.complex64 and x[5] == (raw[5, 0] - 128.0) + 1j * (raw[5, 1] - 128.0) and len(rx.capture_iq(433.8, 2400000, 8192)[0]) == 8192
+    finally:
+        rx.close()
+
+
+def test_unplugged_during_a_stream(rtl, monkeypatch):
+    from receivers.base import DeviceGone
+    monkeypatch.setenv("FAKE_RTL_UNPLUG", "9"); d = rtl.RtlSdrDriver(); rx = d.open(d.discover()[0], {})
+    try:
+        with pytest.raises(DeviceGone): list(rx.stream(100.0, 2400000, 3600))
+    finally:
+        rx.close()

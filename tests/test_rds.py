@@ -78,8 +78,14 @@ def test_call_sign_of_a_weak_station():
 
 def test_weak_reader_stays_silent_on_noise():
     r = np.random.default_rng(5); w = rds.Weak()
-    for _ in range(5): assert w.feed(r.standard_normal(240000 * 6).astype(np.float32), 240e3).pi is None
+    p = 0.02 * np.sin(2 * np.pi * 19e3 / 240e3 * np.arange(240000 * 6))                                  # a stereo pilot and no RDS
+    for _ in range(5): assert w.feed((p + r.standard_normal(len(p))).astype(np.float32), 240e3).pi is None
     assert w.feed(np.zeros(100, np.float32), 240e3).n == 5 and rds.Weak().pi is None
+
+
+def test_weak_reader_refuses_a_recording_with_gaps():
+    z = fm_station(station_bits(repeat=9)); z = np.concatenate([z[i:i + 13107 - 7] for i in range(0, len(z), 13107)]); w = rds.Weak()
+    assert w.feed(rds.Discriminator(240e3)(z), 240e3).pi is None and w.n == 0
 
 
 def test_weak_station_is_shown_by_its_call_sign(monkeypatch):

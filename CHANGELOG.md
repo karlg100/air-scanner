@@ -28,6 +28,8 @@ The full narrative, with measurements and dead ends, is in [docs/history.md](doc
   its extra channels. Stations are read 2 MHz at a time, every 90 s (receiver settings `radio_s` and `radio_every_s`), or all at once
   over MCP (`read_radio_stations`). While you listen to a station, its name and song come from the same signal.
   A station too weak for that still gets its call sign: the station code is sent 11 times a second, and all its repeats are added up.
+- **RTL-SDR recordings have no gaps any more.** A few samples were lost now and then between two blocks from the dongle. Streams now keep
+  transfers waiting in librtlsdr. `tools/fm_check.py` shows gaps in a raw FM recording.
 - **Listeners can have a schedule of their own** and leave decoding to the decoder process ([docs/plugins.md](docs/plugins.md#listeners)).
 - **New web page.** One screen for one band at a time, always as large as the window, instead of a long page of cards and charts.
   - **Smooth scrolling:** the waterfall is drawn from a stored picture instead of being rebuilt on every movement. A frame that took

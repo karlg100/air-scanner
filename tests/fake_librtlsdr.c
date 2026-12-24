@@ -1,3 +1,5 @@
+#define _POSIX_C_SOURCE 200809L
+#define _DEFAULT_SOURCE
 /* A fake librtlsdr for tests: the same C API, one or two "dongles" (FAKE_RTL_COUNT), an R820T tuner, and samples of a
    433.92 MHz carrier plus noise. Built by tests/test_rtlsdr.py with: cc -shared -fPIC -o libfakertlsdr.so fake_librtlsdr.c -lm */
 #include <stdint.h>
@@ -5,6 +7,7 @@
 #include <string.h>
 #include <stdio.h>
 #include <math.h>
+#include <time.h>
 
 typedef struct { uint32_t index, freq, rate; int gain, manual, open; double phase; } rtlsdr_dev_t;
 static rtlsdr_dev_t devs[4];
@@ -47,4 +50,18 @@ int rtlsdr_read_sync(rtlsdr_dev_t *d, void *buf, int len, int *n_read) {
         b[k] = (uint8_t)(127.5 + i); b[k + 1] = (uint8_t)(127.5 + q);
     }
     *n_read = len; return 0;
+}
+/* FAKE_RTL_UNPLUG=n: the stream ends by itself after n transfers. The samples count up, so a test can see a missing one. */
+typedef void (*rtlsdr_read_async_cb_t)(unsigned char *buf, uint32_t len, void *ctx);
+static volatile int cancelled;
+int rtlsdr_cancel_async(rtlsdr_dev_t *d) { (void)d; cancelled = 1; return 0; }
+int rtlsdr_read_async(rtlsdr_dev_t *d, rtlsdr_read_async_cb_t cb, void *ctx, uint32_t num, uint32_t len) {
+    const char *u = getenv("FAKE_RTL_UNPLUG"); int left = u ? atoi(u) : -1; uint8_t *b = malloc(len); uint32_t n = 0; (void)num;
+    struct timespec ts = {0, (long)(len / 2 * 1e9 / d->rate / 20)};      /* 20 times as fast as the air */
+    cancelled = 0;
+    while (!cancelled && left != 0) {
+        for (uint32_t k = 0; k + 1 < len; k += 2, n++) { b[k] = n & 255; b[k + 1] = n >> 8 & 255; }
+        nanosleep(&ts, 0); cb(b, len, ctx); if (left > 0) left--;
+    }
+    free(b); return 0;
 }
