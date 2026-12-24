@@ -3,6 +3,10 @@
 The full narrative, with measurements and dead ends, is in [docs/history.md](docs/history.md).
 
 ## Unreleased
+- **Digital police and fire radio.** P25 calls are played, in follow mode, with Listen and on the Pi's speaker, and show the
+  talkgroup, radio number and NAC. DMR calls show talkgroup, radio number, colour code and slot, without sound: their codec is still
+  patented. Encrypted calls are labelled and never decoded. Digital-only channels can now be followed, and the call log and MCP
+  carry all of it ([docs/digital-voice.md](docs/digital-voice.md)).
 - **New web page.** One screen for one band at a time, always as large as the window, instead of a long page of cards and charts.
   - **Smooth scrolling:** the waterfall is drawn from a stored picture instead of being rebuilt on every movement. A frame that took
     133 ms on a Mac now takes about 1 ms.

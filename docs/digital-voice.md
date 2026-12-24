@@ -37,7 +37,7 @@ on it (8,359,197, Digital Voice Systems) is reported to run until 20 May 2028, s
 4. `p25.py` and `dmr.py` undo the error correction (`fec.py`). Only fields whose checksum is right are shown.
 5. `imbe.py` turns P25's voice frames into sound at 8 kHz, which is brought to the scanner's audio rate.
 
-In simulation P25 speech and radio numbers still decode at 6 dB signal to noise (in 12.5 kHz), about where analog FM gets unpleasant.
+In simulation P25 speech and radio numbers still decode at 6 dB signal to noise (in 12.5 kHz).
 `tests/radio_tx.py` is a small P25 and DMR transmitter for the tests.
 
 The IMBE tables and the reading of the standard come from the [sdr-p25](https://crates.io/crates/sdr-p25) crate by Mark Tomlin,
