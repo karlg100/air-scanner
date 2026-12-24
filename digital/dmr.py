@@ -59,7 +59,7 @@ class Decoder:
     def _embedded(self, b, k, st):
         r = QR16.decode(to_int(np.r_[b[:8], b[40:]]))
         if r is None: st["lc"] = {}; return
-        cc, start = r[0] >> 3, r[0] & 3; self._colour(cc); self._talking(st, st.get("slot"), 0.06)
+        cc = r[0] >> 3; self._colour(cc); self._talking(st, st.get("slot"), 0.06)
         if k <= 4: st["lc"][k] = b[8:40]
         if k == 4:
             L, st["lc"] = st["lc"], {}
