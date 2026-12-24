@@ -69,6 +69,7 @@ function renderDecoded(){
   if (body.dataset.sig !== sig) { body.dataset.sig = sig; body._html = null; body.innerHTML = show.map(k => `<section data-k="${k.id}"><h2>${esc(k.label)} <small></small></h2><div class="dview" hidden></div><div class="dlist"></div></section>`).join(""); }
   for (const k of show) {
     const S = body.querySelector(`section[data-k="${k.id}"]`), all = DEC.items.filter(e => e.kind === k.id), L = all.filter(hit); S.hidden = !!q && !L.length;
+    if (k.id === "station" && assignOf("fm") && !S.querySelector("h2 button")) S.querySelector("h2").insertAdjacentHTML("beforeend", ` <button class="playb" data-dread title="Go over the whole FM band now: about 3 minutes, sweeps on that receiver pause">Read all stations now</button>`);
     S.querySelector("small").textContent = k.n ? `${k.n} ${k.n === 1 ? k.one : k.many}` : "";
     put(S.querySelector(".dlist"), L.length ? decCards(L) : decNone(k));
     const V = DEC_VIEW[k.id], el = S.querySelector(".dview"); if (V) { el.hidden = !all.length; try { V(el, all); } catch(e) { console.error(e); } }
@@ -85,7 +86,12 @@ $("#d-kind").addEventListener("click", e => { const b = e.target.closest("button
 $("#d-span").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; DSPAN = +b.dataset.s; store.set("decspan", DSPAN); renderDecoded(); loadDecoded(); });
 $("#d-q").addEventListener("input", e => { DQ.q = e.target.value; renderDecoded(); });
 $("#d-body").addEventListener("click", decClick(() => DEC ? DEC.items : [], renderDecoded));
-$("#d-body").addEventListener("click", e => { if (e.target.closest("[data-dbands]")) openBands(); });
+$("#d-body").addEventListener("click", async e => {
+  if (e.target.closest("[data-dbands]")) return openBands();
+  const b = e.target.closest("[data-dread]"); if (!b) return; b.disabled = true;
+  try { const r = await postJSON("/api/listen/now", {band: "fm"}); b.textContent = `Reading, about ${Math.max(1, Math.round(r.seconds / 60))} min…`; setTimeout(() => { b.disabled = false; b.textContent = "Read all stations now"; }, r.seconds * 1000); }
+  catch(err) { b.disabled = false; b.textContent = "Couldn't start: " + err.message; }
+});
 $("#d-unk-list").addEventListener("click", e => { const g = e.target.closest("[data-dgo]"); if (g) decGoto(g.dataset.dgo, +g.dataset.f); });
 every(() => { if (VIEW === "dec") loadDecoded(); }, 10000);
 
