@@ -94,7 +94,7 @@ a gone device to come back, and retries a silent one before exiting for a restar
 
 ### On-hardware classification
 
-Some receivers can classify signals themselves. The ESP32-C5's own Wi-Fi and 802.15.4 radios, for example, decode
+Some receivers can classify signals . The ESP32-C5's own Wi-Fi and 802.15.4 radios, for example, decode
 beacons and frames. A receiver exposes that through `jobs()`. Each job gets a `ctx`:
 
 | `ctx` member | What it is |
@@ -198,9 +198,9 @@ The built-in ones are `receivers/datarx.py` (the scanner's own decoders in `data
 [identification.md](identification.md#data-signals)) and `receivers/rtl433.py`: it pipes the I/Q as cu8 into `rtl_433 -r cu8:- -F json` for the 433, 868
 and 915 MHz bands. rtl_433 is GPL-2.0 and runs as a separate process, so nothing of it is linked in.
 
-Aircraft on 1090 MHz are the other one: `receivers/adsb.py` decodes them itself (`modes.py`, `aircraft.py`), with no
-external program. It has a schedule of its own: `listen.schedule = ("air_s", "air_every_s")` names the settings for how
-long and how often, so it doesn't wait for a turn among the sensor bands.
+Aircraft on 1090 and 978 MHz have two more: `receivers/adsb.py` and `uat978.py` decode them themselves (`modes.py`, `uat.py`, `aircraft.py`), with no
+external program. They have schedules of their own: `listen.schedule = ("air_s", "air_every_s")` names the settings for how
+long and how often, so they don't wait for a turn among the sensor bands.
 
 Installed Python packages can register the same way, through an `airscan.plugins` entry point that names a
 `register(api)` function. `AIRSCAN_DRIVERS=esp_sdr,rtlsdr` limits which drivers run. `meta.rxd.plugins` lists what
