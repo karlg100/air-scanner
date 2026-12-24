@@ -78,8 +78,9 @@ class Decoder:
             if r is None: lost.append(i)
             sym.append(r[0] if r else 0)
         x = hexbits(sym, 12 if duid == LDU1 else 8, lost)
-        if x is None and duid == LDU2:                                     # a call that isn't encrypted always sends the same 240 bits: known by sight,
-            r = np.concatenate([b[2 * p + 10 * j:2 * p + 10 * j + 10] for p in EXTRA for j in range(4)])      # when half would differ by chance
+        if x is None and duid == LDU2 and not self.info.get("enc"):
+            # a call that isn't encrypted always sends the same 240 bits: known by sight, when half would differ by chance
+            r = np.concatenate([b[2 * p + 10 * j:2 * p + 10 * j + 10] for p in EXTRA for j in range(4)])
             if (r != PLAIN).mean() < 0.25: self._crypt(CLEAR, 0)
         if x and duid == LDU1: self._link(x)
         elif x and any(x): self._crypt(x[9], to_int(to_bits(x[10], 8) + to_bits(x[11], 8)))

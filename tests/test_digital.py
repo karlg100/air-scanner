@@ -82,6 +82,12 @@ def test_noise_is_not_read_as_encryption():
     for nz in (0.4, 0.5):                                                    # too weak for the talkgroup, but still plainly not encrypted
         s, pcm = hear(TX.p25_call(0x37F, 1001, 4021, VOWEL * 3, header=False), "p25", nz); assert s.info["enc"] is False and len(pcm)
         s, pcm = hear(TX.p25_call(0x37F, 1001, 4021, VOWEL * 3, alg=0x84, header=False), "p25", nz); assert s.info.get("enc") is None and not len(pcm)
+    # a call known to be encrypted stays so, even if a damaged block looks almost plain
+    es = bytes(9) + bytes([0x84, 0, 1]); b = [x for v in es for x in fec.to_bits(v, 8)]; w = [x for v in fec.GF64.encode([fec.to_int(b[i:i + 6]) for i in range(0, 96, 6)], 8) for x in fec.to_bits(fec.P25_10.encode(v), 10)]
+    for i in (38, 49, 59, 66, 101, 120, 121, 138, 140, 141, 162, 163, 183, 214, 220, 222): w[i] ^= 1
+    a = np.zeros(2 * 864, int)
+    for i in range(24): p = p25.EXTRA[i // 4] + 5 * (i % 4); a[2 * p:2 * p + 10] = w[10 * i:10 * i + 10]
+    d = p25.Decoder(); d._crypt(0x84, 1); d.heard = 0.0; out = []; d._ldu(a[::2] * 2 + a[1::2], p25.LDU2, 0.0, out); assert d.info["enc"] and not out
     # an unknown algorithm counts once it's repeated; until then the speech waits, and it plays if the call turns out to be clear
     d = p25.Decoder(); d._crypt(0xCE, 5); assert "enc" not in d.info
     d._crypt(0x80, 0); assert d.info["enc"] is False
