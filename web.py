@@ -148,6 +148,29 @@ def scan_set(q):
         c.close()
     return cfg
 
+def classify_context(m, band):
+    """What the classifiers can use beyond the sweeps: the country (from the position set for channels or satellite
+    passes), the crystals of the receiver that made the sweeps and of the boards beside it, and the channels picked."""
+    import classifiers
+    region = None
+    for k in ("chan_loc", "station"):
+        try: p = json.loads(m.get(k) or "null") or {}
+        except ValueError: p = {}
+        region = region or classifiers.region_of(p.get("lat"), p.get("lon"))
+    _load_rx(m)
+    own = BD.read_assign(m).get(band); R = BD.RECEIVERS
+    xt = [R[own].get("xtal")] if own in R else []
+    if own in R and R[own].get("spectrum") != "onboard":            # the ESP boards' own logic handles their spurs
+        xt += [x for x in dict.fromkeys(r.get("xtal") for r in R.values()) if x and x not in xt]
+    else: xt = []
+    try:
+        c = db_rw()
+        try: names = [(r["mhz"], f"{r['agency']} {r['mhz']:.4f} MHz") for r in channels.selected(c)]
+        finally: c.close()
+    except Exception: names = []
+    return dict(region=region, xtals=xt, names=names)
+
+
 _CLS_CACHE = {}
 def classify_band(band, seconds):
     key = (band, int(seconds))
@@ -179,7 +202,7 @@ def classify_band(band, seconds):
         if band == "wifi5":
             try: aps = ap_channels_from_survey() or None
             except Exception: aps = None
-        res = clf.classify(M, X, f_lo, step, ts, band, aps=aps)
+        res = clf.classify(M, X, f_lo, step, ts, band, aps=aps, **classify_context(m, band))
         res.update(band=band, t0=float(ts[0]), t1=float(ts[-1]))
         if band == "wifi":
             try: res["detections"] = cross_check(res["detections"], res["t0"], res["t1"])
@@ -239,6 +262,7 @@ def cross_check_decoded(dets, band, t0, t1):
     if not devs: return dets
     used = set()
     for d in dets:
+        if d["hi"] - d["lo"] > 1.0 or d["kind"] in ("comb", "spur", "cell"): continue    # one meter doesn't explain a network hopping 25 MHz, or a noise comb
         hit = [e for e in devs if d["lo"] - 0.03 <= e["freq"] <= d["hi"] + 0.03]
         if not hit: continue
         used.update(id(e) for e in hit)
@@ -1693,6 +1717,7 @@ def classify_timeline(band, t0, t1):
         ts = np.array([r[0] for r in rows])
         M = np.stack([np.frombuffer(r[1], np.float16).astype(np.float32) for r in rows])
         X = np.stack([np.frombuffer(r[2], np.float16).astype(np.float32) for r in rows])
+    cctx = None
     for cs in need:
         sel = (ts >= cs) & (ts < cs + chunk) if rows else np.zeros(0, bool)
         if sel.sum() >= 3:
@@ -1701,7 +1726,8 @@ def classify_timeline(band, t0, t1):
             if band == "wifi5":
                 try: aps = ap_channels_from_survey() or None
                 except Exception: aps = None
-            r = clf.classify(M[idx], X[idx], f_lo, step, ts[idx], band, aps=aps)
+            if cctx is None: cctx = classify_context(m, band)
+            r = clf.classify(M[idx], X[idx], f_lo, step, ts[idx], band, aps=aps, **cctx)
             dets = r["detections"]
         else:
             dets = []

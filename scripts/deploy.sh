@@ -6,13 +6,13 @@ HOST="${1:?usage: deploy.sh user@host [--no-restart]}"; RESTART=1; [ "${2:-}" = 
 SRC="$(cd "$(dirname "$0")/.." && pwd)"
 CHANGED=$(rsync -ai --checksum \
   --include='/*.py' --include='/index.html' --include='/radio.sh' --include='/ap_*.example.json' \
-  --include='/tools/***' --include='/firmware/***' --include='/receivers/***' --include='/plugins/***' --exclude='*' \
+  --include='/tools/***' --include='/firmware/***' --include='/receivers/***' --include='/plugins/***' --include='/classifiers/***' --exclude='*' \
   "$SRC/" "$HOST:air-scanner/" | awk '$1 ~ /^>f/ {print $2}')
 [ -z "$CHANGED" ] && { echo "nothing changed"; exit 0; }
 echo "$CHANGED"
 [ "$RESTART" = 1 ] || exit 0
 svc=""
-echo "$CHANGED" | grep -qE '^(web|antennas|apitokens|audio|bands|ble_scan|burstclass|channels|classify|espflash|espsdr|follow|imaging|iqanalyse|iqdemod|mcp_server|media|modem|netlabels|phy[a-z0-9]*|rawiq|rawjobs|recorder|satpass|scanner|screenctl)\.py$|^index\.html$|^(receivers|plugins)/' && svc="$svc airscan-web"
+echo "$CHANGED" | grep -qE '^(web|antennas|apitokens|audio|bands|ble_scan|burstclass|channels|classify|espflash|espsdr|follow|imaging|iqanalyse|iqdemod|mcp_server|media|modem|netlabels|phy[a-z0-9]*|rawiq|rawjobs|recorder|satpass|scanner|screenctl)\.py$|^index\.html$|^(receivers|plugins|classifiers)/' && svc="$svc airscan-web"
 echo "$CHANGED" | grep -qE '^(scanner|rxd|rawjobs|espsdr|bands|modem|iqanalyse|rawiq|phy[a-z0-9]*|burstclass|channels|espflash|classify|audio|follow|imaging|recorder|satpass)\.py$|^(receivers|plugins)/' && svc="$svc airscan-rx"
 echo "$CHANGED" | grep -qE '^(tft|screenctl)\.py$' && svc="$svc airscan-tft"
 echo "$CHANGED" | grep -qE '^ble_scan\.py$' && svc="$svc airscan-ble"
