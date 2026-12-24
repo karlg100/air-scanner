@@ -484,12 +484,18 @@ class Worker:
     def listen(self, mine):
         secs = float(self.settings.get("listen_s") or 0); every = float(self.settings.get("listen_every_s") or 60)
         L = self.listen_state
-        if not secs or time.monotonic() - L["last"] < every: return
+        if not secs: return
         jobs = [(b, name, fn) for b in mine for name, fn in receivers.LISTENERS.get(b, [])
                 if getattr(fn, "available", lambda: True)()]
-        if not jobs: return
-        b, name, fn = jobs[L["i"] % len(jobs)]; L["i"] += 1; L["last"] = time.monotonic()
-        g0 = getattr(self.rx, "gain", None); lg = self.settings.get("listen_gain", 49.6)
+        own = L.setdefault("own", {}); now = time.monotonic()        # a listener with every(db) keeps its own time (lightning); the rest take turns
+        job = next((j for j in jobs if hasattr(j[2], "every") and now - own.get(j[1], float("-inf")) >= j[2].every(self.db)), None)
+        if job: own[job[1]] = now
+        else:
+            turns = [j for j in jobs if not hasattr(j[2], "every")]
+            if not turns or now - L["last"] < every: return
+            job = turns[L["i"] % len(turns)]; L["i"] += 1; L["last"] = now
+        b, name, fn = job
+        g0 = getattr(self.rx, "gain", None); lg = getattr(fn, "gain", None) or self.settings.get("listen_gain", 49.6)
         rtl433.learn(unknowns.rules(self.db))
         hush = BD.BANDS[b]["f_lo"] < SCREEN_NOISE_MHZ
         try:
@@ -500,7 +506,7 @@ class Worker:
             if hush: screenctl.release(os.path.dirname(DB_PATH), self.dev)
             if g0 is not None: self.rx.set_gain(g0)
             self.rx.set_bandwidth(self.rx.caps.bw_max)
-        rtl433.store(self.db, self.dev, b, decs, source=name)
+        getattr(fn, "store", rtl433.store)(self.db, self.dev, b, decs, source=name)
         # per band: how long it has been listened to and what came of it (the hardware card shows this)
         st = meta_get(self.db, "listen_stats", {}) or {}
         k = f"{self.dev}:{b}"; e = st.get(k) or dict(secs=0.0, turns=0, decodes=0, since=time.time())

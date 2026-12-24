@@ -136,6 +136,12 @@ add_band("noaawx", "NOAA Weather Radio (162.40-162.55 MHz)", 162.39, 162.56, cha
          about="Continuous National Weather Service broadcasts and alerts (SAME) on seven channels.",
          known=[(f - 0.004, f + 0.004, f"NOAA Weather Radio WX{i + 1}", f"{f:.3f} MHz")
                 for i, f in enumerate((162.550, 162.400, 162.475, 162.425, 162.450, 162.500, 162.525))])
+add_band("lightning", "Lightning (storm static at 53 MHz)", 52.2, 53.8, short="Lightning", step=0.0125, color="#facc15",
+         group=G, auto=False, every_s=120, regions={6052: ("53 MHz static", 52.2, 53.8)},
+         about="Lightning crackles on every radio frequency at once, strongest at the low ones. The dongle stays here for a few "
+               "seconds every 2 minutes, and more often once it hears a flash, to notice a storm within roughly line of sight. It "
+               "can't tell how far away or in which direction, and misses flashes while it sweeps other bands. Low VHF is a "
+               "compromise: strong crashes, and quieter in a house than shortwave.")
 add_band("wxsat", "Weather satellites (137-138 MHz)", 137.0, 138.0, short="137", step=0.005, color="#7c3aed",
          group=G, auto=False, regions={6137: ("137 MHz sats", 137.0, 138.0)},
          about="Polar-orbiting weather satellites: Russia's Meteor-M LRPT images (137.1/137.9 MHz), and Orbcomm data "

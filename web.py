@@ -1466,7 +1466,7 @@ def annotate_cases(dets):
     except Exception: return dets                                     # the detections matter more than their notes
 
 def unknown_watch(band, boxes):
-    if band not in SURVEYS and band != "focus": _unknown_db(unknowns.observe, band, boxes)     # a survey's bins are too coarse; focus is someone looking
+    if band not in SURVEYS and band not in ("focus", "lightning"): _unknown_db(unknowns.observe, band, boxes)     # a survey's bins are too coarse; focus is someone looking; lightning is all about noise
 
 def _case_brief(k):
     R = k["result"] or {}
