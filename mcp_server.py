@@ -424,7 +424,7 @@ RULE = dict(type="object", description="The classifier, as data. name: what to c
         min_duty=dict(type="number", description="Share of sweeps it shows in, 0-1"), max_duty=dict(type="number"))),
     iq=dict(type="object", required=["modulation"], additionalProperties=False, properties=dict(
         modulation=dict(type="string", enum=["ook", "fsk"]), coding=dict(type="string", enum=["PWM", "PPM", "NRZ"]),
-        pulse_us=dict(type="array", items=dict(type="number"), description="Pulse widths it must have (OOK)"),
+        pulse_us=dict(type="array", items=dict(type="number"), description="Pulse widths (OOK). List all the common ones: each must be there, and together they must cover 60% of the pulses"),
         gap_us=dict(type="array", items=dict(type="number")), symbol_rate_kbaud=dict(type="number"), deviation_khz=dict(type="number"),
         bits_contain=dict(type="string", description="Bits every packet holds, e.g. the sync word, as 0s and 1s"),
         min_bits=dict(type="integer"), max_bits=dict(type="integer"), tolerance=dict(type="number", description="Default 0.15 (15%)"))),
