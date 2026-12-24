@@ -132,6 +132,7 @@ def reject(c, db, hits, dt, total, t0, redraws):
     a, b = c[0] * dt, (c[-1] + 1) * dt
     if any(t0 + a < r + SCREEN_S + 0.1 and t0 + b > r - 0.1 for r in redraws): return "touchscreen"
     if b - a < MIN_S or len(c) < MIN_SLOTS: return "click"
+    if len(c) < 16 and (np.diff(c) > 1).sum() < 2: return "click"                             # one or two short lumps, not the scattered crackle of a leader
     if b - a > MAX_S: return "continuous"
     if c[0] == 0 or c[-1] >= total - 1: return "cut off"                                      # began before or ends after we listened: can't be judged
     if len(c) > 0.9 * (b - a) / dt and np.std(db[c]) < 1.5: return "solid block"

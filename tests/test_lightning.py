@@ -72,6 +72,13 @@ def test_usb_transfers_that_come_and_go_are_not_lightning():
     s = Scene(); _usb_runs(s); r = s.result(); assert not r["flashes"], r
 
 
+def test_two_short_lumps_are_not_lightning():
+    s = Scene()
+    for a in (0.0, 0.054):
+        for u in s.r.random(100) * 5e-3: s.imp(1 + a + u, 30)
+    r = s.result(); assert not r["flashes"], r
+
+
 def test_a_flash_among_usb_transfers_is_still_found():
     s = Scene(); _usb_runs(s); s.flash(2.5, 40); r = s.result()
     assert len(r["flashes"]) == 1 and abs(r["flashes"][0]["ts"] - 1002.5) < 0.1, r
