@@ -31,6 +31,7 @@ its way down, then a few return strokes. `receivers/lightning.py` cuts the I/Q i
 | Over within 30 ms | a switch or relay |
 | Steps of 1/100 or 1/120 s | a dimmer or lamp on the mains |
 | Even steps, or repeated at an even interval | a switching supply, an electric fence |
+| Single impulses here and there | clicks, several in a row |
 | Longer than 2 s | a motor, a bad contact |
 | One solid block of even strength, or during a redraw | the Pi's touchscreen, which also stands still while the dongle listens |
 
@@ -39,6 +40,8 @@ USB. The detector listens in the quiet part of each millisecond, and passes over
 millisecond. On 70 s of that noise (rms 10 steps) it took nothing for a flash; without this it took 25. It was tuned on the same
 70 s, so that is a start, not a false alarm rate. Of simulated flashes added to it, it found 7 of 7 with impulses of 16 steps or
 more, 4 of 7 at 10 and 1 of 7 at 6.
+
+The first live check (2026-12-24, 16 turns in 7 minutes) had louder noise than that recording, and gave 6 probable false alarms.
 
 The threshold follows the house's own impulse noise, and the gain is turned down where strong stations would clip the
 converter. The scanner's log says what each turn heard and rejected (`journalctl -u airscan-rx | grep lightning`).
@@ -64,5 +67,6 @@ Use a receiver made for it, beside the scanner:
 
 ## Checking it
 
-`tools/lightning_check.py recording.cu8` replays a raw recording through the detector, as it is and with simulated flashes
+The raw I/Q of the last three listening turns with a flash is kept in `data/lightning` (48 MB each), so a false alarm can be
+looked into afterwards. `tools/lightning_check.py recording.cu8` replays a raw recording through the detector, as it is and with simulated flashes
 added, and says how strong a flash must be to stand out.
