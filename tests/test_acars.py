@@ -34,3 +34,9 @@ def test_repair_and_noise():
     assert [m["id"] for _, m in acars.from_audio(a, 24e3)] == ["N123DL"] == [m["id"] for _, m in acars.from_audio(-a, 24e3)]
     assert acars.from_audio(np.random.default_rng(3).normal(size=48000), 24e3) == []
     assert acars._crc(b"123456789") == 0x2189         # CRC-16/KERMIT's published check value
+
+
+def test_has_its_own_schedule():
+    from receivers import datarx, rtlsdr
+    fn = next(f for b, n, f in datarx.LISTENERS if n == "ACARS"); keys = {s["key"]: s.get("default") for s in rtlsdr.RtlSdrDriver().settings(None)}
+    assert fn.schedule == ("acars_s", "acars_every_s") and 0 < keys["acars_s"] < keys["acars_every_s"] / 5

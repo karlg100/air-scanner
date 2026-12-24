@@ -197,7 +197,10 @@ class RtlSdrDriver(Driver):
                      help="Apart from the sensor bands' turns. More often gives smoother tracks and slower sweeps."),
                 dict(key="uat_s", label="978 MHz aircraft listen time (s)", type="number", default=3, min=0, max=60,
                      help="US only, while the 1090 MHz band is assigned: small aircraft that use 978 MHz, and weather for pilots from ground stations. 0 turns it off."),
-                dict(key="uat_every_s", label="978 MHz aircraft listen every (s)", type="number", default=120, min=5, max=3600)]
+                dict(key="uat_every_s", label="978 MHz aircraft listen every (s)", type="number", default=120, min=5, max=3600),
+                dict(key="acars_s", label="ACARS listen time (s)", type="number", default=8, min=0, max=60,
+                     help="While the Airband range is assigned: airliners' text messages near 131 MHz. They're short and rare, so longer and more often catches more. 0 turns it off."),
+                dict(key="acars_every_s", label="ACARS listen every (s)", type="number", default=120, min=10, max=3600)]
 
 
 class RtlSdrReceiver(Receiver):
