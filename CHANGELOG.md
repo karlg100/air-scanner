@@ -46,6 +46,9 @@ The full narrative, with measurements and dead ends, is in [docs/history.md](doc
 - **More sensors, meters and car remotes:** the installer builds rtl_433 25.12 (`scripts/build-rtl433.sh`, about a minute), which knows
   about 15 more devices than the 25.02 that Raspberry Pi OS ships, Orion water meters among them. On a Pi 5,
   listening now covers all of 902-928 MHz, with half of the time still on the 911-919 MHz most meters use.
+- **Lightning:** with the new Lightning band assigned, an RTL-SDR listens at 53 MHz for a few seconds every 2 minutes and tags the
+  timeline when it hears flashes. Tested with simulated flashes only so far; it can notice a storm, not count strikes or say how
+  far it is ([docs/lightning.md](docs/lightning.md)).
 - **Antenna dialog:** a cellular (4G / 5G) antenna to pick. Its response is typical of the kind, not measured.
 - **Decodes more kinds of signal by itself** (`datamodes/`, [docs/identification.md](docs/identification.md#data-signals)):
   - ham position reports and weather stations (APRS, 144.39 MHz);

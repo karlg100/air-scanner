@@ -239,7 +239,8 @@ def pi_speaker():
 
 def listen_store(db, dev, band, name, decs, secs):
     """Keep what a listener decoded, and per band how long it has been listened to and what came of it (the hardware card shows this)."""
-    rtl433.store(db, dev, band, decs, source=name)
+    fn = dict(receivers.LISTENERS.get(band, [])).get(name)
+    getattr(fn, "store", rtl433.store)(db, dev, band, decs, source=name)
     st = meta_get(db, "listen_stats", {}) or {}
     k = f"{dev}:{band}"; e = st.get(k) or dict(secs=0.0, turns=0, decodes=0, since=time.time())
     e.update(secs=round(e["secs"] + secs, 1), turns=e["turns"] + 1, decodes=e["decodes"] + len(decs), last=time.time())
@@ -540,6 +541,7 @@ class Worker:
             for name, fn in receivers.LISTENERS.get(b, []):
                 if not getattr(fn, "schedule", None) or not getattr(fn, "available", lambda: True)(): continue
                 secs, every = (float(self.settings.get(k) or 0) for k in fn.schedule)
+                if every and hasattr(fn, "every"): every = fn.every(self.db, every)
                 if not secs or not every or time.monotonic() - T.get((b, name), float("-inf")) < every: continue
                 if self.wanted(): return
                 T[(b, name)] = time.monotonic()

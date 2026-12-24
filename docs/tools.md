@@ -24,6 +24,7 @@ card first** (its scanner lets go of the port), or `sudo systemctl stop airscan-
 | `c5_gain.py PORT` | Floor, mean and peak against gain at several LOs (how the C5's gain of 65 was chosen) |
 | `c5_mirror.py`, `c5_mirror2.py` | Is the on-chip FFT mirrored? (Correlates SPEC with the PSD of raw I/Q.) |
 | `w5_shape.py` | 5 GHz response across each 40 MHz tuning, from stored sweeps |
+| `lightning_check.py` | Replay a raw recording through the lightning detector, with and without simulated flashes ([lightning.md](lightning.md)) |
 | `compare_rx.py` | ESP32 vs C5 sweep throughput, from stored sweeps |
 | `dbm_cal_test.py` | Prototype of the dBm calibration (noise floor and beacon methods) |
 | **Decoder development** | |
