@@ -21,7 +21,7 @@ const detDetailsHTML = d => `<b>${esc(d.label)}</b> ${confTag(d.confidence)}<div
 const TABS_FOR = {nets: b => b === "wifi" || b === "wifi5" || b === "focus" && bandOf("focus") && fullWin("focus")[0] > 2390, floor: b => trendKeys(b).length || b === "wifi" || b === "wifi5"};
 const tabOk = t => !TABS_FOR[t] || TABS_FOR[t](BAND);
 function showTab(t, reveal){
-  if (reveal) { if (matchMedia("(max-width:860px)").matches) { if (t !== "signals" || !AIRF) setView("signals"); } else sideOpen(true); }
+  if (reveal) { if (matchMedia(PAGED).matches) { if (t !== "signals" || !AIRF) setView("signals"); } else sideOpen(true); }
   TAB = t; const cur = tabOk(t) ? t : "signals"; store.set("tab", t);
   $$("#tabs button").forEach(b => { b.hidden = !tabOk(b.dataset.t); b.setAttribute("aria-selected", b.dataset.t === cur); });
   $$(".pane").forEach(p => p.hidden = p.id !== "pane-" + cur); refreshTab();
@@ -30,12 +30,12 @@ const curTab = () => tabOk(TAB) ? TAB : "signals";
 $("#tabs").addEventListener("click", e => { const b = e.target.closest("button"); if (b) showTab(b.dataset.t); });
 function sideOpen(on){ document.body.classList.toggle("noside", !on); $("#sidebtn").setAttribute("aria-pressed", on); store.set("side", on ? "1" : "0"); if (on) refreshTab(); }
 $("#sidebtn").onclick = () => sideOpen(document.body.classList.contains("noside"));
-const sideShown = () => VIEW === "signals" || VIEW === "charts" && !document.body.classList.contains("noside") && !matchMedia("(max-width:860px)").matches;
+const sideShown = () => VIEW === "signals" || VIEW === "charts" && !document.body.classList.contains("noside") && !matchMedia(PAGED).matches;
 async function refreshTab(){
   if (!sideShown() || !BAND) return; const t = curTab(), q = winQ(), b = BAND;
   try {
     if (t === "signals") refreshIQ();
-    if (t === "decoded") { const r = await j(`/api/rawcap?${q}`); if (b === BAND) { RAW = r; put($("#decoded"), RAW.decoded ? decodedHtml(RAW.decoded, BAND) : `<div class="none"><b>Nothing decoded yet</b></div>`); } }
+    if (t === "decoded") { const [r] = await Promise.all([j(`/api/rawcap?${q}`), loadBandDecoded()]); if (b === BAND) { RAW = r; renderDecodedTab(); } }
     if (t === "nets") { const [m, l] = await Promise.all([j(`/api/modem?${q}`), b === "wifi" ? j(`/api/ble?${q}`) : null]); MODEM = m; BLE = l; if (b === BAND) renderNets(); }
     if (t === "floor") { const ks = trendKeys(b); const r = ks.length ? await j(`/api/metrics?${q}&buckets=300&ch=${ks.map(k => k.code).join(",")}`) : {series: {}}; if (b === BAND) { TR = r; drawTrend(); } }
     if (t === "events") renderEventList();
@@ -115,6 +115,7 @@ function wifiDecodedHtml(W, five){
   return h;
 }
 
+function renderDecodedTab(){ put($("#decoded"), RAW && RAW.decoded ? decodedHtml(RAW.decoded, BAND) : `<div class="none"><b>Nothing decoded yet</b></div>`); }
 function decodedHtml(D, b){
   const inv = k => invLine((D.inventory || {})[k]);
   if (b === "wifi") {
@@ -141,10 +142,9 @@ function decodedHtml(D, b){
     if (C.overload) x += `<div class="inv">${C.overload} capture(s) showed receiver overload from a strong 2.4 GHz transmitter nearby (not a cellular signal).</div>`;
     return x + inv("n41");
   }
-  const g = (D.bands || {})[b], devs = (D.devices || {})[b] || [];
-  let h = devs.length ? `<h3>Devices decoded <small>${devs.length}</small></h3><table class="tbl"><tr><th>device</th><th>MHz</th><th>#</th><th>last</th></tr>` + devs.slice(0, 40).map(e =>
-    `<tr><td><b>${esc(e.model || "?")}</b>${e.id ? ` #${esc(e.id)}` : ""}<br><span class="mutedc">${esc(e.brief || "")}${e.rssi != null ? ` · RSSI ${e.rssi.toFixed(1)} dB` : ""} · ${esc(e.source)}</span></td><td>${e.freq.toFixed(3)}</td><td>${e.n}</td><td>${agoT(e.last)}</td></tr>`).join("") + `</table>` : "";
-  if (!g || !g.captures) return h + (h ? "" : `<div class="none"><b>Nothing decoded in this window</b><p>Packets that a decoder can read, such as weather stations, meters or tyre sensors on the sensor bands, are listed here.</p></div>`);
+  const g = (D.bands || {})[b], devs = DBAND.band === b ? DBAND.items : [];
+  let h = devs.length ? decCards(devs.slice(0, 80)) : "";
+  if (!g || !g.captures) return h + (h ? "" : `<div class="none"><b>Nothing decoded in this window</b><p>What a decoder can read here, such as aircraft, station names, weather stations or meters, is listed as it comes in.</p></div>`);
   const outs = Object.entries(g.outputs || {});
   return h + `<h3>Raw captures</h3><p class="decsum">${g.captures} capture(s), last ${agoT(g.last)}.${outs.length ? " Decoded: " + outs.map(([k, n]) => `${esc(k)} <b>${n}</b>`).join(" · ") : " No decoder for this band: bursts are measured and classified by shape."}</p>` + inv(b) + (g.errors ? `<div class="inv">${g.errors} capture(s) had decoder errors</div>` : "");
 }

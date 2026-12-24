@@ -92,6 +92,7 @@ $("#s-save").onclick = async () => {
 every(() => { if (VIEW === "rec" || P.sess && P.sess.decoder) refreshPictures(); }, 5000);
 
 // ---------- media ----------
+const MODE_T = {wfm: "FM", nfm: "narrow FM", am: "AM", usb: "SSB (upper)", lsb: "SSB (lower)"}, modeT = m => MODE_T[m] || m || "";   // how a listener would say it
 let MED = null, MQ = {t: "all", q: "", mine: false};
 const MRX = id => ((MED && MED.receivers || []).find(r => r.id === id) || {}).name || id;
 async function loadMedia(){ try { MED = await j("/api/media"); renderMedia(); } catch(e) { put($("#m-now"), `<span class="mutedc">Couldn't load: ${esc(e.message)}</span>`); } }
@@ -99,7 +100,7 @@ function mfilter(x){
   if (MQ.t !== "all" && x.type !== MQ.t) return false;
   if (MQ.mine && !(x.receivers || []).length) return false;
   const q = MQ.q.trim().toLowerCase();
-  return !q || [x.label, x.what, x.mode, x.band, String(x.mhz ?? x.lo), x.decoder].join(" ").toLowerCase().includes(q);
+  return !q || [x.label, x.station && x.station.title, x.station && x.station.line, x.what, x.mode, x.band, String(x.mhz ?? x.lo), x.decoder].join(" ").toLowerCase().includes(q);
 }
 function renderMedia(){
   if (!MED) return;
@@ -109,13 +110,15 @@ function renderMedia(){
   const heard = MED.heard.filter(mfilter).sort((a, b) => (b.live - a.live) || byDial(a, b)), now = heard.filter(h => h.live);
   $("#m-now-n").textContent = now.length ? `· ${now.length} in the last few minutes` : "";
   const md = h => ({type: h.type, mode: h.mode, decoder: h.decoder, mhz: h.mhz, label: h.label, what: "", playable: h.type !== "video" && (h.receivers || []).length > 0});
-  put($("#m-now"), now.length ? now.map(h => `<div class="mcard ${h.type}"><b>${h.type === "video" ? "" : MEDIA_ICON[h.type] + " "}${esc(h.label)}</b>
-      <span>${[fmtMHz(h.mhz), h.mode, h.decoder, "+" + Math.round(h.peak_db) + " dB"].filter(Boolean).map(esc).join(" · ")}</span>
+  const name = h => h.station ? h.station.title : h.label, says = h => h.station && h.station.line ? `${nowS() - h.station.line_ts > DEC_STALE_S ? "earlier: " : ""}${h.station.line}` : "";
+  put($("#m-now"), now.length ? now.map(h => `<div class="mcard ${h.type}"><b>${h.type === "video" ? "" : MEDIA_ICON[h.type] + " "}${esc(name(h))}</b>${says(h) ? `
+      <span class="msays">${esc(says(h))}</span>` : ""}
+      <span>${[fmtMHz(h.mhz), modeT(h.mode), h.decoder, "+" + Math.round(h.peak_db) + " dB"].filter(Boolean).map(esc).join(" · ")}</span>
       <div class="row"><span>${esc(bandOf(h.band)?.short || h.band)} · seen ${agoT(h.last)}</span>${playBtn(md(h))}</div></div>`).join("")
     : `<span class="mutedc">Nothing right now${MQ.t !== "all" || MQ.q ? " that matches" : ""}. Bands are checked every minute; scan more of the places below to find more.</span>`);
   put($("#m-heard"), heard.length ? `<thead><tr><th>What</th><th>Frequency</th><th>Seen</th><th>Last</th><th></th></tr></thead><tbody>` + heard.slice(0, 120).map(h =>
-      `<tr><td><span class="mtag ${h.type}">${MEDIA_ICON[h.type]}</span> <b>${esc(h.label)}</b><br><span class="mutedc">${esc(bandOf(h.band)?.label || h.band)}</span></td>
-       <td>${fmtMHz(h.mhz)}<br><span class="mutedc">${esc(h.mode || "")}</span></td><td>${h.times} × <span class="mutedc">since ${esc(tstr(h.first))}</span></td>
+      `<tr><td><span class="mtag ${h.type}">${MEDIA_ICON[h.type]}</span> <b>${esc(name(h))}</b><br><span class="mutedc">${esc(says(h) || bandOf(h.band)?.label || h.band)}</span></td>
+       <td>${fmtMHz(h.mhz)}<br><span class="mutedc">${esc(modeT(h.mode))}</span></td><td>${h.times} × <span class="mutedc">since ${esc(tstr(h.first))}</span></td>
        <td>${h.live ? `<span class="mst on">now</span>` : agoT(h.last)}</td><td>${playBtn(md(h))}</td></tr>`).join("") + "</tbody>"
     : `<tbody><tr><td class="mutedc">Nothing yet. As bands are swept, stations the scanner finds where sound or pictures are carried are listed here.</td></tr></tbody>`);
   put($("#m-pics"), (MED.pictures || []).map(m => `<div class="pic"><a class="im" href="/api/picture?file=${encodeURIComponent(m.file)}" target="_blank" rel="noopener">${m.ready ? `<img loading="lazy" alt="" src="/api/picture?file=${encodeURIComponent(m.file)}">` : ""}</a>
@@ -136,7 +139,7 @@ function renderMedia(){
       if (!p.scanned.length && p.bands.length) act += ` <button class="playb" data-scanband="${p.bands[0]}" data-rx="${p.receivers[0]}" title="Sweep ${esc(bandOf(p.bands[0])?.label || p.bands[0])} so stations here are found">Scan</button>`;
     }
     html += `<tr><td><b>${esc(p.label)}</b>${p.heard ? ` <span class="mst on">${p.heard} heard</span>` : ""}<br><span class="mutedc">${esc(p.what)}</span></td>
-      <td>${single ? fmtMHz(p.lo) : `${fmtRange(p.lo, p.hi)}`}<br><span class="mutedc">${esc(p.mode || "")}${p.decoder ? " · " + esc(p.decoder) : ""}</span></td><td>${st}</td><td>${act}</td></tr>`;
+      <td>${single ? fmtMHz(p.lo) : `${fmtRange(p.lo, p.hi)}`}<br><span class="mutedc">${esc(modeT(p.mode))}${p.decoder ? " · " + esc(p.decoder) : ""}</span></td><td>${st}</td><td>${act}</td></tr>`;
   }
   put($("#m-places"), html || `<tr><td class="mutedc">No match.</td></tr>`);
 }

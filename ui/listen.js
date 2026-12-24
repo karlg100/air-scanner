@@ -83,5 +83,6 @@ async function listenPoll(){
     $("#p-what").textContent = on ? st.name : "Police & Fire"; $("#p-sub").textContent = on ? `${(+st.mhz).toFixed(4).replace(/0$/, "")} MHz${st.text ? " · " + st.text : st.tone ? " · tone " + st.tone.toFixed(1) : ""}` : "listening for a call…"; return;
   }
   $("#p-dot").classList.toggle("closed", st.squelch_open === false || st.state !== "playing");
-  $("#p-sub").textContent = `${a.request && P.sess.label} · ${P.sess.rx_name}${P.sess.pi ? " · Pi speaker" : ""} · ${st.state === "playing" ? st.digital ? st.digital : (st.squelch_open === false ? "squelch closed" : "playing") : "starting…"}`;
+  const T = st.station || a.station; if (T && T.title) { $("#p-what").textContent = T.title + (T.line ? " · " + T.line : ""); $("#p-what").title = $("#p-what").textContent; }
+  $("#p-sub").textContent = `${T && T.title ? (+P.sess.mhz).toFixed(P.sess.mhz < 30 ? 4 : 1) + " MHz · " : ""}${a.request && P.sess.label} · ${P.sess.rx_name}${P.sess.pi ? " · Pi speaker" : ""} · ${st.state === "playing" ? st.digital ? st.digital : (st.squelch_open === false ? "squelch closed" : "playing") : "starting…"}`;
 }

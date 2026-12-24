@@ -152,8 +152,8 @@ def test_region_from_position():
 
 def test_one_decoded_meter_does_not_rename_a_hopping_network(monkeypatch):
     import web
-    dev = dict(model="SCMplus", id="1", source="rtl_433", n=1, freq=915.0, brief="", rssi=None)
-    monkeypatch.setattr(web, "decoded_devices", lambda *a: [dev])
+    dev = dict(kind="sensor", title="SCMplus #1", model="SCMplus", id="1", source="rtl_433", n=1, freq=915.0, brief="", rssi=None)
+    monkeypatch.setattr(web, "decoded_devices", lambda b, t0, t1, kind="sensor": [dev] * (kind == "sensor"))
     out = web.cross_check_decoded([C._det("hop", "Hopping network", 904, 926, "likely", "x")], "ism915", 0, 1)
     assert [d["label"] for d in out] == ["SCMplus #1", "Hopping network"]
 

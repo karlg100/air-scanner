@@ -10,7 +10,7 @@ function setBand(id, fromHash){
   if (!bandOf(id)) return; if (id !== BAND || !T) { hideSel(); AIRF = PIN = HILITE = null; hidePop(); clearTimeout(hovTimer); hovBin = HOVSPEC = HOV = null; VSPEC = null; }
   BAND = id; if (id !== "focus") store.set("band", id);
   if (!fromHash && VIEW === "charts") { const h = "#band-" + id; if (location.hash !== h) history.pushState(null, "", h); }
-  renderBandBtn(); renderChips(); zoomChip(); antButton(); layout(); showEmpty(); readout(); ensure(); latest(); refreshBoxes(); refreshTags(); showTab(TAB); renderAir();
+  renderBandBtn(); renderChips(); zoomChip(); antButton(); layout(); showEmpty(); readout(); ensure(); latest(); refreshBoxes(); refreshTags(); refreshStrikes().catch(() => {}); showTab(TAB); renderAir();
 }
 function stepBand(d){                                        // the next scanned band up or down, wrapping at the ends
   const L = scanned(); if (!L.length) return; let i = L.indexOf(BAND);
@@ -91,9 +91,9 @@ every(() => {                                                // the picture move
   if (!DRAG && tick % clamp(Math.round(binS() / 2), 1, 30) === 0) draw();
   if (tick % clamp(Math.round(binS() * 1.5), 4, 60) === 0) ensure(true);
 }, 1000);
-every(refreshLive, 4000); every(refreshTags, 15000); every(() => { if (isLive() && VIEW !== "safety" && VIEW !== "media" && VIEW !== "rec") refreshBoxes(); }, 20000);
-every(refreshMarks, 30000); every(() => { if (isLive() && curTab() !== "signals") refreshTab(); }, 20000); every(refreshHw, 15000); every(() => { loadCat().catch(() => {}); }, 120000);
-VIEW_SUBS.push(refreshBoxes, refreshMarks, () => { if (curTab() !== "signals") refreshTab(); });
+every(refreshLive, 4000); every(refreshTags, 15000); every(() => { if (isLive() && (VIEW === "charts" || VIEW === "signals")) refreshBoxes(); }, 20000);
+every(refreshMarks, 30000); every(() => refreshStrikes().catch(() => {}), 30000); every(() => { if (isLive() && curTab() !== "signals") refreshTab(); }, 20000); every(refreshHw, 15000); every(() => { loadCat().catch(() => {}); }, 120000);
+VIEW_SUBS.push(refreshBoxes, refreshMarks, () => refreshStrikes().catch(() => {}), () => { if (curTab() !== "signals") refreshTab(); });
 VIEW_OPEN.charts = VIEW_OPEN.signals = () => { requestAnimationFrame(() => { layout(); ensure(); refreshTab(); }); };
 
 // ---------- pop-ups close when you click elsewhere ----------
@@ -112,7 +112,7 @@ document.addEventListener("keydown", e => {
   if (act && !(e.target.closest(".side") && /^(Arrow|Page|Home|End)/.test(k))) { e.preventDefault(); act(); }
 });
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { CSSV = {}; draw(); if (curTab() === "floor") drawTrend(); });
-matchMedia("(max-width:860px)").addEventListener("change", e => { if (!e.matches && VIEW === "signals") setView("charts"); });
+matchMedia(PAGED).addEventListener("change", e => { if (!e.matches && VIEW === "signals") setView("charts"); });
 
 // ---------- go ----------
 document.body.classList.toggle("noside", store.get("side", "1") === "0"); $("#sidebtn").setAttribute("aria-pressed", store.get("side", "1") !== "0");
