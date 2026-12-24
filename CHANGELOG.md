@@ -33,6 +33,7 @@ The full narrative, with measurements and dead ends, is in [docs/history.md](doc
 - **More sensors, meters and car remotes:** the installer builds rtl_433 25.12 (`scripts/build-rtl433.sh`, about a minute), which knows
   about 15 more devices than the 25.02 that Raspberry Pi OS ships, Orion water meters among them. On a Pi 5,
   listening now covers all of 902-928 MHz, with half of the time still on the 911-919 MHz most meters use.
+- **Antenna dialog:** a cellular (4G / 5G) antenna to pick. Its response is typical of the kind, not measured.
 - **Decodes more kinds of signal by itself** (`datamodes/`, [docs/identification.md](docs/identification.md#data-signals)):
   - ham position reports and weather stations (APRS, 144.39 MHz);
   - Vaisala RS41 weather balloons: position, height, speed (400-406 MHz, in the hours after the launches);
