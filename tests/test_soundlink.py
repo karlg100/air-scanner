@@ -25,7 +25,7 @@ def check_bits(b, white):
     return b
 
 
-def packet(a, b, bass):
+def packet(a, b, bass, size=7):
     """Samples of the two channels (48 whole numbers each) and the bass (16) -> the bits of a packet's first three blocks."""
     out = []
     for k, x in enumerate((a, b, bass)):
@@ -33,6 +33,7 @@ def packet(a, b, bass):
         w = rng.integers(0, 2, 456).astype(np.uint8); signs = S.SIGNS[k] > 0; t = t ^ ~signs
         if k < 2: w[:384] = t.ravel()
         else: q = w[:384].reshape(16, 24); q[:, 16:] = t
+        w[384:396] = np.array(list(f"{S.SIZE[k] ^ (size if k < 2 else 7):012b}"), int)
         out.append(check_bits(w, S.WHITE[k]))
     return np.concatenate(out)
 
@@ -84,9 +85,23 @@ def test_a_transmission_becomes_sound():
     assert L.stat["packets"] >= 36 and abs(len(y) - 40 * S.CYCLE * 31250) < 3 and a + b > .8
 
 
+def test_numbers_of_any_size_join_up():
+    x = np.round(100 * np.sin(np.arange(192) / 20)) + 45; snd = S.Sound(); got = []; sizes = (7, 8, 7, 8)
+    for n in range(4):
+        v = x[48 * n:48 * n + 48]; v = np.round(v / 2) if sizes[n] == 8 else v % 128; bits = packet(v, v, np.zeros(16), sizes[n])
+        got.append(snd._steps(0, 48, S.samples(0, bits[:456])))
+    y = np.cumsum(np.concatenate(got)); assert np.abs(y - (x - x[0])).max() <= 2                      # 8 bits count double
+    assert S.samples(0, packet(np.zeros(48), np.zeros(48), np.zeros(16), 2)[:456]) is None and np.abs(snd._steps(0, 48, None)).max() < 8
+    new = S.Sound(); new._steps(0, 48, (np.full(48, 108.), 128)); assert np.abs(new._steps(0, 48, (np.full(48, 492.), 512))).max() == 0     # -20 in both sizes
+    d = snd._steps(0, 48, (x[:48] % 128 + 0, 128)); assert np.abs(d).max() < 12                         # and back from a gap without a step
+
+
 def test_other_bursts_are_left_alone():
     L = S.Live(FS); r = np.random.default_rng(1)
     for k in range(6): assert L.feed(k * 18000, r.integers(-8, 8, ((400, 2500)[k % 2], 2)).astype(np.int8)) is None
+    assert L.stat["packets"] == 0
+    x = burst(rng.integers(0, 2, 1368).astype(np.uint8), 0, cut=596e-6); x = np.clip(np.round(np.stack([x.real, x.imag], 1) * 5), -8, 7).astype(np.int8)     # looks like a packet, but no block is right
+    for k in range(3): assert L.feed(200000 + k * 18080, x) is None
     assert L.stat["packets"] == 0
 
 
