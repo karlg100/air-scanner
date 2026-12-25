@@ -29,6 +29,7 @@ WEAK_HALF = 70e3                 # Hz: half the width a weak station is received
 WEAK_KEEP_S = 12 * 3600          # what recordings of a weak station say is added up for this long
 _weak = {}                       # channel -> dict(w=rds.Weak, rep=rds.Repeats, t0=, t=), in the decoder process
 LONG_S, LONG_TURN = 60.0, 3      # every third turn stays on one weak station this long: a text takes many repeats
+LONG_OFF = 250e3                 # Hz: how far beside the station such a recording is centred
 LONG_MIN, PILOT_LONG = 2.0, 25.0 # dB: weaker than this a longer look doesn't help either; stronger ones don't need it
 TEXT_KEEP_S = 150                # recordings this close together may add up to one text
 EMPTY_EVERY = 6                  # a part of the band with no stations is looked at again every so many rounds
@@ -79,12 +80,17 @@ def set_level(rx, code, start):
     rx.set_gain(g); return g
 
 
-def record(rx, code, seconds, need):
-    """I/Q for this long, or None if someone wanted the receiver before `need` seconds of it."""
+def record(rx, code, seconds, need, off=None):
+    """I/Q for this long, or None if someone wanted the receiver before `need` seconds of it. `off`: keep only the station this
+    many Hz from the centre, at FS_RDS (int16, 64 to a step of the converter)."""
+    one = None if off is None else rds.Channelizer(rx.caps.rates[code], {0: (off, FS_RDS, 95e3, 20e3)})
     fs = rx.caps.rates[code]; parts = []; n = 0; look = 1.0; wanted = getattr(rx, "wanted", None); src = rx.stream(None, code, seconds)
     try:
         for x, raw in src:
-            parts.append(np.array(raw) if raw is not None and raw.dtype == np.uint8 else x.astype(np.complex64)); n += len(x)
+            if one:
+                if len(y := one.feed(x)[0]): parts.append(np.clip(y.view(np.float32) * 64, -32767, 32767).astype(np.int16).reshape(-1, 2))
+            else: parts.append(np.array(raw) if raw is not None and raw.dtype == np.uint8 else x.astype(np.complex64))
+            n += len(x)
             if n / fs >= look:
                 look += 1.0
                 if wanted and wanted(): return parts if n / fs >= need else None
@@ -98,12 +104,13 @@ def listen(rx, band, seconds, state=None):
     state = {} if state is None else state
     rates = sorted(((v, k) for k, v in rx.caps.rates.items() if v >= SPAN * 1.15e6)) or None
     if not rates: return None
-    state["turn"] = state.get("turn", 0) + 1; near = sorted((v, k) for k, v in rx.caps.rates.items() if 240e3 <= v <= 300e3)
+    state["turn"] = state.get("turn", 0) + 1; near = sorted((v, k) for k, v in rx.caps.rates.items() if v >= 1e6)
     if near and state["turn"] % LONG_TURN == 0 and (c := next_long(state)):
-        fs, code = near[0]; fc = rx.tune(c); rx.capture_iq(None, code, 4096); L = state["long"][f"{c:.1f}"]; L["gain"] = set_level(rx, code, L.get("gain", 30))
+        # beside the station: the dongle's spike in the middle, and at 250 kS/s whatever folds in, cost it 5 dB
+        fs, code = near[0]; fc = rx.tune(round(c + LONG_OFF / 1e6, 3)); rx.capture_iq(None, code, 4096); L = state["long"][f"{c:.1f}"]; L["gain"] = set_level(rx, code, L.get("gain", 30))
         if hush := getattr(rx, "hush", None): hush(LONG_S + 5)                   # the scanner had the screen stand still for `seconds` only
-        t0 = time.time(); parts = record(rx, code, LONG_S, MIN_S)
-        return parts and dict(parts=parts, fs=fs, fc=fc, key=None, chans=[c], ts=t0)
+        t0 = time.time(); parts = record(rx, code, LONG_S, MIN_S, (c - fc) * 1e6)
+        return parts and dict(parts=parts, fs=FS_RDS, fc=c, key=None, chans=[c], ts=t0)
     fs, code = rates[0]; fc_want, chans = next_window(state)
     e = state["windows"].setdefault(f"{fc_want:g}", {}); e["ts"] = time.time()
     fc = rx.tune(fc_want); rx.capture_iq(None, code, 4096)                      # (sets the rate, so the level is measured as recorded)
@@ -202,7 +209,7 @@ def item(mhz, r, hd=None, snr=None, ts=None, weak=False):
 def decode(cap, state):
     """A recording from listen() -> decoded items. Runs in the decoder process."""
     fs, fc = cap["fs"], cap["fc"]; off = {c: (c - fc) * 1e6 for c in cap["chans"]}
-    to_iq = lambda p: rds_iq(p) if p.dtype == np.uint8 else p
+    to_iq = lambda p: rds_iq(p) if p.dtype == np.uint8 else p.astype(np.float32).reshape(-1).view(np.complex64) if p.dtype == np.int16 else p
     # a second first: which channels hold a station
     x = np.concatenate([to_iq(p) for p in cap["parts"][:max(1, int(np.ceil(1.2 * fs / len(cap["parts"][0]))))]])
     look = rds.Channelizer(fs, {c: (o, FS_RDS, WEAK_HALF, 15e3) for c, o in off.items()}).feed(x)
