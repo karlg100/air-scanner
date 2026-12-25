@@ -17,6 +17,11 @@ For a Seeed XIAO ESP32-C5 and a Raspberry Pi 5. Switch the Pi off first, and kee
 | Ground | GND | | 39 | |
 | Ground | GND | | 34 | |
 
+![Pinouts of the XIAO ESP32-C5 and the Raspberry Pi's 40-pin header, with the six wires between them](images/esp32-spi-wiring.svg)
+
+Seen from below, the XIAO's two rows of pins swap sides. On a touchscreen board the solder pads can be in another order than on the
+Pi, so go by the GPIO numbers printed there.
+
 Don't connect 5V or 3V3: the board gets its power from USB. Pin 38 (MOSI) stays empty, nothing is sent that way.
 SPI0 isn't used because Adafruit's PiTFT screens need it. Those screens bring pins 27 to 40 out as solder pads.
 
