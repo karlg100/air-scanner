@@ -24,7 +24,7 @@ BACKOFF = (300, 3600, 6 * 3600, 24 * 3600)                             # after a
 MAX_OPEN = 100
 HOPPING, HOP_OPEN = ((863.0, 870.0), (902.0, 928.0)), 6                # meters and LoRa hop over dozens of channels here: a few open cases do for all
 MAX_SEGS = 8                                                           # capture segments demodulated per capture
-READER = 2                                                             # raise it when iqdemod reads captures better: saved ones are read again
+READER = 3                                                             # raise it when iqdemod reads captures better: saved ones are read again
 REREAD_S = 10.0                                                        # how long a dry run may spend on reading other cases' old captures again
 STATES = ("waiting", "identified", "needs_ai", "solved", "dismissed")
 OPEN = ("waiting", "needs_ai")
@@ -235,6 +235,9 @@ def summarise(feats):
                    symbol_rate_kbaud=med("symbol_rate_kbaud"))
         out["summary"] = f"on-off keyed, pulses of {' / '.join(map(str, sorted(out['pulse_us']))) or '?'} µs" + \
                          (f", {out['coding']}" if out["coding"] not in (None, "unknown") else ", no line code recognised")
+    elif mode == "dqpsk":
+        out.update(symbol_rate_kbaud=med("symbol_rate_kbaud"))
+        out["summary"] = f"DQPSK, {out['symbol_rate_kbaud']:g} kbaud" if out["symbol_rate_kbaud"] else "DQPSK"
     elif mode == "fsk" and med("symbol_rate_kbaud"):
         out.update(levels=Counter(f.get("levels") for f in same).most_common(1)[0][0], symbol_rate_kbaud=med("symbol_rate_kbaud"), deviation_khz=med("deviation_khz"),
                    sync=[s for s, _ in Counter(f["sync_after_preamble"] for f in same if f.get("sync_after_preamble")).most_common(3)])
@@ -396,7 +399,7 @@ def check_rule(r):
         q = r["iq"]
         if not isinstance(q, dict) or set(q) - IQ_KEYS: raise ValueError("iq takes " + ", ".join(sorted(IQ_KEYS)))
         o = {}
-        if q.get("modulation") not in ("ook", "fsk"): raise ValueError("iq.modulation: ook or fsk")
+        if q.get("modulation") not in ("ook", "fsk", "dqpsk"): raise ValueError("iq.modulation: ook, fsk or dqpsk")
         o["modulation"] = q["modulation"]
         if q.get("coding"):
             if q["coding"] not in ("PWM", "PPM", "NRZ"): raise ValueError("iq.coding: PWM, PPM or NRZ")

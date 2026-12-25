@@ -395,8 +395,8 @@ def _sel(a):
       "(clustered, like rtl_433 -A), line code (PWM / PPM / NRZ, with a Manchester decode when it fits), bits per packet "
       "with repeats; FSK -> frequency levels, deviation, symbol rate, bits, preamble and the sync word after it. Narrow "
       "OOK/FSK bursts also go to rtl_433 (if installed) to try its 200+ device decoders. Envelope (and frequency) traces "
-      "are included. Bit conventions follow rtl_433 (PWM short pulse = 1). Use after capture_iq / get_iq_capture.",
-      dict(SEL, mode=dict(type="string", enum=["auto", "ook", "fsk", "fm", "am"], description="Default auto")), ["id"])
+      "are included. DQPSK (wireless speakers and other digital links) -> symbol rate, and each burst's carrier and bits. Bit conventions follow rtl_433 (PWM short pulse = 1). Use after capture_iq / get_iq_capture.",
+      dict(SEL, mode=dict(type="string", enum=["auto", "ook", "fsk", "dqpsk", "fm", "am"], description="Default auto")), ["id"])
 def t_demod(a):
     return api("GET", "/api/iq/demod", dict(_sel(a), mode=a.get("mode")), timeout=90)
 
@@ -442,7 +442,7 @@ RULE = dict(type="object", description="The classifier, as data. name: what to c
         lo=dict(type="number", description="MHz"), hi=dict(type="number", description="MHz"), min_width_khz=dict(type="number"), max_width_khz=dict(type="number"),
         min_duty=dict(type="number", description="Share of sweeps it shows in, 0-1"), max_duty=dict(type="number"))),
     iq=dict(type="object", required=["modulation"], additionalProperties=False, properties=dict(
-        modulation=dict(type="string", enum=["ook", "fsk"]), coding=dict(type="string", enum=["PWM", "PPM", "NRZ"]),
+        modulation=dict(type="string", enum=["ook", "fsk", "dqpsk"]), coding=dict(type="string", enum=["PWM", "PPM", "NRZ"]),
         pulse_us=dict(type="array", items=dict(type="number"), description="Pulse widths (OOK). List all the common ones: each must be there, and together they must cover 60% of the pulses"),
         gap_us=dict(type="array", items=dict(type="number")), symbol_rate_kbaud=dict(type="number"), deviation_khz=dict(type="number"),
         bits_contain=dict(type="string", description="Bits every packet holds, e.g. the sync word, as 0s and 1s"),

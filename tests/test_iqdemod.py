@@ -135,3 +135,36 @@ def test_gaussian_fsk_is_two_level_and_real_4fsk_is_four(tmp_path):
           868.0, -100e3, 867.85, 867.95)
     r = iqdemod.demodulate(iqdemod.load(str(tmp_path), "20260101-000010"))
     assert r["levels"] == 4 and sy in r["symbols"] and abs(r["symbol_rate_kbaud"] - 25) < 1.5
+
+
+def dqpsk(b, baud, fs, pi4=True, beta=0.4):
+    """Two bits per phase step (00, 01, 11, 10 = 45, 135, 225, 315 degrees, or 0, 90, 180, 270), root raised cosine pulses."""
+    k = np.array([("00", "01", "11", "10").index(b[i:i + 2]) for i in range(0, len(b), 2)])
+    s = np.exp(1j * np.cumsum(np.concatenate([[0], k * np.pi / 2 + (np.pi / 4 if pi4 else 0)])))
+    n = int(len(s) * fs / baud) + 400; x = np.zeros(n, complex); f = np.abs(np.fft.fftfreq(n, 1 / fs)) / baud
+    at = 200 + np.arange(len(s)) * fs / baud
+    X = sum(v * np.exp(-2j * np.pi * np.fft.fftfreq(n) * t) for v, t in zip(s, at))
+    x = np.fft.ifft(X * np.cos(np.pi / 2 * np.clip((f - (1 - beta) / 2) / beta, 0, 1))); return x / np.abs(x).max()
+
+
+@pytest.mark.parametrize("pi4,baud,off", [(True, 1.5e6, 1.35e6), (False, 1e6, -0.8e6)])
+def test_dqpsk_bits_rate_and_carrier(tmp_path, pi4, baud, off):
+    """Bursts like a wireless speaker's: an alternating preamble (which also has a line at half the rate), then data."""
+    fs = 20e6; want = "0011" * 15 + "".join(np.random.default_rng(5).choice(["0", "1"], 220)); gap = np.zeros(3000, complex); one = dqpsk(want, baud, fs, pi4)
+    store(tmp_path, "20260101-000009", np.concatenate([gap, one, gap, one, gap]), 5731.0, off, 5731 + off / 1e6 - 1.5, 5731 + off / 1e6 + 1.5, fs=fs, noise=2)
+    r = iqdemod.demodulate(iqdemod.load(str(tmp_path), "20260101-000009"), cap=0)
+    assert r["mode"] == "dqpsk" and abs(r["symbol_rate_kbaud"] - baud / 1e3) < 5 and ("pi/4" in r["coding_note"]) == pi4
+    assert all(want[4:-4] in p["bits"] for p in r["packets"]) and sum(p["repeats"] for p in r["packets"]) == 2
+    assert all(abs(p["center_mhz"] - 5731 - off / 1e6) < 0.01 for p in r["packets"])
+
+
+def test_nothing_else_passes_for_dqpsk():
+    import pskdemod
+    rng = np.random.default_rng(7); fs = 4e6; n = 24000
+    noise = lambda k: (rng.normal(size=n) + 1j * rng.normal(size=n)) * k
+    data = rng.choice(["0", "1"], 600); sym = np.repeat(np.where(data == "1", 1.0, -1.0), 40)
+    msk = np.exp(2j * np.pi * np.cumsum(sym * 25e3) / fs); ook = np.repeat((data == "1").astype(float), 40); bpsk = sym * (1 + 0j)
+    f4 = np.exp(2j * np.pi * np.cumsum(np.repeat(rng.choice([-3, -1, 1, 3], 600), 40) * 20e3) / fs)
+    for name, x, bw in (("noise", noise(1), 1e6), ("OFDM-like", noise(1) * np.r_[np.zeros(4000), np.ones(16000), np.zeros(4000)], 2e6), ("MSK", msk, 400e3),
+                        ("4-FSK", f4, 400e3), ("OOK", ook, 400e3), ("BPSK", bpsk, 400e3)):
+        assert pskdemod.read(np.asarray(x + noise(0.01)), fs, bw) is None, name

@@ -81,7 +81,7 @@ A classifier is data, not code. An assistant can add one over the network withou
 - **`iq`**: what a capture has to look like. Every value given has to fit, within 15% (`tolerance`), in at least two capture segments
   (one is enough with 20 or more fixed bits in `bits_contain`).
   List all the common pulse widths: together they must cover 60% of the pulses, because noise has a few of every width.
-  Also `gap_us`, `symbol_rate_kbaud`, `deviation_khz`, `min_bits`, `max_bits`.
+  `modulation` is `ook`, `fsk` or `dqpsk`. Also `gap_us`, `symbol_rate_kbaud`, `deviation_khz`, `min_bits`, `max_bits`.
 - **`flex`**: an [rtl_433 flex decoder](https://github.com/merbanan/rtl_433/blob/master/conf/rtl_433.example.conf) that reads the
   message. rtl_433 then also uses it while listening on the ISM bands, with an extra listening window if the signal is
   outside the usual ones, and its readings show up as **decoded ✓**.

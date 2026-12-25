@@ -89,6 +89,7 @@ The worker knows nothing about the hardware; everything goes through the `Receiv
 | `bands.py` | The single definition of bands (built in, and those plugins add), the receiver table (`load_receivers` from what the supervisor found), support, default assignment, plans and the focus-mode owner. |
 | `modem.py` | Host side of the C5 modem layer: `survey`, `zsurvey`, `capsniff`; parsing; `label_bursts` (matches I/Q bursts to decoded frames); `z_networks` (802.15.4 PANs). |
 | `iqanalyse.py` | "Capture I/Q" analysis: burst measurement, modulation features, guesses, decoders, spectrogram images, SigMF writer. |
+| `pskdemod.py` | DQPSK bursts in a capture: symbol rate, exact carrier and bits. `iqdemod.py` uses it. |
 | `classify.py` | Spectral classifier for stored sweeps (2.4 GHz, 5 GHz, DECT, n41, focus). |
 | `classifiers/` | One file per kind of signal, run by `classify.py`: spurs, combs, cell carriers, sparse networks, everything else. |
 | `decoded.py` | Decoded data of every kind: how decoders store it and how the page, the API and MCP read it. See [decoded.md](decoded.md). |

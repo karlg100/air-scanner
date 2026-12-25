@@ -12,6 +12,7 @@ demodulate():
     NRZ/Manchester) and slices bits per packet, counting repeats;
   * FSK: FM discriminator, 2 or 4 frequency levels, deviation, symbol rate from run lengths, bits by run expansion,
     preamble and the sync word after it;
+  * DQPSK (wireless speakers and other two-bits-per-symbol links): symbol rate, carrier and bits of each burst (pskdemod.py);
   * hands an OOK/FSK burst narrower than ~500 kHz to rtl_433 (if installed) so its 200+ device decoders get a try;
   * always returns short envelope and frequency traces so the shape can be seen.
 Bit conventions follow rtl_433: PWM short pulse = 1, PPM long gap = 1, NRZ high = 1.
@@ -350,6 +351,24 @@ def _rtl433(y, fs, fc_mhz, flex=()):
     return rtl433.plain(out)
 
 
+def _dqpsk(y, fs, bw, center_mhz, t0_us):
+    """The DQPSK bursts in these samples, as demodulate() reports them, or None."""
+    import pskdemod
+    B = pskdemod.read(y, fs, bw)
+    if not B: return None
+    rows = []
+    for b in B:
+        r = dict(_bits_out([b["bits"]]), repeats=1, center_mhz=round(center_mhz + b["offset_hz"] / 1e6, 4), start_us=round(t0_us + b["start"] / fs * 1e6, 1),
+                 duration_us=round(b["n"] / fs * 1e6, 1))
+        if b["cut"]: r["cut"] = True
+        same = next((q for q in rows if (q["bits"], q["center_mhz"], q.get("cut")) == (r["bits"], r["center_mhz"], r.get("cut"))), None)
+        if same: same["repeats"] += 1
+        else: rows.append(r)
+    pi4 = sum(b["pi4"] for b in B) * 2 >= len(B); rate = float(np.median([b["rate"] for b in B])) / 1e3
+    return dict(symbol_rate_kbaud=round(rate, 3), phase_spread_deg=round(float(np.median([b["spread"] for b in B])), 1), packets=rows[:32],
+                coding_note=f"{'pi/4-' if pi4 else ''}DQPSK, {rate:.4g} kbaud ({2 * rate:.4g} kbit/s): bits from the phase steps, smallest first, as 00, 01, 11, 10")
+
+
 def demodulate(S, mode="auto", flex=(), **sel):
     """flex: extra rtl_433 decoder specs (-X) to try as well."""
     cap, a, b, cmhz, bw, label = pick(S, **sel)
@@ -383,12 +402,15 @@ def demodulate(S, mode="auto", flex=(), **sel):
     else: off_frac = 0.0
     zon = y[on] if np.any(on) else y
     ecv = float(np.std(np.abs(zon)) / max(np.mean(np.abs(zon)), 1e-9))
+    psk = _dqpsk(y, fs_o, bw * 1e3, cmhz, a / fs * 1e6) if mode in ("auto", "dqpsk") else None
+    if psk: mode = "dqpsk"                                 # its test is strict: nothing else falls into four tight groups of phase steps
     if mode == "auto":
         ook = len([r for r in R if r[2] > fs_o * 1e-6]) >= 3 and occupied < 0.85 and off_frac > 0.15
         mode = "ook" if ook else "fsk" if ecv < 0.3 else "am"
     out["mode"] = mode
     out["envelope_cv"] = round(ecv, 3)
-    if mode in ("ook", "ask"):
+    if mode == "dqpsk": out.update(psk or dict(note="no DQPSK burst found here"))
+    elif mode in ("ook", "ask"):
         # a low threshold catches the filter's slopes as well and reads short pulses 20-30 us too long: with signal to spare,
         # measure at half height
         r = _ook(env, fs_o, max(thr, 0.5 * top) if snr >= 20 else thr, sm)
