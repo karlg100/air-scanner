@@ -88,6 +88,8 @@ or repeating signals show clearly. Very rare short bursts can be missed.
 The ESP32-C5 can also **record without gaps** (firmware with `REC` in its `CAPS`; needs a board with PSRAM, such as Seeed's XIAO ESP32-C5).
 It drops the silence itself, because USB carries only about 1 MB/s, half a million samples a second:
 
+Four extra wires to the Pi's second SPI bus are meant to carry such recordings several times as fast as USB (not measured yet): see [esp32-spi.md](esp32-spi.md).
+
 | Rate | Everything, silence included | Only signals |
 | --- | --- | --- |
 | 4, 8, 10 MS/s | about 4 million samples (0.5 s at 8 MS/s), no gaps | as long as you like while signals fill less than about 1/16 of the time at 8 MS/s; 8 MB of memory takes up the peaks. A signal on the air 27% of the time fills it in about 2.3 s; with 4-bit samples 5 s of it lost nothing |
