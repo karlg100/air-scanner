@@ -460,11 +460,12 @@ class EspSdrReceiver(Receiver):
                 except Exception: pass
         return None, self.P["rates"][rate], None
 
-    def record(self, rate, seconds, squelch_db=6, keep_going=None, max_samples=16_000_000, bits=8):
+    def record(self, rate, seconds, squelch_db=6, keep_going=None, max_samples=16_000_000, bits=8, burst_us=0):
         """The board drops the silence itself (REC, ESP-SDR docs/recorder.md): whatever is left has to fit through USB, about
         1 MB/s, with its 8 MB of memory taking up the peaks."""
         from espsdr import rec_run
         if rate not in REC_RATES: raise ValueError("can't record without gaps at that rate: 20 million samples a second at most")
+        if burst_us and "gapfree4" not in self.caps.features: raise ValueError("cutting bursts short needs the current ESP32-C5 firmware")
         if bits == 4 and ("gapfree4" not in self.caps.features or self.P["rates"][rate] > 10e6): raise ValueError("4-bit samples need the current ESP32-C5 firmware and at most 10 million samples a second")
         frames = []; st = dict(n=0, asked=time.monotonic(), ended="", full=None)
         def take(fr):
@@ -476,7 +477,7 @@ class EspSdrReceiver(Receiver):
                 if not keep_going(): st["ended"] = "stopped"
             return not st["ended"]
         t0 = time.time()
-        try: _, _, end = rec_run(self.d, max(1, int(seconds * 1000)), rate, squelch_db, on_frame=take, stall=seconds + 8, raw=True, bits=bits)
+        try: _, _, end = rec_run(self.d, max(1, int(seconds * 1000)), rate, squelch_db, on_frame=take, stall=seconds + 8, raw=True, bits=bits, burst_us=burst_us)
         except Exception as e:
             if not os.path.exists(self.cand.address): raise DeviceGone(str(e))
             try: time.sleep(0.5); self.d.sync()

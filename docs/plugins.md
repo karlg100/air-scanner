@@ -86,7 +86,7 @@ hardware card and the touchscreen.
 | `focus_plan(lo, hi)` | Fine-resolution sweep of a focus range |
 | `jobs()` | On-device extras run between sweeps: `[fn(ctx) -> (tag, replaces_raw) or None]` |
 | `stream(fc, rate, seconds, chunk)` | Continuous I/Q for listeners: yields `(samples, raw_int16 or None)`. The default strings captures together; override it if the device can stream (the RTL-SDR plugin does). |
-| `record(rate, seconds, squelch_db, keep_going, max_samples, bits)` | Optional, with `"gapfree"` in `caps.features`: a recording without gaps that leaves the silence out, for **Record without gaps** (`iqrec.py`). `bits=4` only with `"gapfree4"` |
+| `record(rate, seconds, squelch_db, keep_going, max_samples, bits, burst_us)` | Optional, with `"gapfree"` in `caps.features`: a recording without gaps that leaves the silence out, for **Record without gaps** (`iqrec.py`). `bits=4` and `burst_us` only with `"gapfree4"` |
 | `status()` | Extra `[label, value]` rows for the hardware card |
 | `close()` | Let go of the device |
 

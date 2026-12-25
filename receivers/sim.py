@@ -132,7 +132,7 @@ class SimReceiver(Receiver):
         raw = np.clip(np.round(np.stack([x.real, x.imag], 1)), -128, 127).astype(np.int16)
         return x, fs, raw
 
-    def record(self, rate, seconds, squelch_db=6, keep_going=None, max_samples=16_000_000, bits=8):
+    def record(self, rate, seconds, squelch_db=6, keep_going=None, max_samples=16_000_000, bits=8, burst_us=0):
         """A link that sends 100 us every 4.5 ms on the tuned frequency + 0.6 MHz, and an answer 460 us later."""
         fs = self.caps.rates[rate]; r = self.rng; out = []; total = int(fs * seconds); pad = int(16e-6 * fs)
         noise = lambda n: 2 * (r.standard_normal(n) + 1j * r.standard_normal(n))
