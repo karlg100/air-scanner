@@ -42,6 +42,9 @@ millisecond. On 70 s of that noise (rms 10 steps) it took nothing for a flash; w
 more, 4 of 7 at 10 and 1 of 7 at 6.
 
 The first live check (2026-12-24, 16 turns in 7 minutes) had louder noise than that recording, and gave 6 probable false alarms.
+Four were single impulses strung together, which are passed over since. After that, with another antenna on: none in a fresh 80 s
+recording, where all 40 simulated flashes of 6 to 40 steps were found, and none in 71 live turns (12 minutes of listening over
+2 1/2 hours).
 
 The threshold follows the house's own impulse noise, and the gain is turned down where strong stations would clip the
 converter. The scanner's log says what each turn heard and rejected (`journalctl -u airscan-rx | grep lightning`).
