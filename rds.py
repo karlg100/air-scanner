@@ -206,19 +206,18 @@ class Groups:
 
 
 # ---- the call sign of a weak station ----
-_CODES = None
+_CODES = {}
 
 
-def _codes():
-    """Block A for every possible PI as it's on the air: 65536 x 27 values of -1 and 1, the last bit before it and its own 26,
-    each the opposite of the one before where the data has a 1."""
-    global _CODES
-    if _CODES is None:
+def _codes(off="A"):
+    """A block with every possible 16-bit word as it's on the air: 65536 x 27 values of -1 and 1, the last bit before it and
+    its own 26, each the opposite of the one before where the data has a 1."""
+    if off not in _CODES:
         w = np.arange(65536); s = np.zeros(65536, np.int64)
         for b in range(16): s ^= np.where(w >> b & 1, _POW[15 - b], 0)
-        c = 1 - 2 * ((w << 10 | s ^ OFFSETS["A"])[:, None] >> np.arange(25, -1, -1) & 1)
-        _CODES = np.concatenate([np.ones((65536, 1)), np.cumprod(c, axis=1)], 1).astype(np.float32)
-    return _CODES
+        c = 1 - 2 * ((w << 10 | s ^ OFFSETS[off])[:, None] >> np.arange(25, -1, -1) & 1)
+        _CODES[off] = np.concatenate([np.ones((65536, 1)), np.cumprod(c, axis=1)], 1).astype(np.float32)
+    return _CODES[off]
 
 
 def soft_bits(mpx, fs):
@@ -243,33 +242,143 @@ def soft_bits(mpx, fs):
     return r
 
 
+def _even(r):
+    """Bits at an rms of 1, where clicks count for little."""
+    r = np.clip(r / (np.sqrt(np.mean(r ** 2)) + 1e-20), -3, 3); return (r / (np.sqrt(np.mean(r ** 2)) + 1e-20)).astype(np.float32)
+
+
 class Weak:
     """PI code of a station whose blocks don't pass their checksum. Every group starts with the same 26 bits, 11 times a
     second, but sent upside down or not depending on what came before. So for every possible PI at every position in the
     group, the squares of its match with each group are added up. feed() takes a recording each; what they say adds up too.
     Reads about 11 dB further down than Groups does."""
     NOISE = 2.7                                            # what a wrong code scores per recording (its best of 104 positions)
-    def __init__(self): self.s = np.zeros(65536, np.float32); self.n = 0; self.groups = 0
+    def __init__(self): self.s = np.zeros(65536, np.float32); self.n = 0; self.groups = 0; self.tops = {}
 
-    def feed(self, mpx, fs):
-        r = soft_bits(mpx, fs)
+    def feed(self, mpx, fs): return self.add(soft_bits(mpx, fs))
+
+    def add(self, r):
         if r is None or len(r) < 104 * 20: return self
-        r = np.clip(r / (np.sqrt(np.mean(r ** 2)) + 1e-20), -3, 3); r = (r / (np.sqrt(np.mean(r ** 2)) + 1e-20)).astype(np.float32)      # clicks count for little
-        n = (len(r) - 130) // 104; i = np.arange(n)[:, None] * 104 + np.arange(27); C = _codes(); best = np.full(65536, -np.inf, np.float32)
+        r = _even(r); n = (len(r) - 130) // 104; i = np.arange(n)[:, None] * 104 + np.arange(27); C = _codes(); best = np.full(65536, -np.inf, np.float32)
         for o in range(104):
             X = r[o + i]; best = np.maximum(best, np.einsum("ij,ij->i", C @ (X.T @ X), C))       # = the sum over groups of (match)^2
+        t = int(np.argmax(best)); self.tops[t] = self.tops.get(t, 0) + 1
         self.s += (best / 27 - n) / np.sqrt(2 * n); self.groups = n; self.n += 1; return self
 
-    @property
-    def pi(self):
+    def best(self, listed=()):
         """The PI, or None while it's uncertain. In noise the best of all the codes scores about 6 in one recording. A second
-        code nearly as good means a few bits are still open: the best one has to be over 1000 times as likely."""
+        code nearly as good means a few bits are still open: the best one has to be over 1000 times as likely. One of the
+        codes `listed` for this frequency needs less: there are a few hundred of them, not 65536, that noise could hit. Any other
+        has to be very clear, or come out on top of two recordings on its own."""
         if not self.n: return None
         a, b = np.argpartition(self.s, -2)[-2:]
         if self.s[a] < self.s[b]: a, b = b, a
-        if (self.s[a] - self.NOISE * self.n) / np.sqrt(self.n) < 6.2: return None
+        sure = (self.s[a] - self.NOISE * self.n) / np.sqrt(self.n)
+        if sure < (2.6 + 1.9 / np.sqrt(self.n) if a in listed else 6.2): return None
+        if a not in listed and sure < 12 and self.tops.get(int(a), 0) < 2: return None
         snr = self.s[a] / self.n * np.sqrt(2 / self.groups)
         return int(a) if 0.5 * snr / (1 + snr) * np.sqrt(2 * self.groups) * (self.s[a] - self.s[b]) >= 7 else None
+
+    @property
+    def pi(self): return self.best()
+
+    @staticmethod
+    def has(r, pi):
+        """Is this station's code in the bits? Much quicker than looking for all of them."""
+        if r is None or len(r) < 104 * 20: return False
+        r = _even(r); n = (len(r) - 130) // 104; i = np.arange(n)[:, None] * 104 + np.arange(27); a = _codes()[pi]
+        return max(float(np.sum((r[o + i] @ a) ** 2)) for o in range(104)) / 27 - n > 6 * np.sqrt(2 * n)
+
+
+def _lse(x):
+    m = x.max(1, keepdims=True); return m[:, 0] + np.log(np.exp(x - m).sum(1))
+
+
+_WORD = np.arange(65536); _TYPE = _WORD >> 11; _LOW = _WORD & 31                                             # what a block B says
+_CHARS = np.array([13, *range(32, 127)]); _PAIRS = (_CHARS[:, None] << 8 | _CHARS).ravel()                     # two printable characters
+
+
+class Repeats:
+    """Name and text of a weak station whose PI is known, from adding up their repeats: a name is sent about once a second, a
+    text every few seconds, always in the same pieces. Which piece a group holds is itself uncertain, so every group counts
+    for each piece by how likely it is, helped by the order pieces come in. A piece is used once it stands far out of the noise."""
+    STEP = 0.94                                            # how often the next piece is the one after the last
+
+    def __init__(self, pi):
+        self.pi = pi; self.prior = np.full(1024, 1 / 1024.0); self.pty = None; self.names = np.zeros((4, 27)); self.name_w = np.zeros((4, 2)); self.new_text()
+
+    def new_text(self):
+        """Forget the text (a later recording may find another one)."""
+        self.texts = np.zeros((2, 16, 2, 27)); self.text_w = np.zeros((2, 16, 2, 2))        # A/B flag, piece, half of it
+
+    def feed(self, soft):
+        r = _even(soft); a = _codes()[self.pi]; n = (len(r) - 130) // 104
+        if n < 20: return self
+        i = np.arange(n)[:, None] * 104 + np.arange(27); o = max(range(104), key=lambda k: float(np.sum((r[k + i] @ a) ** 2)))
+        X = r[o + np.arange((len(r) - o - 1) // 104)[:, None] * 104 + np.arange(105)]; m = X[:, :27] @ a
+        amp = np.sqrt(max(float(np.mean(m ** 2)) - 27, 1.0)) / 27; k = amp / max(1 - amp ** 2, 0.05); self.noise = max(1 - amp ** 2, 0.05)
+        # which way up each group starts: block A says so, and it's the end of the group before as well
+        up = np.tanh(np.clip(k * m, -20, 20)); up_b = up * a[-1]; up_end = np.r_[up[1:], 0]
+        xb = k * X[:, 26:53] * up_b[:, None]; same = _WORD >> 5 & 63                    # TP and PTY: the same in every group
+        L = xb[:150] @ _codes("B").T; L -= L.max(1, keepdims=True)
+        t = int(np.argmax([_lse(L[:, same == j]).sum() for j in range(64)])); W = _WORD[same == t]; self.pty = t & 31
+        L = xb @ _codes("B")[W].T; L -= L.max(1, keepdims=True)
+        P = self._pieces(L); ty, low = _TYPE[W], _LOW[W]; u = P * _codes("B")[W, -1] * up_b[:, None]
+        w = np.stack([P[:, (ty >> 1 == 0) & (low & 3 == j)].sum(1) for j in range(4)]) * up_end; self._add(self.names, self.name_w, slice(None), k * w, X[:, 78:105])
+        for ab in (0, 1):
+            c = [(ty == 4) & (low == (ab << 4 | j)) for j in range(16)]
+            self._add(self.texts[ab, :, 0], self.text_w[ab, :, 0], slice(None), k * np.stack([u[:, q].sum(1) for q in c]), X[:, 52:79])
+            self._add(self.texts[ab, :, 1], self.text_w[ab, :, 1], slice(None), k * np.stack([P[:, q].sum(1) for q in c]) * up_end, X[:, 78:105])
+        self.k = k; return self
+
+    def _add(self, v, s, at, w, x):
+        v[at] += w @ x; s[at] += np.stack([(w ** 2).sum(1), np.abs(w).sum(1)], 1)
+
+    def _pieces(self, L):
+        """Probability of every block B in every group. States: the last piece of the name and the last of the text."""
+        i = _WORD[(_WORD >> 5 & 63) == 0]; ty, low = _TYPE[i], _LOW[i]
+        n0, n2 = [(ty >> 1 == 0) & (low & 3 == j) for j in range(4)], [(ty == 4) & (low & 15 == j) for j in range(16)]; rest = (ty >> 1 != 0) & (ty != 4)
+        move = lambda n: np.where((np.arange(n) - np.arange(n)[:, None]) % n == 1, self.STEP, (1 - self.STEP) / (n - 1)); M0, M2 = move(4), move(16); G = len(L)
+        for _ in range(6):
+            Q = L + np.log(self.prior + 1e-9); E0 = np.stack([_lse(Q[:, c]) for c in n0], 1); E2 = np.stack([_lse(Q[:, c]) for c in n2], 1); E = _lse(Q[:, rest])
+            z = np.maximum(np.maximum(E0.max(1), E2.max(1)), E); e0, e2, e = np.exp(E0 - z[:, None]) * 4, np.exp(E2 - z[:, None]) * 16, np.exp(E - z)
+            f = [np.full((4, 16), 1 / 64)]
+            for g in range(G): y = (M0.T @ f[g]) * e0[g][:, None] + (f[g] @ M2) * e2[g] + f[g] * e[g]; f.append(y / y.sum())
+            b = np.ones((4, 16)); P = np.zeros_like(Q)
+            for g in range(G - 1, -1, -1):
+                x0, x2, x = (M0.T @ f[g]) * e0[g][:, None] * b, (f[g] @ M2) * e2[g] * b, f[g] * e[g] * b; s = x0.sum() + x2.sum() + x.sum()
+                for c, p, l in [*zip(n0, x0.sum(1) / s, E0[g]), *zip(n2, x2.sum(0) / s, E2[g]), (rest, x.sum() / s, E[g])]: P[g, c] = np.exp(Q[g, c] - l) * p
+                b = M0 @ (e0[g][:, None] * b) + (b * e2[g]) @ M2.T + e[g] * b; b /= b.max()
+            self.prior = P.sum(0) + 0.02; self.prior /= self.prior.sum()
+        return P
+
+    def _two(self, v, w, off, end):
+        """The two characters of a piece, or None. `end`: the block is known by how it ends, not how it starts."""
+        if not w[0]: return None
+        C = _codes(off)[_PAIRS]; q = (C * C[:, -1:] if end else C) @ v; a, b = np.argpartition(q, -2)[-2:]
+        if q[a] < q[b]: a, b = b, a
+        # 6.2 standard deviations; 400 times as likely as the next; and most of what repeats say, not one text of several
+        if q[a] < 6.2 * np.sqrt(27 * w[0]) or q[a] - q[b] < 6 or q[a] < 0.45 * 27 * self.noise * self.k * w[1]: return None
+        return chr(_PAIRS[a] >> 8) + chr(_PAIRS[a] & 255)
+
+    @property
+    def name(self):
+        p = [self._two(self.names[i], self.name_w[i], "D", True) for i in range(4)]
+        return None if None in p else "".join(p).replace("\r", " ").strip() or None
+
+    @property
+    def text(self):
+        """(text, whole?) with an ellipsis for what's missing, or None while less than half of it is known."""
+        best = None
+        for ab in (0, 1):
+            p = [self._two(self.texts[ab, j, h], self.text_w[ab, j, h], "CD"[h], bool(h)) for j in range(16) for h in (0, 1)]
+            end = next((i for i, x in enumerate(p) if x and "\r" in x), 31); p = p[:end + 1]; n = sum(x is not None for x in p)
+            if best is None or n > best[0]: best = (n, p)
+        n, p = best
+        if n < max(2, 0.5 * len(p)): return None
+        t = "".join(x if x is not None else "\0" for x in p).split("\r")[0].rstrip(); out = "".join("\0" if x == "\0" else x for x in t)
+        while "\0\0" in out: out = out.replace("\0\0", "\0")
+        out = " ".join(out.replace("\0", "…").split()); return (out, None not in p) if out.strip("… ") else None
 
 
 # ---- groups -> what the station says ----
@@ -303,6 +412,16 @@ def callsign(pi):
     elif 0x54A8 <= pi < 0x9950: n, c = pi - 0x54A8, "W"
     else: return None
     return c + "".join(chr(65 + x) for x in (n // 676, n // 26 % 26, n % 26))
+
+
+def pi_codes(call):
+    """The PI codes a US station with this call sign may send: its own, and the one with the first digit changed to 1."""
+    if call in _THREE.values(): pi = next(k for k, v in _THREE.items() if v == call)
+    else:
+        a, b, c = (ord(x) - 65 for x in call[1:]); pi = (0x1000 if call[0] == "K" else 0x54A8) + a * 676 + b * 26 + c
+        if not pi & 0xFF: pi = 0xAF00 | pi >> 8
+        elif not pi & 0xF00: pi = 0xA000 | pi >> 4 & 0xF00 | pi & 0xFF
+    return pi, 0x1000 | pi & 0xFFF
 
 
 def _char(b): return chr(b) if 32 <= b < 127 else {0x82: "é", 0x91: "ä", 0x97: "ö", 0x99: "ü", 0x8A: "ê", 0x8D: "ß"}.get(b, " ")

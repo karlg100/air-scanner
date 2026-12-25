@@ -6,7 +6,7 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import rds
-from receivers import radio
+from receivers import fmlist, radio
 
 PI = 0x54A8 + 0 * 676 + 1 * 26 + 2                 # WABC
 
@@ -88,10 +88,50 @@ def test_weak_reader_refuses_a_recording_with_gaps():
     assert w.feed(rds.Discriminator(240e3)(z), 240e3).pi is None and w.n == 0
 
 
-def test_weak_station_is_shown_by_its_call_sign(monkeypatch):
+def test_weak_station_is_shown(monkeypatch):
     monkeypatch.setattr(radio, "nrsc5", lambda: None); monkeypatch.setattr(rds.Station, "fields", lambda self: {}); monkeypatch.setattr(radio, "_weak", {})
     out = {o["id"]: o for o in radio.decode(recording(), {})}
-    assert out["88.3"]["title"] == "WABC" and out["88.3"]["line"] is None and "weak" in out["88.3"]["fields"]["Reception"]
+    assert out["88.3"]["title"] == "WABC JAZZ 88" and "Weak" in out["88.3"]["fields"]["Reception"]
+
+
+def weak(bits, noise, seed=0):
+    z = rds.Channelizer(240e3, {0: (0, 240e3, radio.WEAK_HALF, 15e3)}).feed(fm_station(bits, noise=noise, seed=seed))[0]
+    return rds.Discriminator(240e3)(z)
+
+
+def test_name_and_text_from_repeats():
+    """No ordinary block comes through, but the repeats add up. What isn't clear yet stays out."""
+    bits = station_bits(repeat=9); R = rds.Repeats(PI); names, texts = [], []
+    for i in range(4): R.feed(rds.soft_bits(weak(bits, 0.6, i), 240e3)); names.append(R.name); texts.append(R.text)
+    assert set(names) <= {None, "JAZZ 88"} and names[-1] == "JAZZ 88" and rds.PTY_US[R.pty] == "Jazz"
+    assert texts[-1] == ("Now: Blue Train by John Coltrane", True)
+    R.new_text(); assert R.text is None and R.name == "JAZZ 88"
+    n = rds.Repeats(0x1234).feed(np.random.default_rng(0).standard_normal(14000)); assert n.name is None and n.text is None
+
+
+def test_station_list_settles_codes(monkeypatch, tmp_path):
+    rows = "|WGIR-FM     |101.1  MHz |FM |266 |B |  |- |  |LIC    |MANCHESTER |NH |US |\n|WXYZ |101.1 MHz |FM |266 |B | |- | |CP |X |NH |US |\n|W266AA |101.1 MHz |FX |266 | | | | |LIC |X |NH |US |"
+    assert fmlist.parse(rows) == {"101.1": {"WGIR"}} and fmlist.parse("# x\n101.1 WAAA WGIR") == {"101.1": {"WAAA", "WGIR"}}
+    for call in ("WGIR", "KUT", "WABC", "WGAA", "WAAB", "KZZZ"): assert rds.callsign(rds.pi_codes(call)[0]) == call
+    monkeypatch.setenv("AIRSCAN_DB", str(tmp_path / "a.db")); (tmp_path / "fm-us.txt").write_text("101.1 WGIR WAAA\n"); monkeypatch.setitem(fmlist._S, "mtime", None)
+    c = radio.listed(101.1); assert c[0x1561] == "WGIR" and c[0x6561] == "WGIR" and not radio.listed(99.5)
+    w = rds.Weak(); w.n = 1; w.groups = 137; w.tops = {0x1561: 1}; w.s[:] = 2.7; w.s[0x1561] = 8.0        # clear enough for a listed station only
+    assert w.pi is None and w.best(c) == 0x1561
+
+
+def test_every_third_turn_stays_on_a_weak_station():
+    tuned, stop = [], [False]
+    class Rx:
+        caps = types.SimpleNamespace(rates={2400000: 2.4e6, 250000: 250e3}, gain=(0, 49.6, 30))
+        def tune(self, f): tuned.append(f); return f
+        def set_gain(self, g): pass
+        def capture_iq(self, fc, code, n): return np.full(n, 8 + 8j, np.complex64), 0, None
+        def stream(self, fc, code, secs):
+            for _ in range(int(secs)): yield np.zeros(int(self.caps.rates[code]), np.complex64), np.zeros((int(self.caps.rates[code]) // 1000, 2), np.uint8)
+        def wanted(self): return stop[0]
+    st = dict(decoded=dict(weak=[89.7, 99.5])); caps = [radio.listen(Rx(), "fm", 12, st) for _ in range(6)]
+    assert [c["key"] is None for c in caps] == [False, False, True] * 2 and [c["chans"] for c in caps if c["key"] is None] == [[89.7], [99.5]] and len(caps[2]["parts"]) == 60
+    stop[0] = True; assert radio.listen(Rx(), "fm", 12, st) is None                              # someone wants the receiver: at once
 
 
 def test_new_text_replaces_the_old():

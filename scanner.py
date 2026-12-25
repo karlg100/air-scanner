@@ -568,7 +568,7 @@ class Worker:
         own_gain = getattr(fn, "gain", None) == "own"; later = getattr(fn, "decode", None)
         if later and self.ctx.pending() >= 3: return                # the decoder is behind: a recording would be thrown away
         g0 = getattr(self.rx, "gain", None); lg = self.settings.get("listen_gain", 49.6); self.rx.home = home_of(self.db)
-        rtl433.learn(unknowns.rules(self.db))
+        rtl433.learn(unknowns.rules(self.db)); self.rx.wanted = getattr(self, "wanted", None)       # a long recording stops when someone wants the receiver
         hush = BD.BANDS[b]["f_lo"] < SCREEN_NOISE_MHZ
         skey = f"listen:{self.dev}:{b}:{name}"; state = None
         if later: state = dict(meta_get(self.db, skey, {}) or {}, decoded=meta_get(self.db, skey + ":decoded", {}) or {})
