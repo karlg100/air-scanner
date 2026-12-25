@@ -135,7 +135,7 @@ class Sound:
     """Three blocks per packet -> 48 frames of (A, B, bass) at 10,619 frames/s, high-passed at 35 Hz (bass 20). A block that
     couldn't be mended or read, or a whole missed packet, becomes a smooth bridge instead of a click."""
     def __init__(self):
-        self.last = [None] * 3; self.slope = [0.] * 3; self.lev = [0.] * 3; self.sub = 0.; self.lost = [False] * 3
+        self.last = [None] * 3; self.slope = [0.] * 3; self.lev = [0.] * 3; self.sub = 0.; self.lost = [False] * 3; self.mod = [64] * 3
 
     def _steps(self, k, n, got):
         """The n steps from the last sample on. Numbers wrap round: each is taken to be the one nearest to its neighbour."""
@@ -144,11 +144,12 @@ class Sound:
             d = self.slope[k] * .7 ** np.arange(1, n + 1); self.lost[k] = True
             if at is not None: self.last[k] = at + d.sum()
             return d
-        v, m = got; at = v[0] if at is None else at; d = np.diff(np.r_[at, v]); d = (d + m / 2) % m - m / 2; x = at + np.cumsum(d)
-        if m <= 64 and self.lost[k]: x += v[0] - x[0]                      # small numbers are hardly ever negative, so these are the real ones
-        self.last[k] = x[-1]; self.slope[k] = float(np.clip(d[-1], -8, 8))
-        if self.lost[k]: x += (at - x[0]) * np.maximum(0, 1 - np.arange(n) / min(n, 24))               # back from a bridge without a step
-        self.lost[k] = False; return np.diff(np.r_[at, x])
+        v, m = got; wrap = lambda d, m: (d + m / 2) % m - m / 2; d = np.empty(n); d[1:] = wrap(np.diff(v), m)
+        d[0] = 0 if at is None else wrap(v[0] - at, min(m, self.mod[k]))       # the block before may have wrapped round earlier
+        self.last[k], self.mod[k], self.slope[k] = v[-1], m, float(np.clip(d[-1], -8, 8))
+        if self.lost[k]:                                                      # back from a bridge without a step
+            d = np.diff(np.r_[0, np.cumsum(d) - d[0] * np.maximum(0, 1 - np.arange(n) / min(n, 24))]); self.lost[k] = False
+        return d
 
     def add(self, b, ok=(True, True, True)):
         out = []

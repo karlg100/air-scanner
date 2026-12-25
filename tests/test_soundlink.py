@@ -92,6 +92,7 @@ def test_numbers_of_any_size_join_up():
         got.append(snd._steps(0, 48, S.samples(0, bits[:456])))
     y = np.cumsum(np.concatenate(got)); assert np.abs(y - (x - x[0])).max() <= 2                      # 8 bits count double
     assert S.samples(0, packet(np.zeros(48), np.zeros(48), np.zeros(16), 2)[:456]) is None and np.abs(snd._steps(0, 48, None)).max() < 8
+    new = S.Sound(); new._steps(0, 48, (np.full(48, 108.), 128)); assert np.abs(new._steps(0, 48, (np.full(48, 492.), 512))).max() == 0     # -20 in both sizes
     d = snd._steps(0, 48, (x[:48] % 128 + 0, 128)); assert np.abs(d).max() < 12                         # and back from a gap without a step
 
 
