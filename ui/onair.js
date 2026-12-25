@@ -279,7 +279,7 @@ function renderIQ(){
 $("#iqbox").addEventListener("click", async e => {
   const again = e.target.closest("[data-rec4]"), r = again && IQRES[again.dataset.rec4]; if (!r) return;
   again.disabled = true;
-  try { const q = await postJSON(`/api/iq?lo=${r.lo}&hi=${r.hi}&gapfree=1&bits=4&msps=${r.fs / 1e6}&seconds=${Math.max(.1, r.recording.seconds)}&squelch_db=${r.recording.squelch_db}`, {}); IQOPEN.add(q.id); refreshIQ(); }
+  try { const q = await postJSON(`/api/iq?lo=${r.lo}&hi=${r.hi}&gapfree=1&bits=4&msps=${r.fs / 1e6}&seconds=${Math.max(.1, r.recording.seconds)}&squelch_db=${r.recording.squelch_db}&by=page`, {}); IQOPEN.add(q.id); refreshIQ(); }
   catch(err) { again.textContent = "Failed: " + err.message; again.disabled = false; }
 });
 $("#iqbox").addEventListener("click", async e => { const h = e.target.closest(".iqh"); if (!h) return; const id = h.closest(".iqs").dataset.id; if (IQOPEN.has(id)) IQOPEN.delete(id); else { IQOPEN.add(id); renderIQ(); if (!IQRES[id]) try { IQRES[id] = await j(`/api/iq/result?id=${id}`); } catch(err) {} } renderIQ(); });

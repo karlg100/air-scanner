@@ -432,3 +432,27 @@ def test_a_classifier_for_a_dqpsk_link():
     good = [seg(0, 1499.9, "1100" * 15 + sync + "0101"), seg(1, 1500.2, sync)]
     assert U.judge(rule, good, [])["ok"] and U.summarise(good)["summary"] == "DQPSK, 1500.05 kbaud"
     assert not U.judge(rule, [seg(0, 1500, "10" * 60), seg(1, 1152, sync)], [])["ok"]
+
+
+def test_captures_by_programs_never_push_out_those_from_the_page(tmp_path, monkeypatch):
+    monkeypatch.setattr(scanner, "IQ_DIR", str(tmp_path)); monkeypatch.setattr(scanner, "IQ_KEEP", 3); monkeypatch.setattr(scanner, "IQ_KEEP_PROGRAM", 2)
+    def add(n, **j):
+        sid = f"20261225-{n:06d}"; (tmp_path / f"{sid}.sigmf-data").write_bytes(b"x")
+        (tmp_path / f"{sid}.json").write_text(json.dumps(j))
+        return sid
+    left = lambda: sorted(f.split(".")[0][-2:] for f in os.listdir(tmp_path) if f.endswith(".sigmf-data"))
+    for n in (1, 2, 3): add(n)                                    # without a word on who made them, as before this limit
+    for n in (4, 5, 6, 7): add(n, program=True)
+    os.remove(tmp_path / f"{add(8)}.json")                        # still being analysed
+    scanner.iq_evict(set()); assert left() == ["01", "02", "03", "06", "07", "08"]
+    add(9); scanner.iq_evict({"20261225-000006"}); assert left() == ["02", "03", "06", "07", "08", "09"]
+    for n in (10, 11, 12): add(n)
+    scanner.iq_evict(set()); assert left() == ["06", "07", "10", "11", "12"]
+    assert not (tmp_path / "20261225-000001.json").exists()
+
+
+def test_a_capture_says_whether_a_program_asked_for_it(db, monkeypatch):
+    import web
+    monkeypatch.setattr(web, "db_rw", scanner.open_db); monkeypatch.setattr(web, "IQ_DIR", scanner.IQ_DIR); monkeypatch.setattr(web, "iq_pick_device", lambda *a: "sdr5")
+    ask = lambda **q: (db.execute("DELETE FROM meta WHERE key = 'iq_req'"), db.commit(), web.iq_request(dict(lo=2440, hi=2442, **q)))[2]
+    assert ask()["program"] is True and "program" not in ask(by="page")

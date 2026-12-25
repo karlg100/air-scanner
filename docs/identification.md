@@ -127,7 +127,7 @@ Then:
 - **Verdict order:** decoded 802.15.4 / BLE / DECT, then a "likely" group inside the selection, then decoded Wi-Fi,
   then the top group.
 - **Images:** a spectrogram of the busiest capture, and one average spectrum per capture.
-- **Saved files** in `data/iqdwell/<id>.{json,sigmf-meta,sigmf-data}`, the newest 40 kept. The SigMF data is ci8,
+- **Saved files** in `data/iqdwell/<id>.{json,sigmf-meta,sigmf-data}`, the newest 40 from the web page and 20 from programs kept. The SigMF data is ci8,
   with one SigMF capture segment per ESP-SDR capture (they aren't contiguous), and detected bursts annotated.
 
 **Limits:**

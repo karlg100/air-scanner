@@ -16,6 +16,8 @@ The full narrative, with measurements and dead ends, is in [docs/history.md](doc
 - **Hear a soundbar's wireless speaker link.** An unknown 5.8 GHz signal turned out to be an LG soundbar sending music to its wireless
   speakers, unencrypted. With an ESP32-C5 on the current firmware, **Listen** on that detection plays it in the browser. The higher notes
   are still missing ([docs/soundbar-link.md](docs/soundbar-link.md)).
+- **Your captures stay yours.** I/Q captures made by an assistant or another program no longer count toward the 40 that are kept from the web
+  page. They have a limit of 20 of their own, so tests can't push out your recordings.
 - **Recordings over SPI.** Four wires between the ESP32-C5 and a Pi 5 carry recordings at 3.9 MB/s, against about 1 MB/s over USB. That is
   enough to record a range up to 3.8 MHz wide with 4-bit samples and nothing left out, until the size limit after about 4.4 seconds. Wiring, setup and measurements: [docs/esp32-spi.md](docs/esp32-spi.md).
 - **The ESP32-C5 records without gaps.** Its new firmware keeps listening while it sends, and leaves the silence out on the chip. At 8 million

@@ -67,7 +67,8 @@ n41 (2.5–2.69 GHz, partly) need the original ESP32.
 With an ESP32-C5, **Record without gaps** beside it records 5 seconds on end and leaves the silence out. In its SigMF file each stretch of signal
 is a capture segment, and `core:global_index` says where in the recording it starts.
 
-The newest 40 sessions are kept in `data/iqdwell/`.
+The newest 40 made on the web page are kept in `data/iqdwell/`, and separately the newest 20 made by programs (MCP or the API).
+Captures made by a program never replace yours.
 
 ## Find which device is transmitting
 

@@ -1696,7 +1696,7 @@ def iq_request(q, case=None, steady=False):
         if not dev and rec: raise ValueError(f"no switched-on receiver can record {lo:.1f}-{hi:.1f} MHz without gaps; an ESP32-C5 with the current firmware can, at 2.4 and 5 GHz")
         if not dev: raise ValueError(f"no switched-on receiver can tune {lo:.1f}-{hi:.1f} MHz")
         if hi - lo > BD.RECEIVERS[dev]["bw_max"] * 0.85: raise ValueError(f"too wide for one capture with the {BD.RECEIVERS[dev]['name']} (max about {BD.RECEIVERS[dev]['bw_max'] * 0.85:.3g} MHz)")
-        req = dict(id=unknowns.free_id(c, IQ_DIR, time.time()), ts=time.time(), lo=round(lo, 4), hi=round(hi, 4), n=n, seconds=secs, device=dev, state="queued", **(dict(msps=msps) if msps else {}), **rec, **(dict(case=case, steady=steady) if case else {}))
+        req = dict(id=unknowns.free_id(c, IQ_DIR, time.time()), ts=time.time(), lo=round(lo, 4), hi=round(hi, 4), n=n, seconds=secs, device=dev, state="queued", **(dict(msps=msps) if msps else {}), **rec, **(dict(case=case, steady=steady) if case else {}), **({} if q.get("by") == "page" else dict(program=True)))
         c.execute("INSERT OR REPLACE INTO meta VALUES ('iq_req', ?)", (json.dumps(req),)); c.commit()
         return req
     finally:
@@ -1713,7 +1713,7 @@ def iq_list():
             if not f.endswith(".json"): continue
             try: j = json.load(open(os.path.join(IQ_DIR, f)))
             except Exception: continue
-            out.append({k: j.get(k) for k in ("id", "ts", "lo", "hi", "fc", "fs", "device", "captures", "active_captures", "verdict", "error", "case")})
+            out.append({k: j.get(k) for k in ("id", "ts", "lo", "hi", "fc", "fs", "device", "captures", "active_captures", "verdict", "error", "case", "program")})
     return dict(request=req, sessions=out)
 
 def iq_result(i):

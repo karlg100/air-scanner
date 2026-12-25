@@ -538,7 +538,7 @@ $("#selbar").addEventListener("click", async e => {
   if (act === "scan" && !armed(btn, `Pause everything else and scan ${a.toFixed(1)}–${b.toFixed(1)}?`)) return;
   const was = btn.textContent; btn.disabled = true; btn.textContent = "Starting…";
   try {
-    if (act === "iq" || act === "rec") { const r = await postJSON(`/api/iq?lo=${a.toFixed(4)}&hi=${b.toFixed(4)}${act === "rec" ? "&gapfree=1" : ""}`, {}); IQOPEN.add(r.id); hideSel(); showTab("signals", true); refreshIQ(); }
+    if (act === "iq" || act === "rec") { const r = await postJSON(`/api/iq?lo=${a.toFixed(4)}&hi=${b.toFixed(4)}${act === "rec" ? "&gapfree=1" : ""}&by=page`, {}); IQOPEN.add(r.id); hideSel(); showTab("signals", true); refreshIQ(); }
     else { await postJSON(`/api/scan?mode=focus&lo=${a.toFixed(3)}&hi=${b.toFixed(3)}`, {}); hideSel(); await refreshLive(); }
     btn.textContent = was;
   } catch(err) { btn.textContent = "Failed: " + err.message; setTimeout(() => btn.textContent = was, 4000); }

@@ -332,7 +332,8 @@ def t_scan_set(a):
 
 
 @tool("capture_iq", "Capture I/Q", "Take raw I/Q captures of lo..hi MHz with the receiver that covers it, analyse them (bursts, modulation, "
-      "decoded frames) and save SigMF files. With wait (default true) it returns the analysis when done (up to ~2 min).",
+      "decoded frames) and save SigMF files. With wait (default true) it returns the analysis when done (up to ~2 min). The newest 20 captures made this way are kept; they never "
+      "replace those made on the web page.",
       dict(lo=dict(type="number", description="MHz"), hi=dict(type="number", description="MHz"),
            n=dict(type="integer", description="Active captures wanted (2-60, default 24)"), seconds=dict(type="number", description="Capture time limit (3-120, default 20)"),
            msps=dict(type="number", description="Sample rate in million samples a second (default: the receiver's choice). An ESP32 records 16,380 samples at a "
