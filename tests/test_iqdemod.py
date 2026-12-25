@@ -158,6 +158,14 @@ def test_dqpsk_bits_rate_and_carrier(tmp_path, pi4, baud, off):
     assert all(abs(p["center_mhz"] - 5731 - off / 1e6) < 0.01 for p in r["packets"])
 
 
+def test_long_dqpsk_bursts_that_differ_late_are_not_repeats(monkeypatch):
+    import pskdemod
+    head = "01" * 1100; burst = lambda bits, off=0.0: dict(rate=1.5e6, offset_hz=off, pi4=True, bits=bits, spread=5.0, start=0, n=30000, cut=False)
+    monkeypatch.setattr(pskdemod, "read", lambda *a: [burst(head + "00"), burst(head + "11"), burst(head + "00", 900.0)])
+    r = iqdemod._dqpsk(None, 20e6, 3e6, 5731.0, 0.0)
+    assert [p["repeats"] for p in r["packets"]] == [2, 1]
+
+
 def test_nothing_else_passes_for_dqpsk():
     import pskdemod
     rng = np.random.default_rng(7); fs = 4e6; n = 24000

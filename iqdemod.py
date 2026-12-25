@@ -356,14 +356,14 @@ def _dqpsk(y, fs, bw, center_mhz, t0_us):
     import pskdemod
     B = pskdemod.read(y, fs, bw)
     if not B: return None
-    rows = []
+    rows, full = [], []                                    # full: the uncut bits, since those reported stop at 2048
     for b in B:
         r = dict(_bits_out([b["bits"]]), repeats=1, center_mhz=round(center_mhz + b["offset_hz"] / 1e6, 4), start_us=round(t0_us + b["start"] / fs * 1e6, 1),
                  duration_us=round(b["n"] / fs * 1e6, 1))
         if b["cut"]: r["cut"] = True
-        same = next((q for q in rows if (q["bits"], q["center_mhz"], q.get("cut")) == (r["bits"], r["center_mhz"], r.get("cut"))), None)
+        same = next((q for q, bits in zip(rows, full) if bits == b["bits"] and abs(q["center_mhz"] - r["center_mhz"]) < 0.01 and q.get("cut") == r.get("cut")), None)
         if same: same["repeats"] += 1
-        else: rows.append(r)
+        else: rows.append(r); full.append(b["bits"])
     pi4 = sum(b["pi4"] for b in B) * 2 >= len(B); rate = float(np.median([b["rate"] for b in B])) / 1e3
     return dict(symbol_rate_kbaud=round(rate, 3), phase_spread_deg=round(float(np.median([b["spread"] for b in B])), 1), packets=rows[:32],
                 coding_note=f"{'pi/4-' if pi4 else ''}DQPSK, {rate:.4g} kbaud ({2 * rate:.4g} kbit/s): bits from the phase steps, smallest first, as 00, 01, 11, 10")
