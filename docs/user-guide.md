@@ -233,6 +233,7 @@ shortwave broadcast bands, the amateur bands (160–10 m) and 13.56 MHz.
 | --- | --- |
 | **Zoom** | Zooms the band to the range. A blue chip shows the zoom; click it to reset. |
 | **Capture I/Q** | Dwells on the range and analyses raw I/Q. See [I/Q capture](#iq-capture). |
+| **Record without gaps** | Records 5 seconds of the range without a break. Shown for ranges up to 9 MHz that an ESP32-C5 with the current firmware covers. See [I/Q capture](#iq-capture). |
 | **Listen here** | Opens Listen at the middle of the range, if a receiver here can play it. |
 | **Scan only this** | Focus scan (click twice). The receiver sweeps only that range, more finely, and other bands pause. A bar at the top offers **Back to all bands**. |
 
@@ -247,6 +248,10 @@ shortwave broadcast bands, the amateur bands (160–10 m) and 13.56 MHz.
    - burst groups: what each is, where, how wide, durations, SNR;
    - decoded packets;
    - **SigMF downloads**, which open in inspectrum, Universal Radio Hacker, GNU Radio or SDR++.
+
+**Record without gaps** (ESP32-C5) listens for 5 seconds on end instead, at 8 million samples a second, and leaves the silence out. It finds
+rare bursts, and its times are exact: a table at the top lists each kind of burst with its frequency, length and how regularly it repeats. If a band
+is so busy that the board can't pass everything on, the result says how much of the time was heard.
 
 Tips:
 - Select a little wider than the signal.

@@ -144,11 +144,11 @@ def freq_axis(center_mhz, rate, bins):
 # ---- gap-free recording (REC, ESP32-C5 with PSRAM) ----
 REC_HEADER = struct.Struct("<4sIQHBBIII")          # magic, seq, index, samples, gain, flags, sum, lost, spare
 
-def rec_run(dev, ms, rate_code, squelch_db=0, on_frame=None, stall=8):
+def rec_run(dev, ms, rate_code, squelch_db=0, on_frame=None, stall=8, raw=False):
     """Record `ms` milliseconds (0 = until on_frame returns False) without gaps. squelch_db: keep only what is that far above
     the noise floor, with a few microseconds either side; 0 keeps everything, which fills the board's 8 MB in about 4.2
     million samples. Returns (start info, frames, end info); a frame is (first sample number, complex64 samples, flags).
-    With on_frame, frames are passed to it as they arrive and not collected."""
+    With on_frame, frames are passed to it as they arrive and not collected. raw: samples as int8 I, Q pairs (n x 2)."""
     import json
     dev.s.write(f"REC {ms} {rate_code} {int(round(squelch_db * 10))}\n".encode())
     head = dev.s.readline().decode(errors="replace").strip()
@@ -165,12 +165,14 @@ def rec_run(dev, ms, rate_code, squelch_db=0, on_frame=None, stall=8):
                 _, sq, idx, n, gain, flags, total, lost, _ = REC_HEADER.unpack_from(buf, at)
                 end = at + REC_HEADER.size + 2 * n
                 if len(buf) < end: break
-                raw = bytes(buf[at + REC_HEADER.size:end]); at = end
-                if int(_np.frombuffer(raw, "<u4").sum(dtype=_np.uint64)) & 0xffffffff != total: bad += 1; continue
+                data = bytes(buf[at + REC_HEADER.size:end]); at = end
+                if int(_np.frombuffer(data, "<u4").sum(dtype=_np.uint64)) & 0xffffffff != total: bad += 1; continue
                 if seq is not None and sq != (seq + 1) & 0xffffffff: missing += (sq - seq - 1) & 0xffffffff
                 seq = sq
-                a = _np.frombuffer(raw, _np.int8).astype(_np.float32)
-                fr = (idx, (a[0::2] - 1j * a[1::2]).astype(_np.complex64), flags)
+                a = _np.frombuffer(data, _np.int8)
+                if raw: a = a.reshape(-1, 2).copy(); a[:, 1] = -_np.maximum(a[:, 1], -127)          # the board sends I, -Q
+                else: a = a.astype(_np.float32); a = (a[0::2] - 1j * a[1::2]).astype(_np.complex64)
+                fr = (idx, a, flags)
                 if on_frame is None: frames.append(fr)
                 elif on_frame(fr) is False and not stopped: dev.s.write(b"\n"); stopped = True
             elif buf[at:at + 6] == b"RECEND":

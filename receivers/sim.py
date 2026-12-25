@@ -78,7 +78,7 @@ class SimReceiver(Receiver):
         super().__init__()
         self.cand = cand; self.fc = 2437.0; self.gain = 30; self.rng = np.random.default_rng(int(cand.key[3:] or 0))
         self.caps = Caps(ranges=[(24, 6000)], rates={0: 20e6, 1: 2.4e6, 250000: 250e3}, bw_max=18.0, gain=(0, 50, 30), spectrum="host",
-                         max_iq=65536, iq_seconds=0.01, chip="simulated")
+                         max_iq=65536, iq_seconds=0.01, features={"gapfree"}, chip="simulated")
         self.info = "simulated receiver"
         self.configure(settings)
 
@@ -131,6 +131,19 @@ class SimReceiver(Receiver):
         x = self._synth(fs, n)
         raw = np.clip(np.round(np.stack([x.real, x.imag], 1)), -128, 127).astype(np.int16)
         return x, fs, raw
+
+    def record(self, rate, seconds, squelch_db=6, keep_going=None, max_samples=16_000_000):
+        """A link that sends 100 us every 4.5 ms on the tuned frequency + 0.6 MHz, and an answer 460 us later."""
+        fs = self.caps.rates[rate]; r = self.rng; out = []; total = int(fs * seconds); pad = int(16e-6 * fs)
+        noise = lambda n: 2 * (r.standard_normal(n) + 1j * r.standard_normal(n))
+        pairs = lambda x: np.clip(np.round(np.stack([x.real, x.imag], 1)), -127, 127).astype(np.int8)
+        if not squelch_db: out = [(0, pairs(noise(min(total, 4_000_000))))]
+        else:
+            n = int(100e-6 * fs); t = np.arange(n) / fs
+            for at in np.arange(int(1e-3 * fs), total - int(2e-3 * fs), int(4.5e-3 * fs)):
+                for lag, a in ((0, 60), (460e-6, 20)):
+                    x = noise(n + 2 * pad); x[pad:pad + n] += a * np.exp(2j * np.pi * 0.6e6 * t); out.append((int(at + lag * fs) - pad, pairs(x)))
+        return out, dict(fs=fs, ts=time.time() - seconds, samples=total, lost=0, squelch_db=squelch_db, ended="")
 
     def stream(self, fc, rate, seconds, chunk=65536):
         """Gap-free I/Q with three test stations carrying a 1 kHz tone: FM broadcast at 98.5 MHz, AM voice at 121.5 MHz

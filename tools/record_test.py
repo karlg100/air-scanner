@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check an ESP32-C5's gap-free recorder on the board: record_test.py PORT [--out DIR] [--steps usb,gap,view,link,wide,modem]
+"""Check an ESP32-C5's gap-free recorder on the board: record_test.py PORT [--out DIR] [--steps usb,gap,view,link,wide,modem,memory]
 
 usb    the USB port's real speed, three ways of writing
 gap    recordings with no squelch at 4, 8 and 10 MS/s: any lost sample is reported by the board and seen in the numbering
@@ -7,6 +7,7 @@ view   the recorder's spectrum against an ordinary CAP16 capture's
 link   the 5.73 GHz speaker link at 8 MS/s with a squelch: burst spacing across a few seconds
 wide   20 and 40 MS/s with a squelch
 modem  the other commands still work afterwards (SPEC, CAP16, SURVEY)
+memory free memory after each of three surveys and recordings: it has to settle
 Every step prints one JSON line. Nobody else may have the port open."""
 import argparse, json, os, sys, time, traceback
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -23,7 +24,7 @@ def psd(x, n=256):
 
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument("port"); ap.add_argument("--out", default="/tmp/record_test")
-    ap.add_argument("--steps", default="usb,gap,view,link,wide,modem"); ap.add_argument("--mhz", type=int, default=5731)
+    ap.add_argument("--steps", default="usb,gap,view,link,wide,modem,memory"); ap.add_argument("--mhz", type=int, default=5731)
     a = ap.parse_args(); os.makedirs(a.out, exist_ok=True)
     d = ESPSDR(a.port)
     def say(step, **k): print(json.dumps(dict(step=step, **k)), flush=True)
@@ -57,11 +58,18 @@ def main():
                     p, q = psd(x), psd(j[0][1]); say("view_vs_cap16", corr=round(float(np.corrcoef(p, q)[0, 1]), 3), level_diff_db=round(float(np.median(q - p)), 2))
                 elif step == "link":
                     h, j, e = rec("link", 5000, 4, 6, True); fs = h["hz"]
-                    b = [(i / fs * 1e3, len(x) / fs * 1e6, 10 * np.log10(np.mean(np.abs(x) ** 2) + 1e-9)) for i, x in j]
+                    b = [(i / fs * 1e3, len(x) / fs * 1e6, float(10 * np.log10(np.mean(np.abs(x) ** 2) + 1e-9))) for i, x in j]
                     long = [v for v in b if 60 < v[1] < 200]
                     say("link_bursts", n=len(b), linklike=len(long), first=[[round(q, 3) for q in v] for v in long[:16]])
                 elif step == "wide":
                     d.cmd("BANDWIDTH 20"); rec("wide20", 3000, 2, 8); d.cmd("BANDWIDTH 40"); rec("wide40", 2000, 1, 8); d.cmd("BANDWIDTH 11")
+                elif step == "memory":
+                    seen = []
+                    for _ in range(3):
+                        d.s.write(b"SURVEY 100 1,6,11,36,149\n"); t0 = time.time(); line = ""
+                        while time.time() - t0 < 15 and not line.startswith(("SURVEYEND", "ERR")): line = d.s.readline().decode(errors="replace")
+                        rec_run(d, 50, 4, 0); seen.append(json.loads(d.cmd("MEM?")[4:])["internal"])
+                    say("memory", internal=seen)
                 elif step == "modem":
                     _, _, fr, end = spec_run(d, 250, 0, 256); say("spec", frames=len(fr), end=end)
                     x, us = d.cap16(16380, 2); say("cap16", us=us, rms=round(float(np.sqrt(np.mean(np.abs(x) ** 2))), 2))

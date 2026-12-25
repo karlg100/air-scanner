@@ -71,7 +71,8 @@ def pick(S, group=None, example=None, cap=None, start=None, n=None, center_mhz=N
             center_mhz = center_mhz if center_mhz is not None else g.get("center_mhz")
             bw_khz = bw_khz if bw_khz is not None else max(float(g.get("bw_khz") or 0) * 1.5, 50)
         else:
-            cap = max(range(len(S["segs"])), key=lambda i: (res.get("per_capture") or [{}] * len(S["segs"]))[i].get("busy_pct", 0)) if S["segs"] else 0
+            busy = {p.get("i"): p.get("busy_pct", 0) for p in res.get("per_capture") or []}      # a long recording lists only some segments
+            cap = max(range(len(S["segs"])), key=lambda i: busy.get(i, 0)) if S["segs"] else 0
     seg = S["segs"][cap] if 0 <= cap < len(S["segs"]) else None
     if seg is None: raise DemodError(f"capture segment {cap} doesn't exist (0-{len(S['segs']) - 1})")
     fs = S["fs"]

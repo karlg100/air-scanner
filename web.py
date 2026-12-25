@@ -503,7 +503,7 @@ def bands_catalogue():
         est = sum((b["cost"].get(d) or {}).get("s", 0) for b in mine if not b["every_s"])
         receivers.append(dict(id=d, name=R.get("name", d), ranges=[list(r) for r in R.get("rx", [])], state=st.get("state"),
                               antenna=antenna_of(m, d), antenna_cm=antenna_cm(m, d), antenna_label=antennas.PRESETS.get(antenna_of(m, d), ("?",))[0],
-                              streams=R.get("spectrum") == "host",
+                              streams=R.get("spectrum") == "host", gapfree="gapfree" in (R.get("features") or []),
                               bands=[b["id"] for b in mine], cycle_est_s=round(est, 1),
                               cycle_s=((bt.get("_cycle") or {}).get(d) or {}).get("s")))
     return dict(bands=bands, receivers=receivers, groups=BD.GROUP_ORDER, now=time.time(), antenna_options=antennas.options(),
@@ -1671,6 +1671,9 @@ def iq_request(q, case=None, steady=False):
     if hi - lo < 0.05: lo, hi = (lo + hi) / 2 - 0.5, (lo + hi) / 2 + 0.5        # a click: 1 MHz around it
     n = min(max(int(q.get("n", 24)), 2), 60); secs = min(max(float(q.get("seconds", 20)), 3), 120)
     msps = min(max(float(q["msps"]), 0.2), 80.0) if q.get("msps") else None
+    rec = {}
+    if str(q.get("gapfree") or "0").lower() not in ("0", "false"):
+        secs = min(max(float(q.get("seconds") or 5), 0.1), 60); rec = dict(gapfree=True, squelch_db=min(max(float(q["squelch_db"]), 0), 40) if q.get("squelch_db") not in (None, "") else 6)
     c = db_rw()
     try:
         unknowns.ensure(c); c.commit(); c.execute("BEGIN IMMEDIATE")         # held until the request is stored (unknowns.free_id)
@@ -1681,7 +1684,8 @@ def iq_request(q, case=None, steady=False):
         dev = iq_pick_device(lo, hi, m)
         if not dev: raise ValueError(f"no switched-on receiver can tune {lo:.1f}-{hi:.1f} MHz")
         if hi - lo > BD.RECEIVERS[dev]["bw_max"] * 0.85: raise ValueError(f"too wide for one capture with the {BD.RECEIVERS[dev]['name']} (max about {BD.RECEIVERS[dev]['bw_max'] * 0.85:.3g} MHz)")
-        req = dict(id=unknowns.free_id(c, IQ_DIR, time.time()), ts=time.time(), lo=round(lo, 4), hi=round(hi, 4), n=n, seconds=secs, device=dev, state="queued", **(dict(msps=msps) if msps else {}), **(dict(case=case, steady=steady) if case else {}))
+        if rec and "gapfree" not in (BD.RECEIVERS[dev].get("features") or []): raise ValueError(f"the {BD.RECEIVERS[dev]['name']} can't record without gaps; an ESP32-C5 with the current firmware can")
+        req = dict(id=unknowns.free_id(c, IQ_DIR, time.time()), ts=time.time(), lo=round(lo, 4), hi=round(hi, 4), n=n, seconds=secs, device=dev, state="queued", **(dict(msps=msps) if msps else {}), **rec, **(dict(case=case, steady=steady) if case else {}))
         c.execute("INSERT OR REPLACE INTO meta VALUES ('iq_req', ?)", (json.dumps(req),)); c.commit()
         return req
     finally:

@@ -85,6 +85,14 @@ chip also makes **self-spurs** at its LO and at crystal harmonics; the classifie
 Raw captures are **snapshots**: about 16 k samples each, roughly 0.8 ms at 20 MS/s, with gaps between captures. Steady
 or repeating signals show clearly. Very rare short bursts can be missed.
 
+The ESP32-C5 can also **record without gaps** (firmware with `REC` in its `CAPS`; needs a board with PSRAM, such as Seeed's XIAO ESP32-C5).
+It drops the silence itself, because USB carries only about 1 MB/s, half a million samples a second:
+
+| Rate | Everything, silence included | Only signals |
+| --- | --- | --- |
+| 4, 8, 10 MS/s | about 4 million samples (0.5 s at 8 MS/s), no gaps | as long as you like while signals fill less than about 1/16 of the time at 8 MS/s; 8 MB of memory takes up the peaks |
+| 20 MS/s | no | small gaps when the band is busy: 96% heard on a home's 5 GHz band |
+
 ## RTL-SDR dongles (`rtl0`, …)
 
 | | RTL2832U + R820T2 (Nooelec NESDR Smart, RTL-SDR Blog V3) |

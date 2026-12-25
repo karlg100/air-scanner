@@ -64,6 +64,9 @@ n41 (2.5–2.69 GHz, partly) need the original ESP32.
 3. The **.sigmf-meta** and **.sigmf-data** links save the samples (int8 I/Q) with metadata, for inspectrum, URH,
    GNU Radio, SDR++ or numpy.
 
+With an ESP32-C5, **Record without gaps** beside it records 5 seconds on end and leaves the silence out. In its SigMF file each stretch of signal
+is a capture segment, and `core:global_index` says where in the recording it starts.
+
 The newest 40 sessions are kept in `data/iqdwell/`.
 
 ## Find which device is transmitting

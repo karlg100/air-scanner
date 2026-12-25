@@ -42,6 +42,7 @@ INFO_PROFILE = {"C5SDR": "esp32c5", "ESP32SDR": "esp32"}     # ESP-SDR's INFO re
 # Serial ports probed without being asked (sending a SYNC line). Espressif native-USB ports are always probed; a
 # USB-serial bridge could be anything (a 3D printer, an Arduino), so only these or boards seen running ESP-SDR before.
 AUTO_PROBE = [p for p in os.environ.get("AIRSCAN_ESP_PORTS", "/dev/ttyUSB0").split(",") if p]
+REC_RATES = (1, 2, 3, 4, 5)                     # rate codes the C5's REC takes: 40 to 4 MS/s
 FLASH_LOCK = "/tmp/airscan-flash.lock"          # tools/chunk_flash.sh and manual flashing: leave native-USB boards alone
 
 
@@ -376,6 +377,7 @@ class EspSdrReceiver(Receiver):
         feats = set()
         if {"SURVEY", "CAPSNIFF"} <= self.fw_caps: feats |= {"wifi_survey", "capsniff"}
         if "ZSURVEY" in self.fw_caps: feats.add("z154_survey")
+        if "REC" in self.fw_caps: feats.add("gapfree")
         self.caps = Caps(ranges=P["ranges"], rates=P["rates"], bw_max=P["bw_max"], bw_min=P["bw_min"],
                          gain=(P["gain"][0], self.gain_max or P["gain"][1], P["gain"][2]), spectrum="onboard",
                          max_iq=16380, iq_seconds=P["iq_seconds"], xtal=P["xtal"], features=feats, chip=P["chip"])
@@ -456,6 +458,31 @@ class EspSdrReceiver(Receiver):
                 try: self.d.sync()
                 except Exception: pass
         return None, self.P["rates"][rate], None
+
+    def record(self, rate, seconds, squelch_db=6, keep_going=None, max_samples=16_000_000):
+        """The board drops the silence itself (REC, ESP-SDR docs/recorder.md): whatever is left has to fit through USB, about
+        1 MB/s, with its 8 MB of memory taking up the peaks."""
+        from espsdr import rec_run
+        if rate not in REC_RATES: raise ValueError("can't record without gaps at that rate: 40 million samples a second at most")
+        frames = []; st = dict(n=0, asked=time.monotonic(), ended="")
+        def take(fr):
+            frames.append(fr[:2]); st["n"] += len(fr[1]); now = time.monotonic()
+            if st["n"] >= max_samples: st["ended"] = "size limit"
+            elif keep_going and now - st["asked"] >= 0.5:
+                st["asked"] = now
+                if not keep_going(): st["ended"] = "stopped"
+            return not st["ended"]
+        t0 = time.time()
+        try: _, _, end = rec_run(self.d, max(1, int(seconds * 1000)), rate, squelch_db, on_frame=take, stall=seconds + 8, raw=True)
+        except Exception as e:
+            if not os.path.exists(self.cand.address): raise DeviceGone(str(e))
+            try: time.sleep(0.5); self.d.sync()
+            except Exception: pass
+            raise
+        if end["status"] != "ok" and not frames: raise RuntimeError(f"the board stopped recording ({end['status']} {end['detail']})")
+        fs = self.P["rates"][rate]
+        return frames, dict(fs=fs, ts=t0, samples=end["samples"], lost=end["lost"], squelch_db=squelch_db,
+                            ended=st["ended"] or ("" if end["status"] == "ok" else f"board: {end['status']}"))
 
     # -- planning: the hand-tuned sweeps --
     def plan(self, band_key, band):
