@@ -610,14 +610,17 @@ def _audio_meta(c=None):
 
 
 def audio_receivers(mhz):
-    """Receivers that can play `mhz`: they tune it and stream continuous I/Q (host-spectrum receivers: RTL-SDR...)."""
+    """Receivers that can play `mhz`: they tune it and stream continuous I/Q (host-spectrum receivers: RTL-SDR...), or, for a
+    soundbar's wireless link, record it without gaps (an ESP32-C5)."""
+    import soundlink
+    link = soundlink.LO <= mhz <= soundlink.HI
     c = db()
     try: m = dict(c.execute("SELECT key, value FROM meta"))
     finally: c.close()
     _load_rx(m)
     out = []
     for d, R in BD.RECEIVERS.items():
-        if R.get("spectrum") != "host" or not any(a <= mhz <= b for a, b in R.get("rx", [])): continue
+        if not ("gapfree4" in (R.get("features") or []) if link else R.get("spectrum") == "host") or not any(a <= mhz <= b for a, b in R.get("rx", [])): continue
         st = rx_status(m, d).get("state")
         if st in ("disabled", "absent", "gone"): continue
         out.append((0 if st == "ok" else 1, d))
@@ -716,28 +719,29 @@ def _audio_request(req, force=False):
 
 
 def audio_start(body):
-    import audio
+    import audio, soundlink
     if body.get("mode") == "follow": return follow_start(body)
     if body.get("mode") == "aircraft": return aircraft_start(body)
     if body.get("mode") == "sensors": return sensors_start(body)
     try: mhz = float(body.get("mhz"))
     except (TypeError, ValueError): raise ValueError("mhz: the station's frequency in MHz")
     mode = (body.get("mode") or "auto").lower()
+    if mode == "soundlink" or soundlink.LO <= mhz <= soundlink.HI: mode, mhz = "soundlink", soundlink.MHZ
     if mode == "auto": mode = audio.auto_mode(mhz)
-    if mode not in audio.MODES: raise ValueError(f"mode: auto, {', '.join(audio.MODES)}")
+    if mode not in audio.MODES and mode != "soundlink": raise ValueError(f"mode: auto, {', '.join(audio.MODES)}")
     can = audio_receivers(mhz)
     rx = body.get("rx") or (can[0] if can else None)
     if not rx or rx not in can:
-        raise ValueError(f"no receiver here can play {mhz:g} MHz (it needs a streaming receiver such as an RTL-SDR that tunes it)")
+        raise ValueError("no receiver here can play this link (it needs an ESP32-C5 with the current firmware)" if mode == "soundlink" else f"no receiver here can play {mhz:g} MHz (it needs a streaming receiver such as an RTL-SDR that tunes it)")
     pi = bool(body.get("pi"))
     dec = body.get("decoder") or None
     if dec not in (None, "wefax", "sstv", "auto"): raise ValueError("decoder: wefax, sstv or auto (pictures from the audio)")
     minutes = min(max(float(body.get("minutes") or 30), 1), 240)
     sid = f"{int(time.time() * 1000) % 10**10:x}"
-    req = dict(id=sid, rx=rx, mhz=round(mhz, 6), mode=mode, pi=pi, squelch=body.get("squelch"), decoder=dec,
+    req = dict(id=sid, rx=rx, mhz=round(mhz, 6), mode=mode, pi=pi, squelch=body.get("squelch"), decoder=dec if mode != "soundlink" else None,
                until=time.time() + (minutes * 60 if pi else 45), started=time.time())
     _audio_request(req, body.get("force"))
-    return dict(req, fs=audio.FS_AUDIO, label=audio.MODES[mode]["label"], rx_name=(BD.RECEIVERS.get(rx) or {}).get("name", rx),
+    return dict(req, fs=audio.FS_AUDIO, label="Soundbar link" if mode == "soundlink" else audio.MODES[mode]["label"], rx_name=(BD.RECEIVERS.get(rx) or {}).get("name", rx),
                 note="sweeps on this receiver pause while it plays")
 
 
@@ -2784,7 +2788,7 @@ class H(BaseHTTPRequestHandler):
                     idle += 1; chunk = None
                     req, _ = _audio_meta()
                     if not req or req.get("id") != sid: break                    # stopped or replaced
-                    if req.get("mode") == "follow": chunk = bytes(int(audio.FS_AUDIO) // 2 * 2)      # nobody talking: silence, which also finds out if the browser left
+                    if req.get("mode") in ("follow", "soundlink"): chunk = bytes(int(audio.FS_AUDIO) // 2 * 2)      # nobody talking, or the music is off: silence, which also finds out if the browser left
                     elif idle > 30: break                                        # the worker never came
                 if chunk: self.wfile.write(chunk)
                 if time.monotonic() - t_ext > 10:

@@ -599,6 +599,7 @@ class Worker:
         wefax, sstv or auto) or a raw recording (mode 'iq': the I/Q itself, for satellite pictures)."""
         import audio, socket
         from receivers.base import Receiver
+        if a.get("mode") == "soundlink": return self.run_soundlink(a)
         if type(self.rx).stream is Receiver.stream: raise RuntimeError("this receiver can't stream continuously (needed for audio)")
         rate = int(a.get("rate") or audio.RATE_CODE)
         if rate not in self.rx.caps.rates: raise RuntimeError(f"this receiver has no {rate / 1e3:g} kS/s rate")
@@ -779,6 +780,47 @@ class Worker:
             if g0 is not None: self.rx.set_gain(g0)
             st.update(state="stopped", ts=time.time()); meta_set(self.db, "audio_state", st)
             log.info("sensors: stopped, %d message(s)", st["messages"])
+
+    def run_soundlink(self, a):
+        """Play a soundbar's wireless speaker link (soundlink.py): the board records without gaps and sends only the start of each
+        burst; another thread turns them into sound, so that the board is always read in time."""
+        import audio, soundlink, socket
+        if "gapfree4" not in self.rx.caps.features: raise RuntimeError("this receiver can't record without gaps (needed for this link)")
+        code = next((k for k, v in self.rx.caps.rates.items() if v == 4e6), None)
+        if code is None: raise RuntimeError("this receiver has no 4 MS/s rate (needed for this link)")
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); dst = ("127.0.0.1", int(os.environ.get("AIRSCAN_AUDIO_PORT", "8091")))
+        head = b"ASA1" + str(a["id"]).encode()[:16].ljust(16); play = pi_speaker() if a.get("pi") else None
+        live = soundlink.Live(4e6, soundlink.MHZ, audio.FS_AUDIO); q = queue.Queue(maxsize=8000); g0 = getattr(self.rx, "gain", None)
+        st = dict(id=a["id"], rx=self.dev, mode="soundlink", mhz=a["mhz"], state="playing", pi=bool(play), started=time.time(), label=a.get("label"), talking=False)
+        def decode():
+            nonlocal play
+            heard = 0.0; out = []
+            while (fr := q.get()) is not None:
+                try: pcm = live.feed(*fr)
+                except Exception: log.exception("soundbar link"); continue
+                if pcm is not None: heard = time.monotonic(); out.append(pcm)
+                if len(out) >= 10 or out and time.monotonic() - heard > 0.1:              # 45 ms at a time
+                    b = np.concatenate(out).tobytes(); out = []; sock.sendto(head + b, dst)
+                    if play:
+                        try: play.stdin.write(b); play.stdin.flush()
+                        except (BrokenPipeError, OSError): play = None
+                st.update(live.stat, talking=time.monotonic() - heard < 1, level_db=live.level_db, ts=time.time())
+        def take(*fr):
+            try: q.put_nowait(fr)
+            except queue.Full: st["dropped"] = st.get("dropped", 0) + 1                 # decoding fell behind
+        self.state("listening", info="soundbar link"); log.info("soundbar link: started on %s", self.dev)
+        t = threading.Thread(target=decode, daemon=True); t.start(); watch = SessionWatch(self, a, st)
+        try:
+            self.rx.set_gain(min(65, self.rx.caps.gain[1])); self.rx.set_bandwidth(11); self.rx.tune(soundlink.MHZ)
+            self.rx.record(code, SESSION_MAX_S, 6, lambda: not (self.stop or watch.ended), bits=4, burst_us=580, on_frame=take)
+        finally:
+            q.put(None); t.join(timeout=30); watch.close(); sock.close(); self.rx.set_bandwidth(self.rx.caps.bw_max)
+            if g0 is not None: self.rx.set_gain(g0)
+            if play:
+                try: play.stdin.close(); play.wait(timeout=3)
+                except Exception: play.kill()
+            st.update(state="stopped", ts=time.time()); meta_set(self.db, "audio_state", st)
+            log.info("soundbar link: stopped, %s", live.stat)
 
     def _same_session(self, a):
         """Still the session we started? The browser's keep-alive moves 'until'; a new station or mode restarts."""
