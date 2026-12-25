@@ -220,26 +220,40 @@ def _codes(off="A"):
     return _CODES[off]
 
 
-def soft_bits(mpx, fs):
-    """A whole recording's multiplex -> one value per bit as sent (before differential decoding). Carrier and bit clock both come from the stereo
-    pilot (57 kHz is 3 times 19 kHz, a bit is 16 of its cycles), so they hold where the data itself is far below the noise.
-    None without a steady pilot."""
-    D = int(fs // 1000); k = len(mpx) // D
-    if k < 2000: return None
-    n = np.arange(len(mpx)); f1 = fs / D
-    p = (mpx[:k * D] * np.exp(-2j * np.pi * ((19000.0 / fs * n[:k * D]) % 1.0))).reshape(k, D).mean(1)
-    P = np.fft.fft(p); f = np.fft.fftfreq(k, 1 / f1); i = int(np.argmax(np.abs(P) * (np.abs(f) < 4)))      # 4 Hz: a dongle 200 ppm off
-    A = np.abs(P); far = (np.abs(f) > 4) & (np.abs(f) < 50)
-    if A[i] <= A[far].max(): return None                             # lost samples smear the pilot: whatever came out would be made up
-    P[np.abs(f - f[i]) > 3] = 0; ph = np.unwrap(np.angle(np.fft.ifft(P)))
-    D2 = max(1, int(fs // 40000)); f2 = fs / D2
-    y = DecimFIR(lowpass(2600, fs, 32 * D2 + 1), D2)((mpx * np.exp(-2j * np.pi * ((57000.0 / fs * n) % 1.0))).astype(np.complex64))
-    ty = np.arange(len(y)) / f2 - 16 * D2 / fs; ph = np.interp(ty, (np.arange(k) + 0.5) * D / fs, ph)
-    y = y * np.exp(-3j * ph); cyc = 19000.0 * ty + ph / (2 * np.pi); c = np.arange(np.ceil(cyc[0]), cyc[-1])
-    u = FIR(Bits(fs).h)((np.interp(c, cyc, y.real) + 1j * np.interp(c, cyc, y.imag)).astype(np.complex64))
-    d = u[:-SPB // 2] - u[SPB // 2:]; d = d[:len(d) - len(d) % SPB].reshape(-1, SPB)
-    s2 = (d ** 2).sum(0); o = int(np.argmax(np.abs(s2))); r = (d[:, o] * np.exp(-0.5j * np.angle(s2[o]))).real
-    return r
+class Carrier:
+    """Multiplex -> one value per bit as sent (before differential decoding). Carrier and bit clock both come from the stereo pilot (57 kHz
+    is 3 times 19 kHz, a bit is 16 of its cycles), so they hold where the data itself is far below the noise. feed() takes a
+    recording piece by piece and keeps little of it, so most of the work can be done while it's made; bits() does the rest."""
+    def __init__(self, fs):
+        self.fs = fs; self.D = int(fs // 1000); self.D2 = max(1, int(fs // 40000)); self.n = 0; self.rest = np.zeros(0, np.float32); self.p = []; self.y = []
+        self.lp = DecimFIR(lowpass(2600, fs, 32 * self.D2 + 1), self.D2)
+
+    def feed(self, mpx):
+        m = np.concatenate([self.rest, mpx]); size = self.D * 128; k = 0
+        while len(m) - k >= size: self._block(m[k:k + size]); k += size
+        self.rest = m[k:]; return self
+
+    def _block(self, m):
+        n = np.arange(self.n, self.n + len(m)); self.n += len(m); w = lambda hz: np.exp(-2j * np.pi * ((hz / self.fs * n) % 1.0))
+        k = len(m) // self.D; self.p.append((m[:k * self.D] * w(19000.0)[:k * self.D]).reshape(k, self.D).mean(1)); self.y.append(self.lp((m * w(57000.0)).astype(np.complex64)).astype(np.complex64))
+
+    def bits(self):
+        """None without a steady pilot."""
+        if len(self.rest): self._block(self.rest); self.rest = self.rest[:0]
+        fs, D, D2 = self.fs, self.D, self.D2; p = np.concatenate(self.p) if self.p else np.zeros(0); k = len(p); f1 = fs / D
+        if k < 2000: return None
+        P = np.fft.fft(p); f = np.fft.fftfreq(k, 1 / f1); i = int(np.argmax(np.abs(P) * (np.abs(f) < 4)))      # 4 Hz: a dongle 200 ppm off
+        A = np.abs(P); far = (np.abs(f) > 4) & (np.abs(f) < 50)
+        if A[i] <= A[far].max(): return None                         # lost samples smear the pilot: whatever came out would be made up
+        P[np.abs(f - f[i]) > 3] = 0; ph = np.unwrap(np.angle(np.fft.ifft(P))); y = np.concatenate(self.y); f2 = fs / D2
+        ty = np.arange(len(y)) / f2 - 16 * D2 / fs; ph = np.interp(ty, (np.arange(k) + 0.5) * D / fs, ph)
+        y = y * np.exp(-3j * ph); cyc = 19000.0 * ty + ph / (2 * np.pi); c = np.arange(np.ceil(cyc[0]), cyc[-1])
+        u = FIR(Bits(fs).h)((np.interp(c, cyc, y.real) + 1j * np.interp(c, cyc, y.imag)).astype(np.complex64))
+        d = u[:-SPB // 2] - u[SPB // 2:]; d = d[:len(d) - len(d) % SPB].reshape(-1, SPB)
+        s2 = (d ** 2).sum(0); o = int(np.argmax(np.abs(s2))); return (d[:, o] * np.exp(-0.5j * np.angle(s2[o]))).real
+
+
+def soft_bits(mpx, fs): return Carrier(fs).feed(mpx).bits()
 
 
 def _even(r):

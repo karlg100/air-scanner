@@ -167,9 +167,9 @@ def test_every_third_turn_stays_on_a_weak_station():
         def wanted(self): return stop[0]
         def hush(self, s): held.append(s)
     st = dict(decoded=dict(weak=[89.7, 99.5])); caps = [radio.listen(Rx(), "fm", 12, st) for _ in range(6)]
-    assert [c["key"] is None for c in caps] == [False, False, True] * 2 and [c["chans"] for c in caps if c["key"] is None] == [[89.7], [99.5]] and len(caps[2]["parts"]) == 60
+    assert ["one" in c for c in caps] == [False, False, True] * 2 and [c["one"] for c in caps if "one" in c] == [89.7, 99.5] and caps[2]["secs"] > 58
     assert len(held) == 2 and min(held) >= 60                                                     # the touchscreen stands still all along
-    assert abs(tuned[2] - 89.7) > 0.2 and (caps[2]["fc"], caps[2]["fs"]) == (89.7, 240e3)          # beside it, then narrowed
+    assert abs(tuned[2] - 89.7) > 0.2                                                               # beside it
     stop[0] = True; assert [radio.listen(Rx(), "fm", 12, st) for _ in range(3)] == [None] * 3        # someone wants the receiver: at once
 
 
@@ -196,9 +196,10 @@ def test_a_long_recording_keeps_only_its_station(monkeypatch):
     class Rx:
         caps = types.SimpleNamespace(rates={2400000: 2.4e6})
         def stream(self, fc, code, secs): return ((radio.rds_iq(u), u) for u in wide["parts"])
-    parts = radio.record(Rx(), 2400000, 60, 5, -0.7e6); assert parts[0].dtype == np.int16 and sum(map(len, parts)) < sum(map(len, wide["parts"])) / 9.9
-    out = radio.decode(dict(parts=parts, fs=radio.FS_RDS, fc=88.3, key=None, chans=[88.3], ts=1000.0), {})
-    assert [o["title"] for o in out] == ["WABC JAZZ 88"] and out[0]["line"] == "John Coltrane, Blue Train"
+    one = radio.record(Rx(), 2400000, 60, 5, radio.Narrow(2.4e6, -0.7e6)); st = {}; soft = one.car.bits()
+    out = radio.decode(dict(one=88.3, soft=soft, db=rds.pilot_db(one.first, radio.FS_RDS), secs=one.n / radio.FS_RDS, ts=1000.0), st)
+    assert [o["title"] for o in out] == ["WABC JAZZ 88"] and out[0]["line"] == "Now: Blue Train by John Coltrane" and st["weak"] == [88.3] and st["pilots"]["88.3"] > 20
+    assert len(soft) * 8 < 2e5                                                                     # all that goes to the decoder process
 
 
 def test_every_station_of_a_recording(monkeypatch):

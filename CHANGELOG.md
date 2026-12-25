@@ -47,6 +47,8 @@ The full narrative, with measurements and dead ends, is in [docs/history.md](doc
   transfers waiting in librtlsdr. `tools/fm_check.py` shows gaps in a raw FM recording.
 - **Decoding FM stations takes less than half the CPU time.** It used all four cores for a moment, which was no faster and could make a weak
   power supply dip.
+- **Minute-long recordings of a weak FM station are worked out while they're made**, not in one go at the end, which took a gigabyte of
+  memory and could make a weak power supply dip.
 - **Minute-long recordings of a weak FM station receive 5 dB better:** made at 1.024 MS/s beside the station instead of 250 kS/s on it.
 - **Fix: a setting the RTL-SDR refused for a moment ended that turn.** It's tried again now.
 - **Listeners can have a schedule of their own** and leave decoding to the decoder process ([docs/plugins.md](docs/plugins.md#listeners)).
