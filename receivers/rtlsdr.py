@@ -8,7 +8,7 @@ and a 26 MHz band needs about 15 tunings.
 The kernel's DVB-T TV driver grabs these dongles first; scripts/install.sh blacklists it (system/modprobe.d). The driver
 shows that as the reason when it happens.
 """
-import os, sys, ctypes, ctypes.util, logging
+import os, sys, time, ctypes, ctypes.util, logging
 import numpy as np
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -268,9 +268,17 @@ class RtlSdrReceiver(Receiver):
         if r < 0:
             raise DeviceGone(f"{what} failed ({r})") if r in (-1, -4) else RuntimeError(f"{what} failed ({r})")
 
+    def _set(self, what, *a):
+        """Change a setting of the dongle. One in thousands of these small USB messages fails (-7 no answer in time, -9 refused),
+        mostly right after a stream; the next try goes through."""
+        for left in (3, 2, 1, 0):
+            r = getattr(self.L, "rtlsdr_" + what)(self.dev, *a)
+            if r not in (-7, -9) or not left: return self._ok(r, what)
+            log.info("%s failed (%d), trying again", what, r); time.sleep(0.05)
+
     def _set_rate(self, code):
         if code != self.rate:
-            self._ok(self.L.rtlsdr_set_sample_rate(self.dev, int(code)), "set_sample_rate"); self.rate = code
+            self._set("set_sample_rate", int(code)); self.rate = code
 
     def tune(self, mhz):
         """Tune to `mhz` (the frequency on the air: an upconverter's offset is added here) and return it."""
@@ -278,16 +286,16 @@ class RtlSdrReceiver(Receiver):
         if hz != self._fc:
             want = 2 if (self.ds and not self.upconv and mhz < 24.0) else 0       # Q branch below the tuner's range
             if want != self.ds_mode:
-                self._ok(self.L.rtlsdr_set_direct_sampling(self.dev, want), "set_direct_sampling"); self.ds_mode = want
+                self._set("set_direct_sampling", want); self.ds_mode = want
                 if not want and self.gain is not None: g, self.gain = self.gain, None; self.set_gain(g)
-            self._ok(self.L.rtlsdr_set_center_freq(self.dev, hz), "set_center_freq"); self._fc = hz
+            self._set("set_center_freq", hz); self._fc = hz
             self._read(16384, raw=False)                    # the PLL settles in a few ms: drop what came in meanwhile
         return hz / 1e6 - self.upconv
 
     def set_gain(self, g):
         g = min(self.gains, key=lambda x: abs(x - float(g)))
         if g != self.gain:
-            self._ok(self.L.rtlsdr_set_tuner_gain(self.dev, int(round(g * 10))), "set_tuner_gain"); self.gain = g
+            self._set("set_tuner_gain", int(round(g * 10))); self.gain = g
 
     def configure(self, settings):
         self.settings.update(settings); notes = []

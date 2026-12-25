@@ -115,3 +115,14 @@ def test_unplugged_during_a_stream(rtl, monkeypatch):
         with pytest.raises(DeviceGone): list(rx.stream(100.0, 2400000, 3600))
     finally:
         rx.close()
+
+
+def test_a_refused_setting_is_tried_again(rtl, monkeypatch):
+    d = rtl.RtlSdrDriver(); rx = d.open(d.discover()[0], {"gain": 20.7})
+    try:
+        monkeypatch.setenv("FAKE_RTL_FLAKY", "2"); rx.set_gain(32.8); assert rx.gain == 32.8
+        monkeypatch.setenv("FAKE_RTL_FLAKY", "9")
+        with pytest.raises(RuntimeError): rx.set_gain(20.7)
+        assert rx.gain == 32.8
+    finally:
+        rx.close()

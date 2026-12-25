@@ -29,6 +29,7 @@ WEAK_HALF = 70e3                 # Hz: half the width a weak station is received
 WEAK_KEEP_S = 12 * 3600          # what recordings of a weak station say is added up for this long
 _weak = {}                       # channel -> dict(w=rds.Weak, rep=rds.Repeats, t0=, t=), in the decoder process
 LONG_S, LONG_TURN = 60.0, 3      # every third turn stays on one weak station this long: a text takes many repeats
+LONG_MIN, PILOT_LONG = 2.0, 25.0 # dB: weaker than this a longer look doesn't help either; stronger ones don't need it
 TEXT_KEEP_S = 150                # recordings this close together may add up to one text
 EMPTY_EVERY = 6                  # a part of the band with no stations is looked at again every so many rounds
 
@@ -112,10 +113,11 @@ def listen(rx, band, seconds, state=None):
 
 
 def next_long(state):
-    """The weak station whose text was looked at longest ago, or None."""
-    known = state.get("decoded", {}).get("weak", []); L = state.setdefault("long", {})
-    if not known: return None
-    c = min(known, key=lambda k: L.get(f"{k:.1f}", {}).get("ts", 0)); L.setdefault(f"{c:.1f}", {})["ts"] = time.time(); return c
+    """The weak station looked at longest ago, or None. One that isn't identified yet gets a turn for every three of the others."""
+    D = state.get("decoded", {}); known = D.get("weak", []); L = state.setdefault("long", {}); now = time.time()
+    want = {**{float(c): 3 for c, q in D.get("pilots", {}).items() if LONG_MIN <= q < PILOT_LONG}, **{c: 1 for c in known}}
+    if not want: return None
+    c = max(want, key=lambda k: ((now - L.get(f"{k:.1f}", {}).get("ts", 0)) / want[k], -k)); L.setdefault(f"{c:.1f}", {})["ts"] = now; return c
 
 
 # ---- HD Radio ----
@@ -190,7 +192,7 @@ def item(mhz, r, hd=None, snr=None, ts=None, weak=False):
         F["HD Radio"] = ", ".join(f"HD{n}" + (f" {p['type']}" if p.get("type") else "") for n, p in sorted(hd["programs"].items()))
         F.update({f"HD{n} now": now_line(p) for n, p in sorted(hd["programs"].items()) if n > 1})
         F["Alert"] = hd.get("alert")
-    if weak and not hd: F["Reception"] = "Weak: put together from repeats" + ("" if r.get("whole") else ", the text partly" if r.get("text") else ", the text not yet")
+    if weak and not hd: F["Reception"] = "Weak: put together from repeats" + ("" if r.get("whole") else ", the text partly" if r.get("text") else "")
     title = call or name or f"FM {f}"
     if call and name and call not in name.upper(): title = f"{call} {name}"
     return dict(kind="station", ts=ts or time.time(), freq_mhz=round(mhz, 3), id=f, model=title, title=title, line=now_line(song) or r.get("text") or (hd or {}).get("message"),
