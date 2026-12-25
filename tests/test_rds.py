@@ -123,6 +123,13 @@ def test_a_new_text_replaces_the_one_from_repeats():
     R.feed(rds.soft_bits(weak(three, 0.3, 2), 240e3)); assert R.text == ("Last: So What", True) and R.name == "JAZZ 88"
 
 
+def test_texts_that_change_within_a_recording():
+    """Three texts and the first one again, a few seconds each: every one apart, none mixed up from two."""
+    say = ("GBH 89.7", "GBH 89.7 What Matters to You", "Boston's local news"); one = [station_bits(t, name="WGBH    ", repeat=5, ab=i % 2)[:104 * 60] for i, t in enumerate(say + say[:1])]
+    R = rds.Repeats(PI).feed(rds.soft_bits(weak(np.concatenate(one), 0.4), 240e3)); got = [R._read(e) for e in R.texts]
+    assert {t[0] for t in got if t and t[1]} == set(say) and all(t is None or t[0] in say or "…" in t[0] for t in got)
+
+
 def test_texts_that_take_turns():
     """Each time a text comes back, it adds to what was known of it. The one on the air last is shown."""
     a, b = [station_bits(t, name=n, repeat=5, ab=f) for t, n, f in (("Now: Blue Train by John Coltrane", "WGBH    ", 0), ("89.7 Boston's local NPR station", "  89.7  ", 1))]

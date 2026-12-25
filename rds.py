@@ -303,32 +303,34 @@ class Repeats:
     text every few seconds, always in the same pieces. Which piece a group holds is itself uncertain, so every group counts
     for each piece by how likely it is, helped by the order pieces come in. A piece is used once it stands far out of the noise."""
     STEP = 0.94                                            # how often the next piece is the one after the last
-    FLIP = 6                                               # this many groups must speak for a new text
+    FLIP = 4                                               # this many groups must speak for a new text
     LOOK = 17                                              # groups (1.5 s) that are taken to show one name; many stations change it all the time
     NAME, TEXT = (("D", True),), (("C", False), ("D", True))       # where two characters are, and whether the block is known by how it ends
     SAME = 5.0                                             # head start (as a log likelihood) of "the same name again" over "another one"
 
     def __init__(self, pi):
-        self.pi = pi; self.prior = np.full(1024, 1 / 1024.0); self.pty = None; self.shown = []; self.texts = []; self.new_text()
+        self.pi = pi; self.prior = np.full(1024, 1 / 1024.0); self.pty = None; self.shown = []; self.texts = []; self.fed = 0; self.new_text()
 
     def new_text(self):
         """Some time went by: the next recording may find another text. (One seen before is recognised.)"""
         self.ab = None; self.now = None
 
     def _flag(self, a, b):
-        """Stations flip the A/B flag with a new text. From how likely each group is text under A and under B: [(flag, from
-        group, to group)], two of them when it flipped, else one."""
-        s = np.r_[0, np.cumsum(b - a)]; d = 2 * s - s[-1]; G = len(a)            # d[g]: A before group g and B from there on; -d[g] the other way round
-        g = int(np.argmax(np.abs(d)))
-        if abs(d[g]) - abs(s[-1]) > self.FLIP: return [(int(d[g] > 0), 0, g), (int(d[g] < 0), g, G)]
-        return [(self.ab if self.ab is not None and abs(s[-1]) < self.FLIP else int(s[-1] > 0), 0, G)]                 # too little to tell: as before
+        """Stations flip the A/B flag with a new text, some every few seconds. From how likely each group is text under A and
+        under B: the most likely course of the flag, a flip costing FLIP groups, as [(flag, from group, to group)]."""
+        d = np.zeros(2) if self.ab is None else np.array([-1.0, 1.0]) * (self.ab * 2 - 1) * self.FLIP / 2; back = []
+        for x in np.stack([a, b], 1):
+            back.append(d[::-1] - self.FLIP > d); d = np.maximum(d, d[::-1] - self.FLIP) + x
+        f = [int(np.argmax(d))]
+        for c in back[:0:-1]: f.append(f[-1] ^ int(c[f[-1]]))
+        f = np.array(f[::-1]); at = [0, *(np.flatnonzero(np.diff(f)) + 1), len(f)]; return [(int(f[g]), g, h) for g, h in zip(at, at[1:])]
 
     def _text(self, ab, e):
         """Add what one stretch without a flip says of the text to the same text's earlier ones."""
         e["l"] = self._said(e["v"], self.TEXT); o = self.now if ab == self.ab else None; self.ab = ab
         if o is None or not self._join(e, [o], -self.SAME, self.TEXT): self.texts.append(e); self.now = e
         if self._join(self.now, others := [o for o in self.texts if o is not self.now], self.SAME, self.TEXT): self.texts = others; self.now = self.last
-        self.texts = [o for o in self.texts if o is not self.now][-7:] + [self.now]
+        self.now["fed"] = self.fed; self.texts = [o for o in self.texts if o is not self.now][-7:] + [self.now]
 
     @staticmethod
     def _said(v, how):
@@ -358,6 +360,7 @@ class Repeats:
         L = xb @ _codes("B")[W].T; L -= L.max(1, keepdims=True)
         P = self._pieces(L); ty, low = _TYPE[W], _LOW[W]; u = P * _codes("B")[W, -1] * up_b[:, None]
         w = np.stack([P[:, (ty >> 1 == 0) & (low & 3 == j)].sum(1) for j in range(4)]) * up_end; self._shown(k * w, X[:, 78:105])
+        self.fed += 1
         for ab, g, h in self._flag(*(P[:, (ty == 4) & (low >> 4 == ab)].sum(1) for ab in (0, 1))):
             c = [(ty == 4) & (low == (ab << 4 | j)) for j in range(16)]; e = dict(v=np.zeros((32, 27)), w=np.zeros((32, 2)), n=1)       # C and D of piece 0, of piece 1, ...
             self._add(e["v"], e["w"], slice(0, 32, 2), k * np.stack([u[g:h, q].sum(1) for q in c]), X[g:h, 52:79])
@@ -400,7 +403,7 @@ class Repeats:
         C = _codes(off)[_PAIRS]; q = (C * C[:, -1:] if end else C) @ v; a, b = np.argpartition(q, -2)[-2:]
         if q[a] < q[b]: a, b = b, a
         # 6.2 standard deviations; 400 times as likely as the next; and most of what repeats say, not one text of several
-        if q[a] < 6.2 * np.sqrt(27 * w[0]) or q[a] - q[b] < 6 or q[a] < 0.45 * 27 * self.noise * self.k * w[1]: return None
+        if q[a] < 6.2 * np.sqrt(27 * w[0]) or q[a] - q[b] < 6 or q[a] < 0.6 * 27 * self.noise * self.k * w[1]: return None
         return chr(_PAIRS[a] >> 8) + chr(_PAIRS[a] & 255)
 
     @property
@@ -417,9 +420,12 @@ class Repeats:
 
     @property
     def text(self):
-        """(text, whole?) with an ellipsis for what's missing, or None while less than half of it is known."""
-        if self.now is None: return None
-        p = [self._two(self.now["v"][j], self.now["w"][j], *self.TEXT[j % 2]) for j in range(32)]
+        """(text, whole?) with an ellipsis for what's missing, or None while less than half of it is known: the last one, or if that
+        isn't readable yet, one that was on the air shortly before, in the same recording."""
+        return next((t for e in reversed(self.texts if self.now else []) if e["fed"] == self.fed and (t := self._read(e))), None)
+
+    def _read(self, e):
+        p = [self._two(e["v"][j], e["w"][j], *self.TEXT[j % 2]) for j in range(32)]
         end = next((i for i, x in enumerate(p) if x and "\r" in x), 31); p = p[:end + 1]; n = sum(x is not None for x in p)
         if n < max(2, 0.5 * len(p)): return None
         t = "".join(x if x is not None else "\0" for x in p).split("\r")[0].rstrip(); out = "".join("\0" if x == "\0" else x for x in t)
