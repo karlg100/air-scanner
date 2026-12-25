@@ -79,7 +79,7 @@ def main():
                     import spilink
                     link = spilink.Link()
                     for link.hz in spilink.SPEEDS:
-                        for link.early in (False, True): say("spi_clock", **(spilink.test(d, link, 2048) or dict(hz=link.hz, wired=False)))
+                        for link.late in (True, False): say("spi_clock", **(spilink.test(d, link, 2048) or dict(hz=link.hz, wired=False)))
                     link.close(); d.spi = spilink.find(d)
                     if not d.spi: continue
                     say("spi_long", **spilink.test(d, d.spi, 16384))

@@ -164,7 +164,7 @@ def rec_run(dev, ms, rate_code, squelch_db=0, on_frame=None, stall=8, raw=False,
     With dev.spi set (spilink.Link), the frames come over SPI, several times as fast as USB.
     With on_frame, frames are passed to it as they arrive and not collected. raw: samples as int8 I, Q pairs (n x 2)."""
     import json
-    spi = getattr(dev, "spi", None); more = f" {bits} {burst_us} {2 if spi.early else 1}" if spi else f" {bits} {burst_us}" if burst_us else f" {bits}" if bits != 8 else ""
+    spi = getattr(dev, "spi", None); more = f" {bits} {burst_us} 1" if spi else f" {bits} {burst_us}" if burst_us else f" {bits}" if bits != 8 else ""
     if spi: spi.start()
     dev.s.write(f"REC {ms} {rate_code} {int(round(squelch_db * 10))}{more}\n".encode())
     head = dev.s.readline().decode(errors="replace").strip()
@@ -175,43 +175,50 @@ def rec_run(dev, ms, rate_code, squelch_db=0, on_frame=None, stall=8, raw=False,
     def over_spi():                                # as a read of the port: b"" when nothing came for its timeout
         until = time.time() + (getattr(dev.s, "timeout", None) or 3)
         while time.time() < until:
-            b = spi.block(0.05)
-            if dev.s.in_waiting: text.extend(dev.s.read(dev.s.in_waiting))
+            b = blocks.get(0.05)
             if b: return b
-            if b is None and text.endswith(b"\n"): return bytes(text)     # the board ends a recording only once every block is fetched
+            if dev.s.in_waiting: text.extend(dev.s.read(dev.s.in_waiting))
+            if b is None and text.endswith(b"\n"):         # the board ends a recording only once every block is fetched
+                blocks.close(); rest = []
+                while (b := blocks.get(0)) is not None: rest.append(b)
+                return b"".join(rest) + text
         return b""
-    while True:
-        chunk = over_spi() if spi else dev.s.read(max(1, min(dev.s.in_waiting, 1 << 20)))
-        if chunk: buf += chunk; last = time.time(); nbytes += len(chunk)
-        elif not stopped and on_quiet and on_quiet() is False: dev.s.write(b"\n"); stopped = True; last = time.time(); stall = 8
-        elif time.time() - last > stall: raise TimeoutError(f"REC: nothing for {stall} s, {len(frames)} frames so far")
-        while len(buf) - at >= 8:
-            if buf[at:at + 4] in (b"IQR1", b"IQR4"):
-                if len(buf) - at < REC_HEADER.size: break
-                _, sq, idx, n, gain, flags, total, lost, _ = REC_HEADER.unpack_from(buf, at)
-                four = buf[at + 3] == 52; end = at + REC_HEADER.size + (32 + n if four else 2 * n)
-                if len(buf) < end: break
-                data = bytes(buf[at + REC_HEADER.size:end]); at = end
-                if int(_np.frombuffer(data, "<u4").sum(dtype=_np.uint64)) & 0xffffffff != total: bad += 1; continue
-                if seq is not None and sq != (seq + 1) & 0xffffffff: missing += (sq - seq - 1) & 0xffffffff
-                seq = sq
-                a = rec_unpack4(data, head["dc"]) if four else _np.frombuffer(data, _np.int8)
-                if raw: a = a.reshape(-1, 2).copy(); a[:, 1] = -_np.maximum(a[:, 1], -127)          # the board sends I, -Q
-                else: a = a.astype(_np.float32); a = (a[0::2] - 1j * a[1::2]).astype(_np.complex64)
-                fr = (idx, a, flags, lost)
-                if on_frame is None: frames.append(fr)
-                elif on_frame(fr) is False and not stopped: dev.s.write(b"\n"); stopped = True
-            elif buf[at:at + 6] == b"RECEND":
-                nl = buf.find(b"\n", at)
-                if nl < 0: break
-                end = json.loads(buf[at + 7:nl])
-                end.update(bad_frames=bad, missing_frames=missing, wall_s=round(time.time() - t0, 3), bytes=nbytes, bad_blocks=spi.bad if spi else 0)
-                return head, frames, end
-            else:                                  # a corrupted stream: look for the next frame
-                bad += 1
-                nx = [i for i in (buf.find(b"IQR1", at + 1), buf.find(b"IQR4", at + 1), buf.find(b"RECEND", at + 1)) if i >= 0]
-                at = min(nx) if nx else len(buf) - 7
-        if at > 1 << 20: del buf[:at]; at = 0
+    if spi: from spilink import Reader; blocks = Reader(spi)
+    try:
+        while True:
+            chunk = over_spi() if spi else dev.s.read(max(1, min(dev.s.in_waiting, 1 << 20)))
+            if chunk: buf += chunk; last = time.time(); nbytes += len(chunk)
+            elif not stopped and on_quiet and on_quiet() is False: dev.s.write(b"\n"); stopped = True; last = time.time(); stall = 8
+            elif time.time() - last > stall: raise TimeoutError(f"REC: nothing for {stall} s, {len(frames)} frames so far")
+            while len(buf) - at >= 8:
+                if buf[at:at + 4] in (b"IQR1", b"IQR4"):
+                    if len(buf) - at < REC_HEADER.size: break
+                    _, sq, idx, n, gain, flags, total, lost, _ = REC_HEADER.unpack_from(buf, at)
+                    four = buf[at + 3] == 52; end = at + REC_HEADER.size + (32 + n if four else 2 * n)
+                    if len(buf) < end: break
+                    data = bytes(buf[at + REC_HEADER.size:end]); at = end
+                    if int(_np.frombuffer(data, "<u4").sum(dtype=_np.uint64)) & 0xffffffff != total: bad += 1; continue
+                    if seq is not None and sq != (seq + 1) & 0xffffffff: missing += (sq - seq - 1) & 0xffffffff
+                    seq = sq
+                    a = rec_unpack4(data, head["dc"]) if four else _np.frombuffer(data, _np.int8)
+                    if raw: a = a.reshape(-1, 2).copy(); a[:, 1] = -_np.maximum(a[:, 1], -127)          # the board sends I, -Q
+                    else: a = a.astype(_np.float32); a = (a[0::2] - 1j * a[1::2]).astype(_np.complex64)
+                    fr = (idx, a, flags, lost)
+                    if on_frame is None: frames.append(fr)
+                    elif on_frame(fr) is False and not stopped: dev.s.write(b"\n"); stopped = True
+                elif buf[at:at + 6] == b"RECEND":
+                    nl = buf.find(b"\n", at)
+                    if nl < 0: break
+                    end = json.loads(buf[at + 7:nl])
+                    end.update(bad_frames=bad, missing_frames=missing, wall_s=round(time.time() - t0, 3), bytes=nbytes, bad_blocks=spi.damaged(end.get("spi_blocks", 1 << 32)) if spi else 0)
+                    return head, frames, end
+                else:                                  # a corrupted stream: look for the next frame
+                    bad += 1
+                    nx = [i for i in (buf.find(b"IQR1", at + 1), buf.find(b"IQR4", at + 1), buf.find(b"RECEND", at + 1)) if i >= 0]
+                    at = min(nx) if nx else len(buf) - 7
+            if at > 1 << 20: del buf[:at]; at = 0
+    finally:
+        if spi: blocks.close()
 
 def rec_join(frames):
     """Merge frames that touch into (first sample number, samples) stretches."""

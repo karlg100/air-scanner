@@ -3,13 +3,14 @@
 The Pi is the SPI master. The board offers blocks of 16 KiB and changes the level of its "ready" line for each one, so every
 edge stands for exactly one block. Commands and replies stay on USB. Only the standard library is needed: spidev and the GPIO
 character device are plain ioctls."""
-import ctypes, fcntl, glob, json, os, select, struct, time
+import ctypes, fcntl, glob, json, os, queue, select, struct, threading, time
 
 DEV = os.environ.get("AIRSCAN_SPI", "/dev/spidev1.0")
 READY = int(os.environ.get("AIRSCAN_SPI_READY", "26"))   # GPIO number, header pin 37
 BLOCK = 16384
 HEAD = struct.Struct("<4sIII16x")
-SPEEDS = (50_000_000, 33_400_000, 25_000_000, 20_000_000, 12_500_000, 5_000_000)   # a Pi 5 divides 200 MHz by an even number
+# 50 MHz is left out: on a real board it passed short tests, and then damaged a third of a recording's blocks.
+SPEEDS = (33_400_000, 25_000_000, 20_000_000, 12_500_000, 5_000_000)   # a Pi 5 divides 200 MHz by an even number
 
 _SPI_MESSAGE, _SPI_MODE = 0x40206B00, 0x40016B01
 _CHIPINFO, _GET_LINE = 0x8044B401, 0xC250B407
@@ -36,11 +37,12 @@ def _header_chip():
 
 
 class Link:
-    def __init__(self, dev=DEV, line=READY, hz=SPEEDS[-1], early=False):
-        self.hz, self.early, self.bad, self.expect = hz, early, 0, 0
+    """late: take each bit at the clock edge on which the board already moves to the next one, half a clock later than SPI mode 0
+    has it. The board's answer is a few nanoseconds behind the clock, so that bit is still there, and fast clocks get twice the time."""
+    def __init__(self, dev=DEV, line=READY, hz=SPEEDS[-1], late=True):
+        self.hz, self.late, self.bad, self.expect, self._mode = hz, late, [], 0, None
         self.gpio = None; self.spi = os.open(dev, os.O_RDWR | os.O_CLOEXEC)
         try:
-            fcntl.ioctl(self.spi, _SPI_MODE, struct.pack("B", 0))
             chip = os.open(_header_chip(), os.O_RDWR | os.O_CLOEXEC)
             try:
                 req = bytearray(592); struct.pack_into("<I", req, 0, line); req[256:267] = b"air-scanner"
@@ -49,6 +51,8 @@ class Link:
             finally: os.close(chip)
         except BaseException: self.close(); raise
         self.buf = ctypes.create_string_buffer(BLOCK)
+        try: self.piece = min(BLOCK, int(open("/sys/module/spidev/parameters/bufsiz").read()))      # what the driver takes at once
+        except (OSError, ValueError): self.piece = 4096
 
     def close(self):
         for fd in (self.spi, self.gpio):
@@ -58,7 +62,8 @@ class Link:
     def start(self):
         """Before a command that uses the link: forget edges left over from the last one."""
         while select.select([self.gpio], [], [], 0)[0]: os.read(self.gpio, 48 * 64)
-        self.expect = self.pending = self.bad = 0
+        self.expect = self.pending = 0; self.bad = []
+        if self._mode != self.late: fcntl.ioctl(self.spi, _SPI_MODE, struct.pack("B", int(self.late))); self._mode = self.late
 
     def block(self, timeout):
         """The next block's payload, or None if none is ready in time. b"" for a damaged one."""
@@ -66,11 +71,17 @@ class Link:
             if not select.select([self.gpio], [], [], timeout)[0]: return None
             self.pending = len(os.read(self.gpio, 48 * 64)) // 48
         self.pending -= 1
-        fcntl.ioctl(self.spi, _SPI_MESSAGE, struct.pack("<QQIIHBBBBBB", 0, ctypes.addressof(self.buf), BLOCK, int(self.hz), 0, 8, 0, 0, 0, 0, 0))
+        for at in range(0, BLOCK, self.piece):             # one after the other, with the board selected all along
+            n = min(self.piece, BLOCK - at)
+            fcntl.ioctl(self.spi, _SPI_MESSAGE, struct.pack("<QQIIHBBBBBB", 0, ctypes.addressof(self.buf) + at, n, int(self.hz), 0, 8, at + n < BLOCK, 0, 0, 0, 0))
         got = parse(self.buf.raw)
-        if got is None or got[0] != self.expect: self.bad += 1; self.expect += 1; return b""
+        if got is None or got[0] != self.expect: self.bad.append(self.expect); self.expect += 1; return b""
         self.expect += 1
         return got[1]
+
+    def damaged(self, blocks):
+        """How many of a recording's `blocks` came damaged. The board lets go of the ready line at the end, which can look like one more."""
+        return sum(q < blocks for q in self.bad)
 
     def slower(self):
         """One step down after errors. False: it was at the lowest speed already."""
@@ -81,10 +92,37 @@ class Link:
     def __str__(self): return f"SPI {self.hz / 1e6:.0f} MHz"
 
 
+class Reader:
+    """Fetch blocks on a thread of their own, so that the link keeps going while the ones before are taken apart."""
+    def __init__(self, link):
+        self.link, self.q, self.stop = link, queue.Queue(2048), threading.Event()
+        self.t = threading.Thread(target=self._run, name="spi", daemon=True); self.t.start()
+
+    def _run(self):
+        while not self.stop.is_set():
+            try: b = self.link.block(0.05)
+            except Exception as e: b = e
+            if b is None: continue
+            while not self.stop.is_set():                 # full: the board's memory takes up the rest
+                try: self.q.put(b, timeout=0.05); break
+                except queue.Full: pass
+            else: self.q.queue.append(b)
+            if isinstance(b, Exception): return
+
+    def get(self, timeout):
+        """The next payload (b"" for a damaged block), or None if none came in time."""
+        try: b = self.q.get(timeout=timeout) if timeout else self.q.get_nowait()
+        except queue.Empty: return None
+        if isinstance(b, Exception): raise b
+        return b
+
+    def close(self): self.stop.set(); self.t.join()
+
+
 def test(dev, link, kib):
     """Time `kib` of known data through the link, on the board's command SPITEST. None: no block ever came."""
     import numpy as np
-    link.start(); dev.s.write(f"SPITEST {kib} {2 if link.early else 1}\n".encode())
+    link.start(); dev.s.write(f"SPITEST {kib} 1\n".encode())
     head = dev.s.readline().decode(errors="replace").strip()
     if not head.startswith("SPITEST "): raise RuntimeError(f"SPITEST: {head}")
     n = json.loads(head[8:])["ring"] // 4; ring = (np.arange(n, dtype=np.uint64) * 2654435761 & 0xFFFFFFFF).astype("<u4").tobytes(); ring += ring[:BLOCK]
@@ -102,11 +140,11 @@ def test(dev, link, kib):
     if not end.startswith("SPITESTEND "): raise RuntimeError(f"SPITEST: {end}")
     if not got and not wrong: return None
     end = json.loads(end[11:])
-    return dict(hz=link.hz, early=link.early, mb_s=round(got / dt / 1e6, 2), wrong=wrong, ok=not wrong and got == kib * 1024 and not end["cut"], board=end)
+    return dict(hz=link.hz, late=link.late, mb_s=round(got / dt / 1e6, 2), wrong=wrong, ok=not wrong and got == kib * 1024 and not end["cut"], board=end)
 
 
 def find(dev, say=None):
-    """The link to this board at the fastest clock that carries 1 MiB twice without an error, or None if it isn't wired."""
+    """The link to this board at the fastest clock that carries 1 and then 4 MiB without an error, or None if it isn't wired."""
     if not os.path.exists(DEV): return None
     link = Link()
     try:
@@ -115,9 +153,10 @@ def find(dev, say=None):
             if say and first: say(f"SPI is wired but not readable: {first}")
             link.close(); return None
         for link.hz in SPEEDS:
-            for link.early in (False, True):
+            for link.late in (True, False):
                 r = test(dev, link, 1024)
-                if r and r["ok"] and test(dev, link, 1024)["ok"]:
+                if r and r["ok"]: r = test(dev, link, 4096)
+                if r and r["ok"]:
                     if say: say(f"recordings use {link}, {r['mb_s']} MB/s")
                     return link
         link.close(); return None

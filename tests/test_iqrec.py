@@ -141,16 +141,16 @@ class FakeSpi:
     """The board's end of the SPI link: `stream` in blocks, some of them damaged on the way."""
     def __init__(self, stream, size, damage=()):
         import spilink
-        self.early = False; self.hz = spilink.SPEEDS[0]; self.bad = 0; self.closed = False; self.slower = lambda: spilink.Link.slower(self); self.close = lambda: setattr(self, "closed", True)
+        self.hz = spilink.SPEEDS[0]; self.bad = []; self.closed = False; self.slower = lambda: spilink.Link.slower(self); self.damaged = lambda n: spilink.Link.damaged(self, n); self.close = lambda: setattr(self, "closed", True)
         self.blocks = []
         for q, at in enumerate(range(0, len(stream), size)):
             b = stream[at:at + size]; raw = struct.pack("<4sIII16x", b"SPB1", q, len(b), 0x31425053 ^ q ^ len(b) ^ 0x5A5AA5A5) + b
             self.blocks.append(spilink.parse((b"\0" if q in damage else b"") + raw + bytes(spilink.BLOCK)))
-    def start(self): self.bad = 0
+    def start(self): self.bad = []; self.n = 0
     def block(self, timeout):
         if not self.blocks: return None
-        b = self.blocks.pop(0)
-        if b is None: self.bad += 1; return b""
+        b = self.blocks.pop(0); self.n += 1
+        if b is None: self.bad.append(self.n - 1); return b""
         return b[1]
 
 
@@ -166,6 +166,11 @@ def test_frames_come_over_spi_while_the_replies_stay_on_usb():
     assert p.sent == b"REC 50 4 60 8 0 1\n" and [f[0] for f in fr] == [128 * k for k in range(20)] and end["bad_blocks"] == end["bad_frames"] == 0
     p, spi = split_port(20, damage={2}); got = {f[0] for f in espsdr.rec_run(SimpleNamespace(s=p, spi=spi), 50, 4, 6, raw=True)[1]}
     assert 128 * 19 in got and 128 * 5 not in got and len(got) >= 14           # only what the damaged block held, and a neighbour or two
+
+
+def test_the_ready_line_let_go_at_the_end_is_no_damage():
+    p, spi = split_port(20); n = len(spi.blocks); spi.blocks.append(None); p.data = p.data.replace(b'"detail"', b'"spi_blocks": %d, "detail"' % n)
+    assert espsdr.rec_run(SimpleNamespace(s=p, spi=spi), 50, 4, 6)[2]["bad_blocks"] == 0 and spi.bad == [n]
 
 
 def test_a_damaged_recording_slows_the_link_down_and_the_last_step_is_usb():
