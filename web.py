@@ -1599,6 +1599,15 @@ def annotate_cases(dets):
 def unknown_watch(band, boxes):
     if band not in SURVEYS and band not in ("focus", "lightning"): _unknown_db(unknowns.observe, band, boxes)     # a survey's bins are too coarse; focus is someone looking; lightning is all about noise
 
+def screen_watch(band):
+    """Weak signals on the touchscreen's frequencies often show only when 15 minutes of sweeps are looked at together, not in the
+    timeline's 2-minute pieces: open their cases from that view."""
+    if band in SURVEYS or band in BUILTIN_BANDS or band in ("focus", "lightning"): return
+    if not _unknown_db(lambda c: unknowns.screen_lines(unknowns.cases(c))): return
+    r = classify_band(band, 900)
+    L = [dict(d, t0=r["t0"], t1=r["t1"]) for d in r["detections"] if d.get("screen_line")]
+    if L: _unknown_db(unknowns.observe, band, L)
+
 def _case_brief(k):
     R = k["result"] or {}
     return dict({a: k[a] for a in ("id", "band", "lo", "hi", "center", "label", "state", "level", "steady", "first", "last", "seen", "tries", "note", "rule_id")},
@@ -3084,6 +3093,9 @@ def _warm_timelines():
                     for watch in ([media_record] if band != "focus" else []) + [unknown_watch]:
                         try: watch(band, tl.get("boxes") or [])
                         except Exception as e: print(f"{watch.__name__} {band}:", e, flush=True)
+                    if n % 5 == 1:
+                        try: screen_watch(band)
+                        except Exception as e: print(f"screen_watch {band}:", e, flush=True)
             try: channels_watch()
             except Exception as e: print("channels:", e, flush=True)
             trim()

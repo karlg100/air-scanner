@@ -344,6 +344,20 @@ def test_other_frequencies_the_screen_is_heard_on_get_checked(db):
     assert U.annotate([pager(929.6375)], U.cases(db))[0]["label"] == U.SCREEN
 
 
+def test_weak_signals_on_the_screens_frequencies_come_from_the_long_view(db, monkeypatch):
+    import web
+    monkeypatch.setattr(web, "DB_PATH", scanner.DB_PATH); asked = []
+    def view(band, seconds):
+        asked.append(band); now = time.time(); f = lambda x: dict(kind="known", label="Trunked radio", confidence="likely", lo=x - 0.012, hi=x + 0.012, center=x, duty=0.1, evidence="")
+        return dict(t0=now - seconds, t1=now, detections=web.annotate_cases([f(865.575), f(865.2)]))
+    monkeypatch.setattr(web, "classify_band", view)
+    k = a_case(db); web.screen_watch("ism868"); assert not asked and len(U.cases(db)) == 1             # the screen hasn't been recognised yet
+    db.execute("UPDATE unknown_signals SET state = 'identified', result = ? WHERE id = ?", (json.dumps(dict(label=U.SCREEN, how="x")), k["id"])); db.commit()
+    web.screen_watch("wifi"); web.screen_watch("survey"); assert not asked
+    web.screen_watch("ism868"); web.screen_watch("ism868")
+    assert [(x["center"], x["state"]) for x in U.cases(db) if x["id"] != k["id"]] == [(865.575, "waiting")]
+
+
 def test_a_hopping_network_opens_only_a_few_cases(db):
     b = [box(f, f + 0.05, "Unidentified signal (bursts)", "unknown_burst") for f in np.arange(903, 927, 1.0)]
     U.observe(db, "ism915", b); assert len(U.cases(db)) == U.HOP_OPEN
