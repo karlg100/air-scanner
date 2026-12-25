@@ -17,6 +17,7 @@ data older than AIRSCAN_KEEP_DAYS, and power-cycling USB for a receiver that dro
 working: a Pi 3's USB sockets share one power switch).
 """
 import os, sqlite3, sys, time, json, signal, logging, subprocess, threading
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")       # before numpy: four cores at once were no faster, used 2.5 times the CPU, and made a weak power supply dip
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path: sys.path.insert(0, HERE)
