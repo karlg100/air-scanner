@@ -125,7 +125,7 @@ Everything recorded lives in `~/air-scanner/data/`:
 | Path | Contents |
 | --- | --- |
 | `airscan.db` | sweeps, metrics, decodes, surveys, events, settings. About 1.8 GB at 14 days with 2.4 + 5 GHz. |
-| `iqdwell/` | the newest 40 I/Q capture sessions (SigMF + analysis JSON) |
+| `iqdwell/` | the newest 40 I/Q captures made on the web page and the newest 20 made by programs (SigMF + analysis JSON) |
 | `iq/` | old bench captures from 18 Nov (numpy) |
 | `tft_state.json`, `touch_calib.json` | touchscreen state and calibration |
 

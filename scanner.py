@@ -40,7 +40,8 @@ IQ_DIR = os.path.join(os.path.dirname(DB_PATH), "iqdwell")
 IMG_DIR = os.path.join(os.path.dirname(DB_PATH), "images")         # decoded pictures (fax, SSTV, satellite)
 BB_DIR = os.path.join(os.path.dirname(DB_PATH), "baseband")        # raw I/Q recordings (satellite passes)
 BB_KEEP = int(os.environ.get("AIRSCAN_BASEBAND_KEEP", "3"))        # recordings kept (they're ~450 MB per pass)
-IQ_KEEP = 40
+IQ_KEEP = 40                    # captures made on the web page
+IQ_KEEP_PROGRAM = 20            # those made by a program (MCP, API, tests), so that they never push out the ones above
 MIN_CYCLE_S = float(os.environ.get("AIRSCAN_MIN_CYCLE_S", "2"))   # fast receivers: don't sweep (and write) more often than this
 MAX_FAILS = 6                                                        # present but not answering this often: exit, get restarted
 SENSOR_LIVE_S = 5.0                                                  # while someone listens to a sensor band live, it is decoded this often
@@ -1138,6 +1139,7 @@ def iq_finish(q, analyse, captures, fs, fc, device, db_path):
     except Exception as e:
         log.exception("I/Q analysis"); res = {"error": f"analysis failed: {e}", "lo": q["lo"], "hi": q["hi"], "fc": fc, "fs": fs, "captures": captures}
     if q.get("case"): res["case"] = q["case"]
+    if q.get("program"): res["program"] = True
     res.update(id=q["id"], ts=q["ts"], device=device, files=[q["id"] + ".sigmf-meta", q["id"] + ".sigmf-data"])
     with open(base + ".json", "w") as f: json.dump(res, f, default=rawjobs._jsonable)
     try:                                       # SigMF annotations for the bursts the analysis found
@@ -1162,10 +1164,21 @@ def iq_finish(q, analyse, captures, fs, fc, device, db_path):
         auto = {r[0] for r in c.execute("SELECT sid FROM unknown_caps")}      # those have a limit of their own (unknowns.evict)
     finally:
         c.close()
-    ids = sorted({f.split(".")[0] for f in os.listdir(IQ_DIR) if re.match(r"^\d{8}-\d{6}\.", f)} - auto)
-    for old in ids[:-IQ_KEEP]:                 # keep the newest IQ_KEEP sessions
+    iq_evict(auto)
+
+
+def iq_evict(auto):
+    """Keep the newest captures: IQ_KEEP from the page and, apart from them, IQ_KEEP_PROGRAM from programs. One that doesn't say counts as the page's."""
+    page, program, unread = [], [], []
+    for sid in sorted({f.split(".")[0] for f in os.listdir(IQ_DIR) if re.match(r"^\d{8}-\d{6}\.", f)} - auto):
+        try:
+            with open(os.path.join(IQ_DIR, sid + ".json")) as f: (program if json.load(f).get("program") else page).append(sid)
+        except (OSError, ValueError): unread.append(sid)      # still being analysed, or left over from a crash
+    old = page[:-IQ_KEEP] + program[:-IQ_KEEP_PROGRAM]
+    if len(page) >= IQ_KEEP: old += [sid for sid in unread if sid < page[-IQ_KEEP]]
+    for sid in old:
         for ext in (".json", ".sigmf-meta", ".sigmf-data"):
-            try: os.remove(os.path.join(IQ_DIR, old + ext))
+            try: os.remove(os.path.join(IQ_DIR, sid + ext))
             except OSError: pass
 
 
