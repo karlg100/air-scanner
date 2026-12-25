@@ -43,6 +43,7 @@ INFO_PROFILE = {"C5SDR": "esp32c5", "ESP32SDR": "esp32"}     # ESP-SDR's INFO re
 # USB-serial bridge could be anything (a 3D printer, an Arduino), so only these or boards seen running ESP-SDR before.
 AUTO_PROBE = [p for p in os.environ.get("AIRSCAN_ESP_PORTS", "/dev/ttyUSB0").split(",") if p]
 REC_RATES = (2, 3, 4, 5)                        # rate codes the C5's REC takes: 20 to 4 MS/s
+SPI_FROM_MHZ = 3000             # recordings below this go over USB, even where SPI is wired
 FLASH_LOCK = "/tmp/airscan-flash.lock"          # tools/chunk_flash.sh and manual flashing: leave native-USB boards alone
 
 
@@ -488,12 +489,14 @@ class EspSdrReceiver(Receiver):
                 st["asked"] = now
                 if not keep_going(): st["ended"] = "stopped"
             return not st["ended"]
-        t0 = time.time(); spi = getattr(self.d, "spi", None)
+        # sending over SPI raises the board's own noise at 2.4 GHz by 4-6 dB: the squelch stays open, and its memory fills with silence
+        usb = (getattr(self, "_freq", None) or 5000) < SPI_FROM_MHZ
+        t0 = time.time(); spi = None if usb else getattr(self.d, "spi", None)
         def usb_only():
             if spi: spi.close(); self.d.spi = None
         ms = 0 if on_frame and seconds > 3600 else max(1, int(seconds * 1000))      # the board takes an hour at most; 0 goes on until it's stopped
         try: _, _, end = rec_run(self.d, ms, rate, squelch_db, on_frame=take, stall=seconds + 8, raw=True, bits=bits, burst_us=burst_us,
-                                 on_quiet=keep_going)
+                                 on_quiet=keep_going, usb=usb)
         except Exception as e:
             usb_only()                                          # whatever went wrong: the next one takes the way that is always there
             if not os.path.exists(self.cand.address): raise DeviceGone(str(e))
