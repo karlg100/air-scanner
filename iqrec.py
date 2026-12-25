@@ -31,8 +31,8 @@ def cplx(iq):
 
 
 def dc_of(stretches, first):
-    """The DC offset (the LO's leakage) in each stretch. It drifts by more than the noise after a retune, so `first`, from before
-    the recording, isn't enough: what isn't removed looks like weak bursts at the tuned frequency. A stretch begins with 128
+    """The DC offset (the LO's leakage) in each stretch. It wanders by about as much as the noise all the time, so `first`,
+    from before the recording, isn't enough: what isn't removed looks like weak bursts at the tuned frequency. A stretch begins with 128
     samples of quiet that the board keeps before a burst; the median over neighbours skips the ones that don't."""
     if len(stretches) < 9: return np.full(len(stretches), first, np.complex64)
     head = np.array([cplx(iq[:112]).mean() for _, iq in stretches]); n = 15
