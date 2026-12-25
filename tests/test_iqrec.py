@@ -18,7 +18,7 @@ class Port:
         for q, (at, iq) in enumerate(frames):
             b = iq.tobytes()
             if q not in drop: s += struct.pack("<4sIQHBBIII", b"IQR1", q, at, len(iq), 65, 0, words(b), 0, 0) + b
-        self.data = s + b"RECEND " + json.dumps(dict(status=status, detail=0, samples=400000, us=50000, kept=1, lost=64, unfinished=0)).encode() + b"\n"
+        self.data = s + b"RECEND " + json.dumps(dict(status=status, detail=0, samples=400000, us=50000, kept=sum(len(q) for _, q in frames), lost=64, unfinished=0)).encode() + b"\n"
     in_waiting = property(lambda self: min(len(self.data), 777))
     def write(self, b): self.sent += b
     def read(self, n): r, self.data = self.data[:n], self.data[n:]; return r
@@ -40,6 +40,8 @@ def test_the_receiver_stops_at_the_size_limit_and_reports_what_was_lost():
     rx = SimpleNamespace(d=SimpleNamespace(s=Port([(k * 128, np.zeros((128, 2), np.int8)) for k in range(9)])), P=esp_sdr.PROFILES["esp32c5"], cand=SimpleNamespace(address="/"))
     fr, info = esp_sdr.EspSdrReceiver.record(rx, 4, 0.05, max_samples=300)
     assert info["ended"] == "size limit" and rx.d.s.sent.endswith(b"\n\n") and info["lost"] == 64 and info["fs"] == 8e6 and fr[0][1].dtype == np.int8
+    rx.d.s = Port([(k * 128, np.zeros((128, 2), np.int8)) for k in range(9)], drop={4})
+    assert esp_sdr.EspSdrReceiver.record(rx, 4, 0.05)[1]["lost"] == 64 + 128             # a frame that never arrived counts too
     with pytest.raises(ValueError): esp_sdr.EspSdrReceiver.record(rx, 0, 1)
 
 
@@ -73,6 +75,20 @@ def test_a_link_is_taken_apart_into_its_kinds_of_burst():
     json.dumps(r, default=str)
     none = iqrec.analyse([], ref, FS, 5731.0, 5728.2, 5734.3, dict(ts=1e9), info)
     assert none["recording"]["bursts"] == 0 and none["verdict"] is None
+
+
+def test_a_burst_late_in_a_long_stretch_is_looked_at():
+    r = np.random.default_rng(4); n = 300000; x = 2 * (r.standard_normal(n) + 1j * r.standard_normal(n)); ref = np.clip(np.stack([x.real, x.imag], 1), -127, 127).astype(np.int8)
+    x[250000:250800] += 50 * np.exp(2j * np.pi * 0.5e6 * np.arange(800) / FS); S = [(0, np.clip(np.stack([x.real, x.imag], 1), -127, 127).astype(np.int8))]
+    res = iqrec.analyse(S, ref, FS, 5731.0, 5728.2, 5734.3, dict(ts=1e9), dict(samples=n, lost=0, squelch_db=0, ended=""))
+    ex = res["groups"][0]["examples"][0]; assert ex["cap"] == 0 and abs(ex["start"] - 250000) < 20
+
+
+def test_a_recording_goes_to_the_receiver_that_can_make_one(monkeypatch):
+    import web
+    rx = dict(a=dict(rx=[(2300, 2600)]), b=dict(rx=[(2200, 2650)], features=["gapfree"]))
+    monkeypatch.setattr(web.BD, "RECEIVERS", rx); monkeypatch.setattr(web, "_load_rx", lambda m: None); monkeypatch.setattr(web.BD, "read_assign", lambda m: {"wifi": "a"})
+    assert web.iq_pick_device(2436, 2442, {}) == "a" and web.iq_pick_device(2436, 2442, {}, "gapfree") == "b" and web.iq_pick_device(5200, 5210, {}, "gapfree") is None
 
 
 def test_a_recording_goes_through_the_scanner_to_the_demodulator(tmp_path, monkeypatch):

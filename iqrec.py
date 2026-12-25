@@ -92,24 +92,24 @@ def analyse(stretches, ref, fs, fc, lo, hi, meta, info):
     """The result for the page and MCP: iqanalyse's, for a sample of the stretches, plus `recording`."""
     t0 = time.time()
     dc = complex(cplx(ref).mean()); _, ps, _ = iqanalyse.select(cplx(ref) - dc, fs, fc, lo, hi); noise = float(np.percentile(ps, 20))
-    B, where = [], []
+    B, where = [], []             # where: (stretch, first sample of the piece to look at)
     for i, (at, iq) in enumerate(stretches):
-        for a, n, db, mhz in bursts_in(cplx(iq) - dc, fs, fc, lo, hi, noise): B.append((at + a, n, db, mhz)); where.append(i)
+        for a, n, db, mhz in bursts_in(cplx(iq) - dc, fs, fc, lo, hi, noise): B.append((at + a, n, db, mhz)); where.append((i, a // (MAX_PIECE // 2) * (MAX_PIECE // 2)))
     K = kinds(B, fs)
     # two of every kind, then others evenly through the recording
     pick = {where[i] for k in K[:MAX_LOOKED_AT // 4] for i in k["idx"][:2]}
     rest = sorted(set(where) - pick)
     pick |= {rest[int(j)] for j in np.linspace(0, len(rest) - 1, min(len(rest), MAX_LOOKED_AT - len(pick)))} if rest else set()
     real = sorted(pick)
-    caps = [dict(x=cplx(stretches[i][1][:MAX_PIECE]), ts=meta["ts"] + stretches[i][0] / fs, noise=noise, dc=dc) for i in real]
+    caps = [dict(x=cplx(stretches[i][1][o:o + MAX_PIECE]), ts=meta["ts"] + (stretches[i][0] + o) / fs, noise=noise, dc=dc) for i, o in real]
     res = iqanalyse.analyse(caps, fs, fc, lo, hi, meta)
     # the analysis numbered what it was given; the files hold every stretch
     for g in res["groups"]:
-        for ex in g["examples"]: ex["cap"] = real[ex["cap"]]
+        for ex in g["examples"]: o = real[ex["cap"]][1]; ex["cap"] = real[ex["cap"]][0]; ex["start"] += o
     for v in res["decoded"].values():
-        for p in v if isinstance(v, list) else []: p["cap"] = real[p["cap"]]
-    for p in res["per_capture"]: p["i"] = real[p["i"]]
-    if res.get("img_spectrogram"): res["img_spectrogram"]["cap"] = real[res["img_spectrogram"]["cap"]]
+        for p in v if isinstance(v, list) else []: p["cap"] = real[p["cap"]][0]
+    for p in res["per_capture"]: p["i"] = real[p["i"]][0]
+    if res.get("img_spectrogram"): res["img_spectrogram"]["cap"] = real[res["img_spectrogram"]["cap"]][0]
     for k in K: k.pop("idx")
     total = info["samples"]
     res["recording"] = dict(
@@ -117,7 +117,7 @@ def analyse(stretches, ref, fs, fc, lo, hi, meta, info):
         stretches=len(stretches), looked_at=len(real), kept_samples=int(sum(len(q) for _, q in stretches)), ended=info["ended"],
         bursts=len(B), kinds=K[:12],
         times=dict(columns=["ms", "us long", "dB over noise", "MHz"], rows=[[round(at / fs * 1e3, 3), round(n / fs * 1e6, 1), db, mhz] for at, n, db, mhz in B[:MAX_LISTED]]))
-    res.update(captures=len(stretches), active_captures=len(set(where)), analyse_s=round(time.time() - t0, 1))
+    res.update(captures=len(stretches), active_captures=len({i for i, _ in where}), analyse_s=round(time.time() - t0, 1))
     return res
 
 

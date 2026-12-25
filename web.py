@@ -1650,14 +1650,15 @@ def classifiers_post(what, body):
 # ---- "Capture I/Q" sessions (the scanner does the capture; see scanner.run_iq / iqanalyse.py) ----
 IQ_DIR = os.path.join(os.path.dirname(DB_PATH), "iqdwell")     # data/iq holds older bench captures
 
-def iq_pick_device(lo, hi, m):
-    """The receiver that sweeps the band containing the selection, else any switched-on receiver that can tune it."""
+def iq_pick_device(lo, hi, m, feature=None):
+    """The receiver that sweeps the band containing the selection, else any switched-on receiver that can tune it. feature: only
+    one that has it."""
     _load_rx(m)
     assign = BD.read_assign(m)
     try: en = json.loads(m.get("rx_enabled") or "{}")
     except Exception: en = {}
     on = lambda d: en.get(d, True) is not False
-    covers = lambda d: any(a <= lo and hi <= b for a, b in BD.RECEIVERS[d]["rx"])
+    covers = lambda d: any(a <= lo and hi <= b for a, b in BD.RECEIVERS[d]["rx"]) and (not feature or feature in (BD.RECEIVERS[d].get("features") or []))
     c = (lo + hi) / 2
     for band, B in BD.BANDS.items():
         d = assign.get(band)
@@ -1681,10 +1682,10 @@ def iq_request(q, case=None, steady=False):
         cur = json.loads(m["iq_req"]) if m.get("iq_req") else {}
         if cur.get("state") in ("queued", "capturing") and time.time() - cur.get("ts", 0) < 300:
             raise ValueError("an I/Q capture is already running")
-        dev = iq_pick_device(lo, hi, m)
+        dev = iq_pick_device(lo, hi, m, "gapfree" if rec else None)
+        if not dev and rec: raise ValueError(f"no switched-on receiver can record {lo:.1f}-{hi:.1f} MHz without gaps; an ESP32-C5 with the current firmware can, at 2.4 and 5 GHz")
         if not dev: raise ValueError(f"no switched-on receiver can tune {lo:.1f}-{hi:.1f} MHz")
         if hi - lo > BD.RECEIVERS[dev]["bw_max"] * 0.85: raise ValueError(f"too wide for one capture with the {BD.RECEIVERS[dev]['name']} (max about {BD.RECEIVERS[dev]['bw_max'] * 0.85:.3g} MHz)")
-        if rec and "gapfree" not in (BD.RECEIVERS[dev].get("features") or []): raise ValueError(f"the {BD.RECEIVERS[dev]['name']} can't record without gaps; an ESP32-C5 with the current firmware can")
         req = dict(id=unknowns.free_id(c, IQ_DIR, time.time()), ts=time.time(), lo=round(lo, 4), hi=round(hi, 4), n=n, seconds=secs, device=dev, state="queued", **(dict(msps=msps) if msps else {}), **rec, **(dict(case=case, steady=steady) if case else {}))
         c.execute("INSERT OR REPLACE INTO meta VALUES ('iq_req', ?)", (json.dumps(req),)); c.commit()
         return req

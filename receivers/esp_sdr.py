@@ -481,7 +481,8 @@ class EspSdrReceiver(Receiver):
             raise
         if end["status"] != "ok" and not frames: raise RuntimeError(f"the board stopped recording ({end['status']} {end['detail']})")
         fs = self.P["rates"][rate]
-        return frames, dict(fs=fs, ts=t0, samples=end["samples"], lost=end["lost"], squelch_db=squelch_db,
+        lost = end["lost"] + max(0, end["kept"] - st["n"])          # what the board couldn't store, and what didn't arrive whole
+        return frames, dict(fs=fs, ts=t0, samples=end["samples"], lost=lost, squelch_db=squelch_db,
                             ended=st["ended"] or ("" if end["status"] == "ok" else f"board: {end['status']}"))
 
     # -- planning: the hand-tuned sweeps --
