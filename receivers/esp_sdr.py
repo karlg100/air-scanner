@@ -488,7 +488,8 @@ class EspSdrReceiver(Receiver):
         t0 = time.time(); spi = getattr(self.d, "spi", None)
         def usb_only():
             if spi: spi.close(); self.d.spi = None
-        try: _, _, end = rec_run(self.d, max(1, int(seconds * 1000)), rate, squelch_db, on_frame=take, stall=seconds + 8, raw=True, bits=bits, burst_us=burst_us,
+        ms = 0 if on_frame and seconds > 3600 else max(1, int(seconds * 1000))      # the board takes an hour at most; 0 goes on until it's stopped
+        try: _, _, end = rec_run(self.d, ms, rate, squelch_db, on_frame=take, stall=seconds + 8, raw=True, bits=bits, burst_us=burst_us,
                                  on_quiet=keep_going)
         except Exception as e:
             usb_only()                                          # whatever went wrong: the next one takes the way that is always there
