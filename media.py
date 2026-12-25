@@ -26,6 +26,7 @@ RANGES = [
     (54.0, 88.0, "video", "", "TV channel {tvch} (ATSC digital)", 0, "Digital TV: needs an ATSC tuner, not playable here"),
     (174.0, 216.0, "video", "", "TV channel {tvch} (ATSC digital)", 0, "Digital TV: needs an ATSC tuner, not playable here"),
     (470.0, 608.0, "video", "", "TV channel {tvch} (ATSC digital)", 0, "Digital TV: needs an ATSC tuner, not playable here"),
+    (5729.5, 5733.5, "audio", "soundlink", "Soundbar's wireless speaker link", 0, "Plays only if it's an LG soundbar's link and its music is on; takes an ESP32-C5"),
     (5645.0, 5945.0, "video", "", "5.8 GHz analog video (FPV drone or camera)?", 0, "Analog video; the ESP boards can't stream it"),
     # audio
     (87.5, 108.0, "audio", "wfm", "FM station {f:.1f}", 0.1, "FM broadcast"),
@@ -104,7 +105,7 @@ def lookup(mhz, width=0.0):
         return dict(type="pictures", mode="usb", decoder="wefax", mhz=round((f - 1.9) / 1000, 6), label=f"Weather fax {st} {f:g} kHz",
                     what="Weather charts by radio fax", playable=True)
     for lo, hi, typ, mode, label, grid, what in RANGES:
-        if not (lo <= mhz <= hi) or width > MAX_W[typ]: continue
+        if not (lo <= mhz <= hi) or width > (4 if mode == "soundlink" else MAX_W[typ]): continue
         mode, _, dec = mode.partition("/")
         f = _snap(mhz, grid)
         if typ == "audio" and mode == "wfm" and abs(f - mhz) > 0.04: f = _snap(mhz, 0.05)    # EU 50 kHz raster
@@ -116,8 +117,9 @@ def lookup(mhz, width=0.0):
 def tag(dets, band=None):
     """Add `media` to detections that sit where audio, pictures or video are carried."""
     for d in dets:
-        if d.get("kind") not in KINDS: continue
+        if d.get("kind") not in KINDS | {"learned"}: continue
         m = lookup(d.get("center", (d["lo"] + d["hi"]) / 2), d["hi"] - d["lo"])
+        if d["kind"] == "learned" and m and m["mode"] != "soundlink": continue
         if m and m["mode"] == "wfm" and "carrier" in d.get("label", ""): continue          # a bare carrier in the FM band is no station
         if m: d["media"] = m
     return dets

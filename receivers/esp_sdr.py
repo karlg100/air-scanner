@@ -460,7 +460,7 @@ class EspSdrReceiver(Receiver):
                 except Exception: pass
         return None, self.P["rates"][rate], None
 
-    def record(self, rate, seconds, squelch_db=6, keep_going=None, max_samples=16_000_000, bits=8, burst_us=0):
+    def record(self, rate, seconds, squelch_db=6, keep_going=None, max_samples=16_000_000, bits=8, burst_us=0, on_frame=None):
         """The board drops the silence itself (REC, ESP-SDR docs/recorder.md): whatever is left has to fit through USB, about
         1 MB/s, with its 8 MB of memory taking up the peaks."""
         from espsdr import rec_run
@@ -469,21 +469,24 @@ class EspSdrReceiver(Receiver):
         if bits == 4 and ("gapfree4" not in self.caps.features or self.P["rates"][rate] > 8e6): raise ValueError("4-bit samples need the current ESP32-C5 firmware and at most 8 million samples a second")
         frames = []; st = dict(n=0, asked=time.monotonic(), ended="", full=None)
         def take(fr):
-            if st["full"] is None and fr[3] > max(20000, 0.01 * fr[0]): st["full"] = frames[-1][0] + len(frames[-1][1]) if frames else 0
-            frames.append(fr[:2]); st["n"] += len(fr[1]); now = time.monotonic()
-            if st["n"] >= max_samples: st["ended"] = "size limit"
+            if not on_frame and st["full"] is None and fr[3] > max(20000, 0.01 * fr[0]): st["full"] = frames[-1][0] + len(frames[-1][1]) if frames else 0
+            if on_frame: on_frame(fr[0], fr[1], fr[3])
+            else: frames.append(fr[:2])
+            st["n"] += len(fr[1]); now = time.monotonic()
+            if st["n"] >= max_samples and not on_frame: st["ended"] = "size limit"
             elif keep_going and now - st["asked"] >= 0.5:
                 st["asked"] = now
                 if not keep_going(): st["ended"] = "stopped"
             return not st["ended"]
         t0 = time.time()
-        try: _, _, end = rec_run(self.d, max(1, int(seconds * 1000)), rate, squelch_db, on_frame=take, stall=seconds + 8, raw=True, bits=bits, burst_us=burst_us)
+        try: _, _, end = rec_run(self.d, max(1, int(seconds * 1000)), rate, squelch_db, on_frame=take, stall=seconds + 8, raw=True, bits=bits, burst_us=burst_us,
+                                 on_quiet=keep_going)
         except Exception as e:
             if not os.path.exists(self.cand.address): raise DeviceGone(str(e))
             try: time.sleep(0.5); self.d.sync()
             except Exception: pass
             raise
-        if end["status"] != "ok" and not frames: raise RuntimeError(f"the board stopped recording ({end['status']} {end['detail']})")
+        if end["status"] != "ok" and not frames and not st["n"]: raise RuntimeError(f"the board stopped recording ({end['status']} {end['detail']})")
         fs = self.P["rates"][rate]
         lost = end["lost"] + max(0, end["kept"] - st["n"])          # what the board couldn't store, and what didn't arrive whole
         return frames, dict(fs=fs, ts=t0, samples=end["samples"], lost=lost, kept=st["n"], full_from=st["full"], squelch_db=squelch_db, bits=bits,
