@@ -6,6 +6,8 @@ The full narrative, with measurements and dead ends, is in [docs/history.md](doc
 - **DQPSK signals are read.** Many wireless speakers and other digital links send two bits per symbol as phase steps. Captures of unknown
   signals now show their symbol rate, exact carrier and bits, and a learned classifier can recognise them (`"modulation": "dqpsk"`). Found
   with a real 5.8 GHz link that had only shown up as "too short or too wide to read any data".
+- **Longer I/Q captures on the ESP32s.** Over MCP and the API, `msps` picks a lower sample rate for a capture. The boards record 16,380 samples
+  at a time, so 8 million a second gives 2 ms without a break instead of 0.8.
 - **More 433 and 315 MHz remotes and doorbells are decoded.** Fixed-code remotes (PT2262, EV1527 and clones) come in many speeds, and
   rtl_433 only knows the slower ones. The scanner now reads those with short pulses of 135 to 400 µs too, found with a real doorbell
   at 192 µs. They have no checksum, so a code counts only after three repeats.

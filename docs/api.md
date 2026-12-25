@@ -62,7 +62,7 @@ Each endpoint clamps the window to its own limits.
 | Endpoint | Parameters / body | Effect |
 | --- | --- | --- |
 | `POST /api/scan` | `mode=full`, or `mode=focus&lo=&hi=` (0.5–300 MHz wide, within a receiver's range) | Focus mode on or off |
-| `POST /api/iq` | `lo`, `hi` (MHz), optional `n` (2–60 active captures, default 24), `seconds` (3–120, default 20) | Queue an I/Q dwell on the receiver that sweeps that band. 400 if one is already running or the range is too wide (about 0.85 × the receiver's filter). |
+| `POST /api/iq` | `lo`, `hi` (MHz), optional `n` (2–60 active captures, default 24), `seconds` (3–120, default 20), `msps` (million samples a second: a lower rate records longer at a time on an ESP32) | Queue an I/Q dwell on the receiver that sweeps that band. 400 if one is already running or the range is too wide (about 0.85 × the receiver's filter). |
 | `POST /api/quiet` | `minutes` (1–240) | Turn the Pi's Wi-Fi and Bluetooth off for N minutes |
 | `POST /api/quiet/end` | – | Turn them back on now |
 | `POST /api/events` | JSON `{text, ts}` adds; `{id, text?, ts?}` edits | Event tags |
@@ -71,7 +71,7 @@ Each endpoint clamps the window to its own limits.
 | `POST /api/hw/config` | JSON `{device, key, value}` | `enabled` (receiver on/off), `bands` (assignment), `antenna` (a preset), `antenna_cm` (the length a telescopic antenna is set to, or null), or any key in that receiver's settings form (validated against the plugin's min/max; e.g. `gain`, `dwell_ms`, `raw_every`, the C5's survey intervals, the RTL-SDR's `ppm` and `bias_tee`) |
 | `POST /api/audio/start` {`mode`: `sensors`, `band`} | JSON | Stay on `ism433`, `ism315`, `sec345` or `ism868` and decode it with rtl_433 every 5 s: for 45 s, extended by `POST /api/audio/keep` {`id`}, or for `minutes` |
 | `POST /api/audio/start` | JSON `{mhz, mode?, rx?, pi?, minutes?, squelch?, decoder?}` | Start playing a station: `mode` `auto`, `am`, `wfm`, `nfm`, `usb` or `lsb`. `pi: true` plays on the Pi for `minutes`; otherwise read `/api/audio/stream`. `decoder` `wefax`, `sstv` or `auto` also makes pictures. Refused while a scheduled recording runs (`force: true` overrides) |
-| `POST /api/unknowns/capture` | JSON `{id, seconds?, n?}` | Capture an unknown signal now; then as `POST /api/iq` |
+| `POST /api/unknowns/capture` | JSON `{id, seconds?, n?, msps?}` | Capture an unknown signal now; then as `POST /api/iq` |
 | `POST /api/unknowns/state` | JSON `{id, state: "dismissed"\|"waiting", note?}` | Dismiss one, or queue it for a new capture |
 | `POST /api/classifiers/test` | JSON `{rule, case?}` | Try a classifier without saving it |
 | `POST /api/classifiers` | JSON `{rule, case?}` | Add a classifier; 400 if it doesn't fit that case's captures |

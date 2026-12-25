@@ -96,6 +96,7 @@ checked against the rule in turn.
 ## Limits
 
 - An ESP32 capture is under 1 ms, so slow packets are cut off and most sub-GHz work needs an RTL-SDR (0.26 s per segment).
+  With `msps` 8 or 4 it lasts 2 or 4 ms, but signals beside the range can fold in.
 - A signal has to last until a sweep shows it again. A key fob pressed once is gone by then.
 - Frequency hoppers are left to the [902–928 MHz classifier](identification.md#902928-mhz-meters-lora-mesh-networks-and-wi-fi-halow).
 - Encrypted messages can be recognised, but not read.

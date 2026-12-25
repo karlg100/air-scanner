@@ -211,6 +211,14 @@ class Receiver:
         code, fs = next(((k, v) for k, v in rates if v >= need), rates[-1])
         return fc, code, fs, min(self.caps.bw_max, fs / 1e6)
 
+    def slow_plan(self, lo, hi, msps):
+        """The same at about msps million samples a second: where a capture is limited by memory, a slower rate makes it longer.
+        The centre is tuned, on a whole MHz, and never slower than the range needs. The filter is at its narrowest, and signals
+        between half the rate and the filter's edge fold in."""
+        fc = float(round((lo + hi) / 2)); need = max(2.1e6 * max(hi - fc, fc - lo), msps * 1e6 * 0.99); rates = sorted(self.caps.rates.items(), key=lambda kv: kv[1])
+        code, fs = next(((k, v) for k, v in rates if v >= need), rates[-1])
+        return fc, code, fs, max(getattr(self.caps, "bw_min", None) or 0, min(self.caps.bw_max, fs / 1e6))
+
     def focus_plan(self, lo, hi):
         """Fine-resolution sweep of a chosen range: dict(lo, hi, rate, bins, bw, los, step, freq)."""
         rates = sorted(self.caps.rates.items(), key=lambda kv: kv[1])

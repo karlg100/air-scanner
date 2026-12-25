@@ -335,9 +335,11 @@ def t_scan_set(a):
       "decoded frames) and save SigMF files. With wait (default true) it returns the analysis when done (up to ~2 min).",
       dict(lo=dict(type="number", description="MHz"), hi=dict(type="number", description="MHz"),
            n=dict(type="integer", description="Active captures wanted (2-60, default 24)"), seconds=dict(type="number", description="Capture time limit (3-120, default 20)"),
+           msps=dict(type="number", description="Sample rate in million samples a second (default: the receiver's choice). An ESP32 records 16,380 samples at a "
+                     "time, so a lower rate, such as 8 or 4, records longer without a break; signals just outside the range can then fold in"),
            wait=dict(type="boolean", description="Wait for the analysis (default true)")), ["lo", "hi"], read_only=False, idempotent=False)
 def t_iq(a):
-    return _wait_iq(api("POST", "/api/iq", {k: a[k] for k in ("lo", "hi", "n", "seconds") if a.get(k) is not None}), a.get("wait"),
+    return _wait_iq(api("POST", "/api/iq", {k: a[k] for k in ("lo", "hi", "n", "seconds", "msps") if a.get(k) is not None}), a.get("wait"),
                     lambda i: t_iq_get(dict(id=i)))
 
 
@@ -476,9 +478,11 @@ def t_unknown(a):
 @tool("capture_unknown_signal", "Capture an unknown signal again", "Take a new I/Q capture of an unknown signal and run every decoder and learned "
       "classifier on it. Sweeping pauses meanwhile. Use more seconds for a signal that comes rarely.",
       dict(id=CASE, seconds=dict(type="number", description="3-120, default 20"), n=dict(type="integer", description="Active captures wanted, 2-60, default 24"),
+           msps=dict(type="number", description="Sample rate in million samples a second (default: the receiver's choice). An ESP32 records 16,380 samples at a "
+                     "time, so a lower rate, such as 8 or 4, records longer without a break; signals just outside the range can then fold in"),
            wait=dict(type="boolean", description="Wait for the result (default true)")), ["id"], read_only=False, idempotent=False)
 def t_unknown_capture(a):
-    return _wait_iq(api("POST", "/api/unknowns/capture", body={k: a[k] for k in ("id", "seconds", "n") if a.get(k) is not None}), a.get("wait"),
+    return _wait_iq(api("POST", "/api/unknowns/capture", body={k: a[k] for k in ("id", "seconds", "n", "msps") if a.get(k) is not None}), a.get("wait"),
                     lambda _: t_unknown(dict(id=a["id"])))
 
 
