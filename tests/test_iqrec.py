@@ -195,3 +195,23 @@ def test_spi_blocks_are_checked():
     import spilink
     raw = struct.pack("<4sIII16x", b"SPB1", 7, 3, 0x31425053 ^ 7 ^ 3 ^ 0x5A5AA5A5) + b"abc" + bytes(100)
     assert spilink.parse(raw) == (7, b"abc") and spilink.parse(b"\x01" + raw[1:]) is None and spilink.parse(raw[:4] + b"\x08" + raw[5:]) is None and spilink.parse(bytes(64)) is None
+
+
+def test_recordings_at_2_4_ghz_go_over_usb():
+    for mhz, spi_used in ((2428, False), (5731, True)):
+        p, spi = split_port(20)
+        if not spi_used: p = Port([(k * 128, np.zeros((128, 2), np.int8)) for k in range(9)])
+        rx = SimpleNamespace(d=SimpleNamespace(s=p, spi=spi), P=esp_sdr.PROFILES["esp32c5"], cand=SimpleNamespace(address="/"), _freq=mhz)
+        fr, info = esp_sdr.EspSdrReceiver.record(rx, 4, 0.05)
+        assert fr and p.sent.endswith(b" 8 0 1\n") == spi_used and rx.d.spi is spi and not spi.closed
+
+
+def test_a_helper_process_lets_go_of_the_ready_line(monkeypatch):
+    import os, spilink
+    r, w = os.pipe(); link = spilink.Link.__new__(spilink.Link); link.spi = None; link.gpio = w; spilink._open.add(link)
+    pid = os.fork()
+    if not pid:
+        import time; time.sleep(3); os._exit(0)
+    link.close(); import select
+    assert select.select([r], [], [], 1)[0] and os.read(r, 1) == b""      # nobody holds the other end any more, though the helper still runs
+    os.close(r); os.waitpid(pid, 0)

@@ -153,7 +153,7 @@ def rec_unpack4(data, dc):
     c = _np.stack([b & 15, b >> 4], 2) - 7.5
     return _np.clip(_np.rint(c * step + _np.asarray(dc) / 4), -128, 127).astype(_np.int8).reshape(-1)
 
-def rec_run(dev, ms, rate_code, squelch_db=0, on_frame=None, stall=8, raw=False, bits=8, burst_us=0, on_quiet=None):
+def rec_run(dev, ms, rate_code, squelch_db=0, on_frame=None, stall=8, raw=False, bits=8, burst_us=0, on_quiet=None, usb=False):
     """Record `ms` milliseconds (0 = until on_frame returns False) without gaps. squelch_db: keep only what is that far above
     the noise floor, with a few microseconds either side; 0 keeps everything, which fills the board's 8 MB in about 4.2
     million samples. Returns (start info, frames, end info); a frame is (first sample number, complex64 samples,
@@ -161,10 +161,10 @@ def rec_run(dev, ms, rate_code, squelch_db=0, on_frame=None, stall=8, raw=False,
     bits=4 (firmware with REC4, 8 MS/s at most) takes half the room, so a busy signal lasts longer, for coarser samples.
     burst_us (same firmware, needs a squelch): keep only about that much of the start of each burst.
     on_quiet is asked whenever nothing has come for a serial timeout; False ends the recording too.
-    With dev.spi set (spilink.Link), the frames come over SPI, several times as fast as USB.
+    With dev.spi set (spilink.Link), the frames come over SPI, several times as fast as USB. usb=True: over USB all the same.
     With on_frame, frames are passed to it as they arrive and not collected. raw: samples as int8 I, Q pairs (n x 2)."""
     import json
-    spi = getattr(dev, "spi", None); more = f" {bits} {burst_us} 1" if spi else f" {bits} {burst_us}" if burst_us else f" {bits}" if bits != 8 else ""
+    spi = None if usb else getattr(dev, "spi", None); more = f" {bits} {burst_us} 1" if spi else f" {bits} {burst_us}" if burst_us else f" {bits}" if bits != 8 else ""
     if spi: spi.start()
     dev.s.write(f"REC {ms} {rate_code} {int(round(squelch_db * 10))}{more}\n".encode())
     head = dev.s.readline().decode(errors="replace").strip()

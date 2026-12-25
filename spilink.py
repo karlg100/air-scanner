@@ -3,7 +3,7 @@
 The Pi is the SPI master. The board offers blocks of 16 KiB and changes the level of its "ready" line for each one, so every
 edge stands for exactly one block. Commands and replies stay on USB. Only the standard library is needed: spidev and the GPIO
 character device are plain ioctls."""
-import ctypes, fcntl, glob, json, os, queue, select, struct, threading, time
+import ctypes, fcntl, glob, json, os, queue, select, struct, threading, time, weakref
 
 DEV = os.environ.get("AIRSCAN_SPI", "/dev/spidev1.0")
 READY = int(os.environ.get("AIRSCAN_SPI_READY", "26"))   # GPIO number, header pin 37
@@ -36,12 +36,23 @@ def _header_chip():
     raise OSError("no GPIO header found")
 
 
+_open = weakref.WeakSet()
+
+
+def _forked():
+    """A forked helper process gets copies of the files, and the kernel keeps the ready line taken until all are closed."""
+    for link in list(_open): link.close()
+
+
+os.register_at_fork(after_in_child=_forked)
+
+
 class Link:
     """late: take each bit at the clock edge on which the board already moves to the next one, half a clock later than SPI mode 0
     has it. The board's answer is a few nanoseconds behind the clock, so that bit is still there, and fast clocks get twice the time."""
     def __init__(self, dev=DEV, line=READY, hz=SPEEDS[-1], late=True):
         self.hz, self.late, self.bad, self.expect, self._mode = hz, late, [], 0, None
-        self.gpio = None; self.spi = os.open(dev, os.O_RDWR | os.O_CLOEXEC)
+        self.gpio = None; self.spi = os.open(dev, os.O_RDWR | os.O_CLOEXEC); _open.add(self)
         try:
             chip = os.open(_header_chip(), os.O_RDWR | os.O_CLOEXEC)
             try:

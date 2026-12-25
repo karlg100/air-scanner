@@ -18,8 +18,8 @@ The full narrative, with measurements and dead ends, is in [docs/history.md](doc
   are still missing ([docs/soundbar-link.md](docs/soundbar-link.md)).
 - **Your captures stay yours.** I/Q captures made by an assistant or another program no longer count toward the 40 that are kept from the web
   page. They have a limit of 20 of their own, so tests can't push out your recordings.
-- **Recordings over SPI.** Four wires between the ESP32-C5 and a Pi 5 carry recordings at 3.9 MB/s, against about 1 MB/s over USB. That is
-  enough to record a range up to 3.8 MHz wide with 4-bit samples and nothing left out, until the size limit after about 4.4 seconds. Wiring, setup and measurements: [docs/esp32-spi.md](docs/esp32-spi.md).
+- **Recordings over SPI.** Four wires between the ESP32-C5 and a Pi 5 carry 5 GHz recordings at 3.9 MB/s, against about 1 MB/s over USB. That is
+  enough to record a range up to 3.8 MHz wide with 4-bit samples and nothing left out, until the size limit after about 4.4 seconds. At 2.4 GHz the link adds noise, so recordings there stay on USB. Wiring, setup and measurements: [docs/esp32-spi.md](docs/esp32-spi.md).
 - **The ESP32-C5 records without gaps.** Its new firmware keeps listening while it sends, and leaves the silence out on the chip. At 8 million
   samples a second it caught 5 seconds of an idle 5.8 GHz link with nothing lost; separate captures hear about 5% of the time. A busy signal
   fills the board's memory after about 2 seconds, and the result says from when parts are missing;

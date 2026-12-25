@@ -47,6 +47,13 @@ These come from `tools/record_test.py`. In the scanner itself, a range up to 3.8
 everything ends at the size limit, after about 4.4 seconds. A range of 4 MHz already takes 8 MS/s, which the link can't carry nonstop: about
 70% was kept.
 
+**Only 5 GHz recordings use SPI.** While the board sends over SPI, its noise level at 2.4 GHz rises by 4 to 6 dB, at every clock from 12.5 to
+33 MHz. That is enough to keep a squelch open, so the memory fills with silence. At 5.2 to 5.8 GHz nothing changes. The noise is broad;
+whether it comes from the wires or from inside the board isn't known. Recordings at 2.4 GHz therefore still go over USB.
+
+The kernel log shows "requested source burst length 4 exceeds supported burst length 3 - data may be lost" while blocks arrive. All test
+data came through intact all the same.
+
 The fetching needs a processor core that isn't busy. With the whole program tied to one core, the 4-bit recording lost 5%.
 
 ## How it works
