@@ -265,10 +265,11 @@ $("#s-fol").addEventListener("click", async e => {
   } catch(err) { b.disabled = false; const m = $("#s-folmsg"); if (m) { m.textContent = err.message; m.classList.add("bad"); } }
 });
 async function followStart(o){
-  if (o === "here" && !P.ctx) { P.ctx = new (window.AudioContext || window.webkitAudioContext)(); P.gain = P.ctx.createGain(); P.gain.connect(P.ctx.destination); }
-  if (o === "here") P.ctx.resume();                                  // inside the tap: phones refuse to start sound later
+  if (o === "here") soundOn(); else soundOff();
   await listenStop(false);
-  const s = await postJSON("/api/audio/start", {mode: "follow", pi: o === "pi", quiet: o.startsWith("log"), minutes: o === "log8" ? 480 : 60});
+  let s;
+  try { s = await postJSON("/api/audio/start", {mode: "follow", pi: o === "pi", quiet: o.startsWith("log"), minutes: o === "log8" ? 480 : 60}); }
+  catch(e) { soundOff(); throw e; }
   if (o !== "here") { P.sess = null; $("#pbar").hidden = true; return; }
   P.sess = s; $("#pbar").hidden = false; $("#p-what").textContent = "Police & Fire"; $("#p-sub").textContent = "starting…";
   P.poll = setInterval(listenPoll, 1000);

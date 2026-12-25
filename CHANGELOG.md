@@ -3,6 +3,8 @@
 The full narrative, with measurements and dead ends, is in [docs/history.md](docs/history.md).
 
 ## Unreleased
+- **Listen has sound on iPhone and iPad.** iPhones and iPads mute a web page's sound in silent mode, and may refuse sound
+  that starts too long after the tap. Listen now plays in silent mode and starts its sound with the tap. If the browser blocks or interrupts it, the player bar shows **Turn sound on**.
 - **Bluetooth and Zigbee in one list.** The Decoded page has a new heading, **Bluetooth and Zigbee**, that puts together what the Pi's own
   Bluetooth chip hears and what an ESP32-C5 reads out of the raw 2.4 GHz signal. The raw signal adds what the chip never reports: devices
   that only ask others for their details, connections and how often they talk, classic Bluetooth, how often a device really sends and how

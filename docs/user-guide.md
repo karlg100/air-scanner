@@ -102,6 +102,8 @@ A bar at the bottom shows what's playing, its signal level and whether the squel
 
 - Audio needs a receiver that streams continuously (an RTL-SDR), not the ESP boards.
 - That receiver pauses its sweeps while it plays.
+- On an iPhone or iPad it plays in silent mode too (iOS 16.4 or later; on older ones, turn silent mode off). If a call or the lock
+  screen stops the sound, or the browser blocks it, the bar shows **Turn sound on**.
 - A browser session stops about 45 s after the last listener leaves.
 
 ### Media page and one-tap listening
