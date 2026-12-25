@@ -568,12 +568,13 @@ class Worker:
         own_gain = getattr(fn, "gain", None) == "own"; later = getattr(fn, "decode", None)
         if later and self.ctx.pending() >= 3: return                # the decoder is behind: a recording would be thrown away
         g0 = getattr(self.rx, "gain", None); lg = self.settings.get("listen_gain", 49.6); self.rx.home = home_of(self.db)
-        rtl433.learn(unknowns.rules(self.db))
+        rtl433.learn(unknowns.rules(self.db)); self.rx.wanted = getattr(self, "wanted", None)       # a long recording stops when someone wants the receiver
         hush = BD.BANDS[b]["f_lo"] < SCREEN_NOISE_MHZ
+        self.rx.hush = (lambda s: screenctl.hold(os.path.dirname(DB_PATH), self.dev, s)) if hush else None     # for a listener that takes longer than `secs`
         skey = f"listen:{self.dev}:{b}:{name}"; state = None
         if later: state = dict(meta_get(self.db, skey, {}) or {}, decoded=meta_get(self.db, skey + ":decoded", {}) or {})
         try:
-            if hush: screenctl.hold(os.path.dirname(DB_PATH), self.dev, secs + 5); time.sleep(HUSH_LEAD_S)     # let a redraw finish
+            if hush: self.rx.hush(secs + 5); time.sleep(HUSH_LEAD_S)     # let a redraw finish
             if g0 is not None and lg not in (None, "") and not own_gain: self.rx.set_gain(float(lg))
             decs = fn(self.rx, b, secs, state) if later else fn(self.rx, b, secs)
         finally:

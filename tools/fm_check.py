@@ -53,4 +53,8 @@ for c in chs:
         for k in range(0, len(m) - T * FS + 1, T * FS):
             b = W.s.copy(); W.feed(m[k:k + T * FS], FS); g = W.s - b; i_ = int(np.argmax(g)); got.append(f"{i_:04X}:{g[i_]:.1f}")
         if W.n: a = np.argsort(W.s)[::-1][:3]; print(f" weak reader, {T} s pieces:", " ".join(got), "| sum:", " ".join(f"{x:04X} {rds.callsign(int(x))} {W.s[x]:.1f}" for x in a), "| pi", W.pi and f"{W.pi:04X}")
+        if W.pi is not None and T == 12:
+            Q = rds.Repeats(W.pi)
+            for k in range(0, len(m) - T * FS + 1, T * FS): Q.feed(rds.soft_bits(m[k:k + T * FS], FS)); print(f"   repeats, {k // FS + T} s: names {Q.names}, text {Q.text!r}, {rds.PTY_US[Q.pty or 0]!r}, {100 * Q.prior.reshape(32, 32).sum(1).max():.0f}% of the most frequent group")
+            Q = rds.Repeats(W.pi).feed(rds.soft_bits(m, FS)); print(f"   repeats, all at once: names {Q.names}, text {Q.text!r}"); print("   texts, all at once:", [Q._read(e) for e in Q.texts])
     R = rds.Receiver(FS); b, _ = R.bits.feed(m); g = R.groups.feed(b); R.station.feed(g); print(" ordinary RDS:", R.station.fields(), "blocks", R.groups.ok, "/", R.groups.blocks, "quality %.2f" % R.bits.q)

@@ -13,7 +13,7 @@ import logging, os, re, shutil, subprocess, time
 import numpy as np
 
 import rds
-from receivers import usbutil
+from receivers import fmlist, usbutil
 from receivers.rtl433 import fast
 
 log = logging.getLogger("airscan.radio")
@@ -27,7 +27,9 @@ MAX_WEAK = 5                     # weak stations read from one recording, the st
 PILOT_HD = 15.0                  # dB: HD Radio needs a stronger signal
 WEAK_HALF = 70e3                 # Hz: half the width a weak station is received with (less noise, a little distortion)
 WEAK_KEEP_S = 12 * 3600          # what recordings of a weak station say is added up for this long
-_weak = {}                       # channel -> (rds.Weak, when it was started), in the decoder process
+_weak = {}                       # channel -> dict(w=rds.Weak, rep=rds.Repeats, t0=, t=), in the decoder process
+LONG_S, LONG_TURN = 60.0, 3      # every third turn stays on one weak station this long: a text takes many repeats
+TEXT_KEEP_S = 150                # recordings this close together may add up to one text
 EMPTY_EVERY = 6                  # a part of the band with no stations is looked at again every so many rounds
 
 
@@ -76,19 +78,44 @@ def set_level(rx, code, start):
     rx.set_gain(g); return g
 
 
+def record(rx, code, seconds, need):
+    """I/Q for this long, or None if someone wanted the receiver before `need` seconds of it."""
+    fs = rx.caps.rates[code]; parts = []; n = 0; look = 1.0; wanted = getattr(rx, "wanted", None); src = rx.stream(None, code, seconds)
+    try:
+        for x, raw in src:
+            parts.append(np.array(raw) if raw is not None and raw.dtype == np.uint8 else x.astype(np.complex64)); n += len(x)
+            if n / fs >= look:
+                look += 1.0
+                if wanted and wanted(): return parts if n / fs >= need else None
+    finally:
+        if hasattr(src, "close"): src.close()
+    return parts
+
+
 def listen(rx, band, seconds, state=None):
-    """Record one part of the band. Returns what decode() needs."""
+    """Record one part of the band, or every third time one weak station for longer. Returns what decode() needs."""
     state = {} if state is None else state
     rates = sorted(((v, k) for k, v in rx.caps.rates.items() if v >= SPAN * 1.15e6)) or None
     if not rates: return None
+    state["turn"] = state.get("turn", 0) + 1; near = sorted((v, k) for k, v in rx.caps.rates.items() if 240e3 <= v <= 300e3)
+    if near and state["turn"] % LONG_TURN == 0 and (c := next_long(state)):
+        fs, code = near[0]; fc = rx.tune(c); rx.capture_iq(None, code, 4096); L = state["long"][f"{c:.1f}"]; L["gain"] = set_level(rx, code, L.get("gain", 30))
+        if hush := getattr(rx, "hush", None): hush(LONG_S + 5)                   # the scanner had the screen stand still for `seconds` only
+        t0 = time.time(); parts = record(rx, code, LONG_S, MIN_S)
+        return parts and dict(parts=parts, fs=fs, fc=fc, key=None, chans=[c], ts=t0)
     fs, code = rates[0]; fc_want, chans = next_window(state)
     e = state["windows"].setdefault(f"{fc_want:g}", {}); e["ts"] = time.time()
     fc = rx.tune(fc_want); rx.capture_iq(None, code, 4096)                      # (sets the rate, so the level is measured as recorded)
     e["gain"] = set_level(rx, code, e.get("gain", 30))
-    t0 = time.time(); parts = []
-    for x, raw in rx.stream(None, code, max(seconds, MIN_S)):
-        parts.append(np.array(raw) if raw is not None and raw.dtype == np.uint8 else x.astype(np.complex64))
-    return dict(parts=parts, fs=fs, fc=fc, key=f"{fc_want:g}", chans=chans, ts=t0)
+    t0 = time.time(); parts = record(rx, code, max(seconds, MIN_S), MIN_S)
+    return parts and dict(parts=parts, fs=fs, fc=fc, key=f"{fc_want:g}", chans=chans, ts=t0)
+
+
+def next_long(state):
+    """The weak station whose text was looked at longest ago, or None."""
+    known = state.get("decoded", {}).get("weak", []); L = state.setdefault("long", {})
+    if not known: return None
+    c = min(known, key=lambda k: L.get(f"{k:.1f}", {}).get("ts", 0)); L.setdefault(f"{c:.1f}", {})["ts"] = time.time(); return c
 
 
 # ---- HD Radio ----
@@ -163,7 +190,7 @@ def item(mhz, r, hd=None, snr=None, ts=None, weak=False):
         F["HD Radio"] = ", ".join(f"HD{n}" + (f" {p['type']}" if p.get("type") else "") for n, p in sorted(hd["programs"].items()))
         F.update({f"HD{n} now": now_line(p) for n, p in sorted(hd["programs"].items()) if n > 1})
         F["Alert"] = hd.get("alert")
-    if weak and not hd: F["Reception"] = "Too weak for its name and song"
+    if weak and not hd: F["Reception"] = "Weak: put together from repeats" + ("" if r.get("whole") else ", the text partly" if r.get("text") else ", the text not yet")
     title = call or name or f"FM {f}"
     if call and name and call not in name.upper(): title = f"{call} {name}"
     return dict(kind="station", ts=ts or time.time(), freq_mhz=round(mhz, 3), id=f, model=title, title=title, line=now_line(song) or r.get("text") or (hd or {}).get("message"),
@@ -178,8 +205,8 @@ def decode(cap, state):
     x = np.concatenate([to_iq(p) for p in cap["parts"][:max(1, int(np.ceil(1.2 * fs / len(cap["parts"][0]))))]])
     look = rds.Channelizer(fs, {c: (o, FS_RDS, WEAK_HALF, 15e3) for c, o in off.items()}).feed(x)
     db = {c: rds.pilot_db(rds.Discriminator(FS_RDS)(z), FS_RDS) for c, z in look.items()}; on = {c: q for c, q in db.items() if q >= PILOT_RDS}
-    on.update(sorted(((c, q) for c, q in db.items() if PILOT_MIN <= q < PILOT_RDS), key=lambda kv: -kv[1])[:MAX_WEAK])
-    out = []; hd_on = {c for c, q in on.items() if q >= PILOT_HD} if nrsc5() and US else set()
+    on.update(sorted(((c, q) for c, q in db.items() if (PILOT_MIN if cap["key"] else -99) <= q < PILOT_RDS), key=lambda kv: -kv[1])[:MAX_WEAK])
+    out = []; hd_on = {c for c, q in on.items() if q >= PILOT_HD} if nrsc5() and US and cap["key"] else set()
     if on:
         want = {c: (off[c], FS_RDS, 95e3, 20e3) for c, q in on.items() if q >= PILOT_RDS}
         want.update({("weak", c): (off[c], FS_RDS, WEAK_HALF, 15e3) for c in on})
@@ -198,19 +225,40 @@ def decode(cap, state):
             if f.get("pi") or hd: out.append(item(c, f, hd, on[c], cap["ts"], weak))
         out = [o for o in out if not any(o is not q and o["fields"].get("PI code") and o["fields"]["PI code"] == q["fields"].get("PI code")      # a strong station also
                                          and o["snr"] < q["snr"] and abs(o["freq_mhz"] - q["freq_mhz"]) < 0.25 for q in out)]                    # comes through next door
-    state.setdefault("windows", {}).setdefault(cap["key"], {}).update(ts=cap["ts"], n=len(on), decoded=len(out))
+    known = {round(o["freq_mhz"], 1): "Reception" in o["fields"] for o in out}
+    state["weak"] = sorted({c for c in state.get("weak", []) if known.get(c, True)} | {c for c, w in known.items() if w})
+    if cap["key"]: state.setdefault("windows", {}).setdefault(cap["key"], {}).update(ts=cap["ts"], n=len(on), decoded=len(out))
     state.setdefault("pilots", {}).update({f"{c:.1f}": round(q, 1) for c, q in db.items()})
     best = ", ".join(f"{c:.1f} {q:.0f} dB" for c, q in sorted(db.items(), key=lambda kv: -kv[1])[:3])
     log.info("radio %.1f MHz: %d station(s) heard, %d identified: %s (strongest pilots: %s)", fc, len(on), len(out), ", ".join(f"{o['id']} {o['title']}" for o in out) or "-", best)
     return out
 
 
+def listed(c):
+    """PI codes of the stations on this channel -> call sign, or None where two of them share a code."""
+    out = {}
+    for call in fmlist.calls(c) if US else ():
+        for pi in set(rds.pi_codes(call)): out[pi] = call if pi not in out else None        # (both of its codes can be the same one)
+    return out
+
+
 def weak_fields(c, mpx, ts):
-    """The call sign of a station too weak for the rest, from this recording and the earlier ones."""
-    w, t0 = _weak.get(c, (None, 0))
-    if w is None or not 0 <= ts - t0 < WEAK_KEEP_S: w = rds.Weak(); _weak[c] = (w, ts)
-    pi = w.feed(mpx, FS_RDS).pi
-    return dict(pi=f"{pi:04X}", **({"call": rds.callsign(pi)} if US and rds.callsign(pi) else {})) if pi is not None else {}
+    """What a station too weak for the ordinary decoder says, from this recording and the earlier ones."""
+    e = _weak.get(c)
+    if e is None or not 0 <= ts - e["t0"] < WEAK_KEEP_S: e = _weak[c] = dict(w=rds.Weak(), rep=None, t0=ts, t=ts)
+    calls = listed(c); soft = rds.soft_bits(mpx, FS_RDS)
+    if e["rep"] is None or not rds.Weak.has(soft, e["rep"].pi):
+        pi = e["w"].add(soft).best(calls)
+        if pi is None: return {}
+        if e["rep"] is None or e["rep"].pi != pi: e["rep"] = rds.Repeats(pi)
+    rep = e["rep"]
+    if ts - e["t"] > TEXT_KEEP_S: rep.new_text()
+    e["t"] = ts + len(mpx) / FS_RDS
+    if rds.Weak.has(soft, rep.pi): rep.feed(soft)
+    call = (calls.get(rep.pi) or rds.callsign(rep.pi)) if US else None; names, t = rep.names, rep.text
+    f = dict(pi=f"{rep.pi:04X}", call=call, names=names, text=t and t[0], whole=bool(t and t[1]))
+    if rep.pty is not None and names: f["pty"] = (rds.PTY_US if US else rds.PTY_EU)[rep.pty]
+    return {k: v for k, v in f.items() if v}
 
 
 def rds_iq(p):
