@@ -80,23 +80,33 @@ def set_level(rx, code, start):
     rx.set_gain(g); return g
 
 
-def record(rx, code, seconds, need, off=None):
-    """I/Q for this long, or None if someone wanted the receiver before `need` seconds of it. `off`: keep only the station this
-    many Hz from the centre, at FS_RDS (int16, 64 to a step of the converter)."""
-    one = None if off is None else rds.Channelizer(rx.caps.rates[code], {0: (off, FS_RDS, 95e3, 20e3)})
+class Narrow:
+    """One weak station out of a wide recording, as far as it can be worked out while recording. Doing it all at the end took ten
+    seconds of a core and a gigabyte at once, enough to make a Pi's weak power supply dip."""
+    def __init__(self, fs, off):
+        self.ch = rds.Channelizer(fs, {0: (off, FS_RDS, WEAK_HALF, 15e3)}); self.fm = rds.Discriminator(FS_RDS); self.car = rds.Carrier(FS_RDS); self.first = np.zeros(0, np.float32); self.n = 0
+
+    def feed(self, x):
+        m = self.fm(self.ch.feed(x)[0]); self.car.feed(m); self.n += len(m)
+        if len(self.first) < FS_RDS: self.first = np.concatenate([self.first, m])
+
+
+def record(rx, code, seconds, need, into=None):
+    """I/Q for this long, or None if someone wanted the receiver before `need` seconds of it. `into`: goes there instead (into.feed)."""
     fs = rx.caps.rates[code]; parts = []; n = 0; look = 1.0; wanted = getattr(rx, "wanted", None); src = rx.stream(None, code, seconds)
     try:
         for x, raw in src:
-            if one:
-                if len(y := one.feed(x)[0]): parts.append(np.clip(y.view(np.float32) * 64, -32767, 32767).astype(np.int16).reshape(-1, 2))
+            if into: into.feed(x)
             else: parts.append(np.array(raw) if raw is not None and raw.dtype == np.uint8 else x.astype(np.complex64))
             n += len(x)
             if n / fs >= look:
                 look += 1.0
-                if wanted and wanted(): return parts if n / fs >= need else None
+                if wanted and wanted():
+                    if n / fs < need: return None
+                    break
     finally:
         if hasattr(src, "close"): src.close()
-    return parts
+    return into or parts
 
 
 def listen(rx, band, seconds, state=None):
@@ -109,8 +119,8 @@ def listen(rx, band, seconds, state=None):
         # beside the station: the dongle's spike in the middle, and at 250 kS/s whatever folds in, cost it 5 dB
         fs, code = near[0]; fc = rx.tune(round(c + LONG_OFF / 1e6, 3)); rx.capture_iq(None, code, 4096); L = state["long"][f"{c:.1f}"]; L["gain"] = set_level(rx, code, L.get("gain", 30))
         if hush := getattr(rx, "hush", None): hush(LONG_S + 5)                   # the scanner had the screen stand still for `seconds` only
-        t0 = time.time(); parts = record(rx, code, LONG_S, MIN_S, (c - fc) * 1e6)
-        return parts and dict(parts=parts, fs=FS_RDS, fc=c, key=None, chans=[c], ts=t0)
+        t0 = time.time(); one = record(rx, code, LONG_S, MIN_S, Narrow(fs, (c - fc) * 1e6))
+        return one and dict(one=c, soft=one.car.bits(), db=rds.pilot_db(one.first, FS_RDS), secs=one.n / FS_RDS, ts=t0)
     fs, code = rates[0]; fc_want, chans = next_window(state)
     e = state["windows"].setdefault(f"{fc_want:g}", {}); e["ts"] = time.time()
     fc = rx.tune(fc_want); rx.capture_iq(None, code, 4096)                      # (sets the rate, so the level is measured as recorded)
@@ -208,14 +218,16 @@ def item(mhz, r, hd=None, snr=None, ts=None, weak=False):
 
 def decode(cap, state):
     """A recording from listen() -> decoded items. Runs in the decoder process."""
+    if "one" in cap:
+        c = cap["one"]; f = weak_fields(c, cap["soft"], cap["ts"], cap["secs"]); return found([item(c, f, None, cap["db"], cap["ts"], True)] if f else [], {c: cap["db"]}, 1, c, None, cap["ts"], state)
     fs, fc = cap["fs"], cap["fc"]; off = {c: (c - fc) * 1e6 for c in cap["chans"]}
-    to_iq = lambda p: rds_iq(p) if p.dtype == np.uint8 else p.astype(np.float32).reshape(-1).view(np.complex64) if p.dtype == np.int16 else p
+    to_iq = lambda p: rds_iq(p) if p.dtype == np.uint8 else p
     # a second first: which channels hold a station
     x = np.concatenate([to_iq(p) for p in cap["parts"][:max(1, int(np.ceil(1.2 * fs / len(cap["parts"][0]))))]])
     look = rds.Channelizer(fs, {c: (o, FS_RDS, WEAK_HALF, 15e3) for c, o in off.items()}).feed(x)
     db = {c: rds.pilot_db(rds.Discriminator(FS_RDS)(z), FS_RDS) for c, z in look.items()}; on = {c: q for c, q in db.items() if q >= PILOT_RDS}
-    on.update(sorted(((c, q) for c, q in db.items() if (PILOT_MIN if cap["key"] else -99) <= q < PILOT_RDS), key=lambda kv: -kv[1])[:MAX_WEAK])
-    out = []; hd_on = {c for c, q in on.items() if q >= PILOT_HD} if nrsc5() and US and cap["key"] else set()
+    on.update(sorted(((c, q) for c, q in db.items() if PILOT_MIN <= q < PILOT_RDS), key=lambda kv: -kv[1])[:MAX_WEAK])
+    out = []; hd_on = {c for c, q in on.items() if q >= PILOT_HD} if nrsc5() and US else set()
     if on:
         want = {c: (off[c], FS_RDS, 95e3, 20e3) for c, q in on.items() if q >= PILOT_RDS}
         want.update({("weak", c): (off[c], FS_RDS, WEAK_HALF, 15e3) for c in on})
@@ -229,17 +241,22 @@ def decode(cap, state):
                 if c in H: H[c].append(y[("hd", c)])
         for c in on:
             f = R[c].station.fields() if c in R else {}; m = np.concatenate(M.pop(c)) if M[c] else np.zeros(0, np.float32); weak = False
-            if not f.get("pi"): f = weak_fields(c, m, cap["ts"]); weak = bool(f)
+            if not f.get("pi"): f = weak_fields(c, rds.soft_bits(m, FS_RDS), cap["ts"], len(m) / FS_RDS); weak = bool(f)
             hd = hd_decode(np.concatenate(H.pop(c))) if c in H else None
             if f.get("pi") or hd: out.append(item(c, f, hd, on[c], cap["ts"], weak))
         out = [o for o in out if not any(o is not q and o["fields"].get("PI code") and o["fields"]["PI code"] == q["fields"].get("PI code")      # a strong station also
                                          and o["snr"] < q["snr"] and abs(o["freq_mhz"] - q["freq_mhz"]) < 0.25 for q in out)]                    # comes through next door
+    return found(out, db, len(on), fc, cap["key"], cap["ts"], state)
+
+
+def found(out, db, heard, fc, key, ts, state):
+    """Keep what the next recordings are chosen by, and log it. `db`: pilots, `key`: the part of the band, if it was one."""
     known = {round(o["freq_mhz"], 1): "Reception" in o["fields"] for o in out}
     state["weak"] = sorted({c for c in state.get("weak", []) if known.get(c, True)} | {c for c, w in known.items() if w})
-    if cap["key"]: state.setdefault("windows", {}).setdefault(cap["key"], {}).update(ts=cap["ts"], n=len(on), decoded=len(out))
+    if key: state.setdefault("windows", {}).setdefault(key, {}).update(ts=ts, n=heard, decoded=len(out))
     state.setdefault("pilots", {}).update({f"{c:.1f}": round(q, 1) for c, q in db.items()})
     best = ", ".join(f"{c:.1f} {q:.0f} dB" for c, q in sorted(db.items(), key=lambda kv: -kv[1])[:3])
-    log.info("radio %.1f MHz: %d station(s) heard, %d identified: %s (strongest pilots: %s)", fc, len(on), len(out), ", ".join(f"{o['id']} {o['title']}" for o in out) or "-", best)
+    log.info("radio %.1f MHz: %d station(s) heard, %d identified: %s (strongest pilots: %s)", fc, heard, len(out), ", ".join(f"{o['id']} {o['title']}" for o in out) or "-", best)
     return out
 
 
@@ -251,18 +268,18 @@ def listed(c):
     return out
 
 
-def weak_fields(c, mpx, ts):
+def weak_fields(c, soft, ts, secs):
     """What a station too weak for the ordinary decoder says, from this recording and the earlier ones."""
     e = _weak.get(c)
     if e is None or not 0 <= ts - e["t0"] < WEAK_KEEP_S: e = _weak[c] = dict(w=rds.Weak(), rep=None, t0=ts, t=ts)
-    calls = listed(c); soft = rds.soft_bits(mpx, FS_RDS)
+    calls = listed(c)
     if e["rep"] is None or not rds.Weak.has(soft, e["rep"].pi):
         pi = e["w"].add(soft).best(calls)
         if pi is None: return {}
         if e["rep"] is None or e["rep"].pi != pi: e["rep"] = rds.Repeats(pi)
     rep = e["rep"]
     if ts - e["t"] > TEXT_KEEP_S: rep.new_text()
-    e["t"] = ts + len(mpx) / FS_RDS
+    e["t"] = ts + secs
     if rds.Weak.has(soft, rep.pi): rep.feed(soft)
     call = (calls.get(rep.pi) or rds.callsign(rep.pi)) if US else None; names, t = rep.names, rep.text
     f = dict(pi=f"{rep.pi:04X}", call=call, names=names, text=t and t[0], whole=bool(t and t[1]))
