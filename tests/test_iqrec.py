@@ -132,3 +132,49 @@ def test_a_recording_goes_through_the_scanner_to_the_demodulator(tmp_path, monke
     S = iqdemod.load(str(tmp_path), q["id"]); assert iqdemod.pick(S) and len(S["segs"]) == res["captures"]
     w.rx.caps.features = set()
     with pytest.raises(RuntimeError): w.run_iq(q)
+
+
+class FakeSpi:
+    """The board's end of the SPI link: `stream` in blocks, some of them damaged on the way."""
+    def __init__(self, stream, size, damage=()):
+        import spilink
+        self.early = False; self.hz = spilink.SPEEDS[0]; self.bad = 0; self.closed = False; self.slower = lambda: spilink.Link.slower(self); self.close = lambda: setattr(self, "closed", True)
+        self.blocks = []
+        for q, at in enumerate(range(0, len(stream), size)):
+            b = stream[at:at + size]; raw = struct.pack("<4sIII16x", b"SPB1", q, len(b), 0x31425053 ^ q ^ len(b) ^ 0x5A5AA5A5) + b
+            self.blocks.append(spilink.parse((b"\0" if q in damage else b"") + raw + bytes(spilink.BLOCK)))
+    def start(self): self.bad = 0
+    def block(self, timeout):
+        if not self.blocks: return None
+        b = self.blocks.pop(0)
+        if b is None: self.bad += 1; return b""
+        return b[1]
+
+
+def split_port(n, damage=()):
+    p = Port([(k * 128, np.full((128, 2), k, np.int8)) for k in range(n)]); nl = p.data.index(b"\n") + 1; end = p.data.index(b"RECEND")
+    spi = FakeSpi(p.data[nl:end], 700, damage); p.data = p.data[:nl] + p.data[end:]
+    return p, spi
+
+
+def test_frames_come_over_spi_while_the_replies_stay_on_usb():
+    p, spi = split_port(20)
+    _, fr, end = espsdr.rec_run(SimpleNamespace(s=p, spi=spi), 50, 4, 6, raw=True)
+    assert p.sent == b"REC 50 4 60 8 0 1\n" and [f[0] for f in fr] == [128 * k for k in range(20)] and end["bad_blocks"] == end["bad_frames"] == 0
+    p, spi = split_port(20, damage={2}); got = {f[0] for f in espsdr.rec_run(SimpleNamespace(s=p, spi=spi), 50, 4, 6, raw=True)[1]}
+    assert 128 * 19 in got and 128 * 5 not in got and len(got) >= 14           # only what the damaged block held, and a neighbour or two
+
+
+def test_a_damaged_recording_slows_the_link_down_and_the_last_step_is_usb():
+    import spilink
+    for hz, after in ((spilink.SPEEDS[0], spilink.SPEEDS[1]), (spilink.SPEEDS[-1], None)):
+        p, spi = split_port(20, damage={2}); spi.hz = hz
+        rx = SimpleNamespace(d=SimpleNamespace(s=p, spi=spi), P=esp_sdr.PROFILES["esp32c5"], cand=SimpleNamespace(address="/"))
+        info = esp_sdr.EspSdrReceiver.record(rx, 4, 0.05)[1]
+        assert info["lost"] > 64 and (spi.hz == after if after else rx.d.spi is None and spi.closed)
+
+
+def test_spi_blocks_are_checked():
+    import spilink
+    raw = struct.pack("<4sIII16x", b"SPB1", 7, 3, 0x31425053 ^ 7 ^ 3 ^ 0x5A5AA5A5) + b"abc" + bytes(100)
+    assert spilink.parse(raw) == (7, b"abc") and spilink.parse(b"\x01" + raw[1:]) is None and spilink.parse(raw[:4] + b"\x08" + raw[5:]) is None and spilink.parse(bytes(64)) is None

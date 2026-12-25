@@ -384,6 +384,14 @@ class EspSdrReceiver(Receiver):
                          max_iq=16380, iq_seconds=P["iq_seconds"], xtal=P["xtal"], features=feats, chip=P["chip"])
         try: self.transport = self.d.cmd("TRANSPORT?")
         except Exception: self.transport = ""
+        if "SPI" in self.fw_caps:                              # wired for recordings? (docs/esp32-spi.md)
+            import spilink
+            try: self.d.spi = spilink.find(self.d, lambda m: print(f"{cand.address}: {m}", flush=True))
+            except Exception as e:
+                print(f"{cand.address}: SPI not used: {e}", flush=True)
+                try: self.d.sync()
+                except Exception: pass
+            if self.d.spi: self.transport += f" + {self.d.spi}"
         self.modem = EspModem(self) if "wifi_survey" in feats else None
 
     # -- control --
@@ -462,7 +470,7 @@ class EspSdrReceiver(Receiver):
 
     def record(self, rate, seconds, squelch_db=6, keep_going=None, max_samples=16_000_000, bits=8, burst_us=0, on_frame=None):
         """The board drops the silence itself (REC, ESP-SDR docs/recorder.md): whatever is left has to fit through USB, about
-        1 MB/s, with its 8 MB of memory taking up the peaks."""
+        1 MB/s, or through SPI where that is wired, with its 8 MB of memory taking up the peaks."""
         from espsdr import rec_run
         if rate not in REC_RATES: raise ValueError("can't record without gaps at that rate: 20 million samples a second at most")
         if burst_us and "gapfree4" not in self.caps.features: raise ValueError("cutting bursts short needs the current ESP32-C5 firmware")
@@ -486,6 +494,8 @@ class EspSdrReceiver(Receiver):
             try: time.sleep(0.5); self.d.sync()
             except Exception: pass
             raise
+        spi = getattr(self.d, "spi", None)
+        if spi and (end["bad_blocks"] or end["bad_frames"]) and not spi.slower(): spi.close(); self.d.spi = None      # back to USB
         if end["status"] != "ok" and not frames and not st["n"]: raise RuntimeError(f"the board stopped recording ({end['status']} {end['detail']})")
         fs = self.P["rates"][rate]
         lost = end["lost"] + max(0, end["kept"] - st["n"])          # what the board couldn't store, and what didn't arrive whole
