@@ -9,7 +9,7 @@ import aircraft
 import antennas
 import channels
 import unknowns
-import decoded
+import decoded, nearby
 
 DB_PATH = os.environ.get("AIRSCAN_DB", os.path.expanduser("~/air-scanner/data/airscan.db"))
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -247,6 +247,7 @@ def decoded_page(t0, t1, band=None, kind=None, trail=False):
             T = decoded.trails(c, k, max(t0, t1 - 1800), t1)
             for e in L:
                 if e["kind"] == k: e["trail"] = T.get(e["id"], [])
+        if kind in (None, nearby.KIND) and band in (None, nearby.BAND): L += nearby.items(c, t0, t1)
         strikes = decoded.times(c, "lightning", t0, t1) if kind in (None, "lightning") else []
     finally: c.close()
     n = {k: sum(e["kind"] == k for e in L) for k in decoded.KINDS}

@@ -65,10 +65,13 @@ def _settings_schema(profile, gain_max=None):
                    help="Raw I/Q captured while the modem decodes, on a busy channel: bursts get matched to the frames (and senders) the modem decoded; the rest are left over. 0 turns it off."),
               dict(key="label_every", label="Labelled run every N sweeps", type="number", default=2, min=1, max=50, help="Between surveys."),
               dict(key="zsurvey_every_s", label="Zigbee / Thread survey every (s)", type="number", default=300, min=0, max=3600,
-                   help="The C5's own 802.15.4 receiver listens on channels 11-26 in turn, receive-only (no ACKs, no beacon requests): Zigbee and Thread networks, PAN IDs, device addresses, signal. Runs when 2.4 GHz is assigned here. 0 turns it off."),
+                   help="The C5's own 802.15.4 receiver listens on channels 11-26 in turn, receive-only (no ACKs, no beacon requests): Zigbee and Thread networks, PAN IDs, device addresses, signal. 0 turns it off."),
               dict(key="zsurvey_ms", label="Zigbee survey time per channel (ms)", type="number", default=400, min=20, max=3000, help="16 channels x this = one pass."),
               dict(key="zsurvey_focus_ms", label="Extra listen on active Zigbee channels (ms)", type="number", default=2000, min=0, max=5000,
                    help="802.15.4 traffic is sparse: after each pass, listen this long on up to 3 channels where frames were heard in the last 6 h."),
+              dict(key="near_every_s", label="Bluetooth and Zigbee listen every (s)", type="number", default=60, min=0, max=3600,
+                   help="A short recording of 8 MHz of the 2.4 GHz band without gaps, read for what the Pi's Bluetooth chip can't tell: connections, classic Bluetooth, who asks whom, exact timing, Zigbee and Thread frames. Its sweeps wait meanwhile. 0 turns it off."),
+              dict(key="near_s", label="Length of each such listen (s)", type="number", default=2, min=1, max=5, help="Longer catches more, and gives the Pi more to work through."),
               dict(key="raw_every", label="Raw I/Q captures per sweep", type="number", default=3, min=0, max=10,
                    help="Packet-decoder captures (~70 ms each over native USB). 5 GHz busy channels first, plus 2.4 GHz BLE / Wi-Fi / 802.15.4 when 2.4 GHz is here. Skipped while the Pi's decoder is still busy. 0 turns them off.")]
     else:
@@ -552,9 +555,9 @@ class EspSdrReceiver(Receiver):
 
 # ---- the ESP32-C5 modem layer: the chip's own Wi-Fi and 802.15.4 receivers, time-shared with the sweeps ----
 MODEM_DEFAULTS = dict(survey_every_s=120, survey_ms=250, label_caps=8, label_every=2, zsurvey_every_s=300, zsurvey_ms=400,
-                      zsurvey_focus_ms=2000)
+                      zsurvey_focus_ms=2000, near_every_s=60, near_s=2)
 MODEM_LIMITS = dict(survey_every_s=(0, 3600), survey_ms=(50, 2000), label_caps=(0, 30), label_every=(1, 50),
-                    zsurvey_every_s=(0, 3600), zsurvey_ms=(20, 3000), zsurvey_focus_ms=(0, 5000))
+                    zsurvey_every_s=(0, 3600), zsurvey_ms=(20, 3000), zsurvey_focus_ms=(0, 5000), near_every_s=(0, 3600), near_s=(1, 5))
 
 
 def _jsonable(o):
@@ -580,13 +583,26 @@ def _label_store(run, device, db_path):
         c.close()
 
 
+def _near_store(stretches, ref, fs, fc, ts, seconds, lost, device, db_path):
+    """Runs in the decoder process: read a 2.4 GHz recording for Bluetooth and 802.15.4 and add it to the devices nearby."""
+    import air24, iqrec, nearby
+    t0 = time.time(); S = iqrec.merge(stretches); r = iqrec.cplx(ref); dc = complex(r.mean()); D = iqrec.dc_of(S, dc)
+    c = sqlite3.connect(db_path, timeout=30)
+    try:
+        nearby.table(c); chans = [f for f in range(2402, 2481) if abs(f - fc) <= fs / 2e6 - 0.6]
+        F = air24.scan(((at, iqrec.cplx(iq) - D[i]) for i, (at, iq) in enumerate(S)), fs, fc, air24.noise_of(r - dc, fs, fc, chans), nearby.known_links(c, ts))
+        nearby.store_recording(c, air24.summarise(F, seconds), ts, device, fc, seconds, lost, round(time.time() - t0, 2))
+    finally:
+        c.close()
+
+
 class EspModem:
     """SURVEY (Wi-Fi), ZSURVEY (802.15.4) and labelled CAPSNIFF runs. Results go to modem_survey / modem_zsurvey /
     modem_label, which web.py uses to confirm detections ("radio ✓") and list networks."""
     def __init__(self, rx):
         self.rx = rx; self.cfg = dict(MODEM_DEFAULTS)
         self.state = dict(last_survey=float("-inf"), last_zsurvey=float("-inf"),   # monotonic clock
-                           busy=[], label_i=0, n=0, zrot=0)
+                           busy=[], label_i=0, n=0, zrot=0, last_near=float("-inf"), near_i=0)
 
     def configure(self, settings):
         for k, (lo, hi) in MODEM_LIMITS.items():
@@ -601,9 +617,12 @@ class EspModem:
         S["n"] += 1
         if C["survey_every_s"] and time.monotonic() - S["last_survey"] >= C["survey_every_s"]:
             self.survey(ctx); return ("survey", False)
-        if ("z154_survey" in self.rx.caps.features and "wifi" in ctx.bands and C["zsurvey_every_s"]
+        if ("z154_survey" in self.rx.caps.features and C["zsurvey_every_s"]
                 and time.monotonic() - S["last_zsurvey"] >= C["zsurvey_every_s"]):
             self.zsurvey(ctx); return ("zsurvey", False)
+        if ("gapfree4" in self.rx.caps.features and C["near_every_s"] and time.monotonic() - S["last_near"] >= C["near_every_s"]
+                and ctx.pending() < 2 and not ctx.wanted()):
+            self.near(ctx); return ("near", False)
         if C["label_caps"] and S["n"] % C["label_every"] == 0 and self.label(ctx):
             return ("label", True)                 # a labelled run replaces that cycle's plain raw captures
         return None
@@ -642,9 +661,24 @@ class EspModem:
         ts = time.time()
         ctx.db.executemany("INSERT OR REPLACE INTO modem_zsurvey VALUES (?,?,?,?)", [(c.get("ts", ts), c["channel"], json.dumps(c), ctx.device) for c in res])
         ctx.db.commit()
+        import nearby
+        nearby.store(ctx.db, nearby.from_zsurvey(res), ts, "radio")
         self.state["last_zsurvey"] = time.monotonic()
         ctx.log.info("802.15.4 survey: %d channels, %d frames, %.1f s; busiest %s", len(res), sum(c.get("n", 0) for c in res), ts - t0,
                      sorted(((c.get("n", 0), c["channel"]) for c in res), reverse=True)[:3])
+
+    def near(self, ctx):
+        """Two seconds of 8 MHz around the Bluetooth advertising channels, or now and then another part of the band."""
+        import air24
+        S, rx = self.state, self.rx; S["last_near"] = time.monotonic(); fc = air24.next_window(S["near_i"]); S["near_i"] += 1
+        code = next(k for k, v in rx.P["rates"].items() if v == 8e6)
+        try:
+            rx.set_bandwidth(rx.P["bw_min"]); rx.tune(fc)
+            ref, _ = rx.record(code, 0.02, 0, bits=4)
+            if not ref: return
+            fr, info = rx.record(code, self.cfg["near_s"], 6, lambda: not ctx.wanted(), bits=4)
+        finally: rx.set_bandwidth(rx.P["bw_max"])
+        ctx.submit(_near_store, fr, np.concatenate([x for _, x in ref]), info["fs"], fc, info["ts"], info["samples"] / info["fs"], info["lost"], ctx.device, ctx.db_path)
 
     def label(self, ctx):
         import modem
