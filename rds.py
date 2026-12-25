@@ -353,7 +353,7 @@ class Repeats:
     SAME = 5.0                                             # head start (as a log likelihood) of "the same name again" over "another one"
 
     def __init__(self, pi):
-        self.pi = pi; self.prior = np.full(1024, 1 / 1024.0); self.pty = None; self.shown = []; self.texts = []; self.fed = 0; self.new_text()
+        self.pi = pi; self.prior = np.full(1024, 1 / 1024.0); self.pty = None; self.types = np.zeros(64); self.shown = []; self.texts = []; self.fed = 0; self.new_text()
 
     def new_text(self):
         """Some time went by: the next recording may find another text. (One seen before is recognised.)"""
@@ -400,7 +400,8 @@ class Repeats:
         up = np.tanh(np.clip(k * m, -20, 20)); up_b = up * a[-1]; up_end = np.r_[up[1:], 0]
         xb = k * X[:, 26:53] * up_b[:, None]; same = _WORD >> 5 & 63                    # TP and PTY: the same in every group
         L = xb[:150] @ _codes("B").T; L -= L.max(1, keepdims=True)
-        t = int(np.argmax([_lse(L[:, same == j]).sum() for j in range(64)])); W = _WORD[same == t]; self.pty = t & 31
+        self.types = self.types / 2 + [_lse(L[:, same == j]).sum() for j in range(64)]         # (halved: programmes change, over a few recordings)
+        t = int(np.argmax(self.types)); W = _WORD[same == t]; y = self.types.reshape(2, 32).max(0); self.pty = t & 31 if y[t & 31] - np.delete(y, t & 31).max() > 5 else None
         L = xb @ _codes("B")[W].T; L -= L.max(1, keepdims=True)
         P = self._pieces(L); ty, low = _TYPE[W], _LOW[W]; u = P * _codes("B")[W, -1] * up_b[:, None]
         w = np.stack([P[:, (ty >> 1 == 0) & (low & 3 == j)].sum(1) for j in range(4)]) * up_end; self._shown(k * w, X[:, 78:105])

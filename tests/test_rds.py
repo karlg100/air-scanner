@@ -8,6 +8,12 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import rds
 from receivers import fmlist, radio
 
+@pytest.fixture(autouse=True)
+def nothing_kept(tmp_path, monkeypatch):
+    """What's collected on weak stations stays inside the test."""
+    monkeypatch.setattr(radio, "_kept", lambda: str(tmp_path / "fm-weak.pickle")); monkeypatch.setattr(radio, "_kept_at", [None]); monkeypatch.setattr(radio, "_weak", {})
+
+
 PI = 0x54A8 + 0 * 676 + 1 * 26 + 2                 # WABC
 
 
@@ -165,6 +171,22 @@ def test_stations_without_a_name_get_long_turns_too(monkeypatch):
     t = [1e9]; monkeypatch.setattr(radio.time, "time", lambda: t[0]); st = dict(decoded=dict(weak=[89.7, 101.1], pilots={"89.7": 14, "99.5": 8, "88.1": -9, "104.5": 30})); got = []
     for _ in range(16): got.append(radio.next_long(st)); t[0] += 300
     assert set(got) == {89.7, 101.1, 99.5} and 1 <= got[4:].count(99.5) <= 3 and radio.next_long({}) is None
+
+
+def test_a_restart_keeps_what_was_collected(monkeypatch):
+    soft = rds.soft_bits(weak(station_bits(repeat=9), 0.8), 240e3); a = radio.weak_fields(88.3, soft, 1e6, 12); assert a["call"] == "WABC"
+    radio.weak_fields(88.3, soft, 1e6 + radio.KEEP_EVERY_S, 12); before = radio._weak[88.3]
+    for late, kept in ((3600, True), (radio.WEAK_KEEP_S + 1, False)):
+        monkeypatch.setattr(radio, "_weak", {}); monkeypatch.setattr(radio, "_kept_at", [None]); radio.weak_fields(88.3, soft, 1e6 + late, 12)
+        assert (radio._weak[88.3]["t0"] == 1e6) is kept and (radio._weak[88.3]["rep"].fed == before["rep"].fed + 1) is kept
+    open(radio._kept(), "wb").write(b"cut off"); monkeypatch.setattr(radio, "_weak", {}); monkeypatch.setattr(radio, "_kept_at", [None])
+    assert radio.weak_fields(88.3, soft, 2e6, 12)["call"] == "WABC"
+
+
+def test_programme_type_only_when_certain():
+    bits = station_bits(repeat=9); R = rds.Repeats(PI).feed(rds.soft_bits(weak(bits, 0.6), 240e3)); assert rds.PTY_US[R.pty] == "Jazz"
+    for i in range(8):
+        R = rds.Repeats(PI).feed(rds.soft_bits(weak(bits, 1.15, i), 240e3)); assert R.pty in (None, 14)
 
 
 def test_a_station_that_never_answers_gets_fewer_turns(monkeypatch):
