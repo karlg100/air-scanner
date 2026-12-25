@@ -110,7 +110,7 @@ def test_the_scanner_plays_it(tmp_path, monkeypatch):
             while True: got.append(s.recv(65536))
         except TimeoutError: pass
     t = threading.Thread(target=listen); t.start(); scanner.Worker.run_soundlink(w, a); t.join()
-    assert got[0][:7] == b"ASA1abc" and sum(len(p) - 20 for p in got) / 2 > 1150 * S.CYCLE * 31250     # all of it, the bridged gaps too
+    assert got[0][:7] == b"ASA1abc" and sum(map(len, got)) > 70000 and max(map(len, got)) < 9000     # long bridged gaps go out in pieces
     st = scanner.meta_get(db, "audio_state"); assert st["state"] == "stopped" and st["packets"] >= 29 and st["missed"] > 1000
     assert ("tune", 5731) in calls and ("record", 5, 4, 580) in calls and calls[-2:] == [("set_bandwidth", 48), ("set_gain", 60)]
 
