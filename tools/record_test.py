@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Check an ESP32-C5's gap-free recorder on the board: record_test.py PORT [--out DIR] [--steps usb,gap,view,link,wide,modem,memory]
+"""Check an ESP32-C5's gap-free recorder on the board: record_test.py PORT [--out DIR] [--steps usb,gap,view,link,four,wide,modem,memory]
 
 usb    the USB port's real speed, three ways of writing
 gap    recordings with no squelch at 4, 8 and 10 MS/s: any lost sample is reported by the board and seen in the numbering
 view   the recorder's spectrum against an ordinary CAP16 capture's
 link   the 5.73 GHz speaker link at 8 MS/s with a squelch: burst spacing across a few seconds
+four   4-bit samples: no squelch at 4, 8 and 10 MS/s, the spectrum against CAP16, and the link
 wide   20 MS/s with a squelch
 modem  the other commands still work afterwards (SPEC, CAP16, SURVEY)
 memory free memory after each of three surveys and recordings: it has to settle
@@ -25,12 +26,12 @@ def psd(x, n=256):
 
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument("port"); ap.add_argument("--out", default="/tmp/record_test")
-    ap.add_argument("--steps", default="usb,gap,view,link,wide,modem,memory"); ap.add_argument("--mhz", type=int, default=5731)
+    ap.add_argument("--steps", default="usb,gap,view,link,four,wide,modem,memory"); ap.add_argument("--mhz", type=int, default=5731)
     a = ap.parse_args(); os.makedirs(a.out, exist_ok=True)
     d = ESPSDR(a.port)
     def say(step, **k): print(json.dumps(dict(step=step, **k)), flush=True)
-    def rec(name, ms, rate, sq, save=False):
-        h, fr, e = rec_run(d, ms, rate, sq)
+    def rec(name, ms, rate, sq, save=False, bits=8):
+        h, fr, e = rec_run(d, ms, rate, sq, bits=bits)
         j = rec_join(fr)
         if save:
             np.savez_compressed(os.path.join(a.out, name + ".npz"), index=[i for i, _ in j], count=[len(x) for _, x in j], fs=h["hz"], mhz=h["mhz"],
@@ -62,6 +63,12 @@ def main():
                     b = [(i / fs * 1e3, len(x) / fs * 1e6, float(10 * np.log10(np.mean(np.abs(x) ** 2) + 1e-9))) for i, x in j]
                     long = [v for v in b if 60 < v[1] < 200]
                     say("link_bursts", n=len(b), linklike=len(long), first=[[round(q, 3) for q in v] for v in long[:16]])
+                elif step == "four":
+                    for rate in (5, 4, 3): rec(f"four{int(RATES[rate] / 1e6)}", 100, rate, 0, bits=4)
+                    rec("four8_long", 900, 4, 0, bits=4)
+                    x, us = d.cap16(16380, 4); h, j, e = rec("four_view", 20, 4, 0, True, bits=4)
+                    p, q = psd(x), psd(j[0][1]); say("four_vs_cap16", corr=round(float(np.corrcoef(p, q)[0, 1]), 3), level_diff_db=round(float(np.median(q - p)), 2))
+                    rec("four_link", 5000, 4, 6, True, bits=4)
                 elif step == "wide":
                     d.cmd("BANDWIDTH 20"); rec("wide20", 3000, 2, 8); d.cmd("BANDWIDTH 11")
                 elif step == "memory":

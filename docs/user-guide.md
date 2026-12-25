@@ -252,7 +252,8 @@ shortwave broadcast bands, the amateur bands (160–10 m) and 13.56 MHz.
 **Record without gaps** (ESP32-C5) listens for 5 seconds on end instead, at 8 million samples a second, and leaves the silence out. It finds
 rare bursts, and its times are exact: a table at the top lists each kind of burst with its frequency, length and how regularly it repeats. The
 board passes on about 1 MB a second and holds 8 MB. A signal that is on the air a quarter of the time or more, such as busy Wi-Fi or a wireless
-speaker playing music, fills that after about 2 seconds. The result then says so, and the table covers the part without gaps.
+speaker playing music, fills that after about 2 seconds. The result then says so, and the table covers the part without gaps. **Record again with 4-bit samples**, offered there, halves the room each
+sample takes. A busy signal then lasts two to three times as long, but weak signals beside strong ones are recorded more coarsely.
 
 Tips:
 - Select a little wider than the signal.

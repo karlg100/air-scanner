@@ -32,7 +32,7 @@ class Caps:
     iq_seconds: float = 0.1           # typical wall time of one raw capture (decides how many the scanner takes)
     xtal: float = 0.0                 # crystal MHz: the receiver's own spurs sit at multiples of it (0 = none known)
     spur_width: float = 0.35          # MHz around each spur to interpolate over
-    features: set = field(default_factory=set)   # optional abilities, e.g. {"wifi_survey", "z154_survey", "capsniff", "gapfree"}
+    features: set = field(default_factory=set)   # optional abilities, e.g. {"wifi_survey", "z154_survey", "capsniff", "gapfree", "gapfree4"}
     units: str = "dB (relative, fixed gain)"
     chip: str = ""                    # short hardware name for labels, e.g. "ESP32-C5", "RTL2832U + R820T2"
 
@@ -186,9 +186,9 @@ class Receiver:
         raw_int16 (shape n×2) is the wire values, used for clipping checks; None if not available."""
         raise NotImplementedError
 
-    def record(self, rate, seconds, squelch_db=6, keep_going=None, max_samples=16_000_000):
+    def record(self, rate, seconds, squelch_db=6, keep_going=None, max_samples=16_000_000, bits=8):
         """Only with the feature "gapfree": listen without a break for `seconds` at rate code `rate`, where it's tuned, and keep what
-        is squelch_db over the noise (0 keeps everything, as long as the receiver's memory lasts). keep_going() is asked now and
+        is squelch_db over the noise. bits=4, only with the feature "gapfree4": coarser samples, so that a busy signal lasts longer (0 dB keeps everything, as long as the receiver's memory lasts). keep_going() is asked now and
         then; False ends it. Returns (stretches, info): a stretch is (first sample number, int8 array n x 2 of I and Q), info has
         fs, ts (unix time of sample 0), samples (recorded, silence included), lost (of those), ended ("" or why it ended early) and
         full_from (the sample from which much was lost, because there was more signal than the receiver can pass on; else None)."""

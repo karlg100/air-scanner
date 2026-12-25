@@ -47,6 +47,18 @@ def test_the_receiver_stops_at_the_size_limit_and_reports_what_was_lost():
     with pytest.raises(ValueError): esp_sdr.EspSdrReceiver.record(rx, 0, 1)
 
 
+def test_four_bit_samples_are_unpacked():
+    r = np.random.default_rng(5); x = np.stack([200 * np.cos(np.arange(192) * .3) + 12, 200 * np.sin(np.arange(192) * .3) - 20], 1); x[64:128] /= 20     # 10-bit units, the middle block weak
+    k = np.array([10, 3, 10] + [0] * 29, np.uint8); step = 2 * 2 ** (k[:3] / 2).repeat(64)[:, None]
+    c = np.clip(np.floor((x - [12, -20]) / step), -8, 7).astype(int) + 8; data = k.tobytes() + (c[:, 0] | c[:, 1] << 4).astype(np.uint8).tobytes()
+    got = espsdr.rec_unpack4(data, [12, -20]).reshape(-1, 2) * 4.0
+    assert np.abs(got - np.round(x)).max() < 36 and np.abs(got - x)[64:128].max() < 6
+    p = Port([]); a, _, z = p.data.partition(b"RECEND"); w = int(np.frombuffer(data, "<u4").sum(dtype=np.uint64)) & 0xffffffff
+    p.data = a.replace(b'"dc":[0,0]', b'"dc":[12,-20]') + struct.pack("<4sIQHBBIII", b"IQR4", 0, 640, 192, 65, 0, w, 0, 0) + data + b"RECEND" + z
+    _, fr, end = espsdr.rec_run(SimpleNamespace(s=p), 50, 4, 6, bits=4)
+    assert p.sent == b"REC 50 4 60 4\n" and end["bad_frames"] == 0 and fr[0][0] == 640 and np.allclose(fr[0][1], got[:, 0] / 4 - 1j * got[:, 1] / 4)
+
+
 def test_periods_survive_missing_and_extra_bursts():
     r = np.random.default_rng(2); t = 3 + 4.52 * np.arange(400) + r.normal(0, 0.004, 400)
     T, share, jit = iqrec.period(np.delete(t, r.choice(400, 60, False)))

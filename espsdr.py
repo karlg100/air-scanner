@@ -144,14 +144,22 @@ def freq_axis(center_mhz, rate, bins):
 # ---- gap-free recording (REC, ESP32-C5 with PSRAM) ----
 REC_HEADER = struct.Struct("<4sIQHBBIII")          # magic, seq, index, samples, gain, flags, sum, lost, spare
 
-def rec_run(dev, ms, rate_code, squelch_db=0, on_frame=None, stall=8, raw=False):
+def rec_unpack4(data, dc):
+    """The samples of an IQR4 frame as int8 pairs like an IQR1 frame's: every block of 64 has its own step size."""
+    scale = _np.frombuffer(data, _np.uint8, 32); b = _np.frombuffer(data, _np.uint8, offset=32).reshape(-1, 64)
+    step = (0.5 * 2 ** (scale[:len(b)] / 2))[:, None, None]                                    # 2 * 2^(k/2) in the 10-bit units of dc, a quarter of that in 8-bit ones
+    c = _np.stack([b & 15, b >> 4], 2) - 7.5
+    return _np.clip(_np.rint(c * step + _np.asarray(dc) / 4), -128, 127).astype(_np.int8).reshape(-1)
+
+def rec_run(dev, ms, rate_code, squelch_db=0, on_frame=None, stall=8, raw=False, bits=8):
     """Record `ms` milliseconds (0 = until on_frame returns False) without gaps. squelch_db: keep only what is that far above
     the noise floor, with a few microseconds either side; 0 keeps everything, which fills the board's 8 MB in about 4.2
     million samples. Returns (start info, frames, end info); a frame is (first sample number, complex64 samples,
     flags, samples lost before it).
+    bits=4 (firmware with REC4, 10 MS/s at most) takes half the room, so a busy signal lasts longer, for coarser samples.
     With on_frame, frames are passed to it as they arrive and not collected. raw: samples as int8 I, Q pairs (n x 2)."""
     import json
-    dev.s.write(f"REC {ms} {rate_code} {int(round(squelch_db * 10))}\n".encode())
+    dev.s.write(f"REC {ms} {rate_code} {int(round(squelch_db * 10))}{f' {bits}' if bits != 8 else ''}\n".encode())
     head = dev.s.readline().decode(errors="replace").strip()
     if not head.startswith("REC "): raise RuntimeError(f"REC start: {head}")
     head = json.loads(head[4:])
@@ -161,16 +169,16 @@ def rec_run(dev, ms, rate_code, squelch_db=0, on_frame=None, stall=8, raw=False)
         if chunk: buf += chunk; last = time.time(); nbytes += len(chunk)
         elif time.time() - last > stall: raise TimeoutError(f"REC: nothing for {stall} s, {len(frames)} frames so far")
         while len(buf) - at >= 8:
-            if buf[at:at + 4] == b"IQR1":
+            if buf[at:at + 4] in (b"IQR1", b"IQR4"):
                 if len(buf) - at < REC_HEADER.size: break
                 _, sq, idx, n, gain, flags, total, lost, _ = REC_HEADER.unpack_from(buf, at)
-                end = at + REC_HEADER.size + 2 * n
+                four = buf[at + 3] == 52; end = at + REC_HEADER.size + (32 + n if four else 2 * n)
                 if len(buf) < end: break
                 data = bytes(buf[at + REC_HEADER.size:end]); at = end
                 if int(_np.frombuffer(data, "<u4").sum(dtype=_np.uint64)) & 0xffffffff != total: bad += 1; continue
                 if seq is not None and sq != (seq + 1) & 0xffffffff: missing += (sq - seq - 1) & 0xffffffff
                 seq = sq
-                a = _np.frombuffer(data, _np.int8)
+                a = rec_unpack4(data, head["dc"]) if four else _np.frombuffer(data, _np.int8)
                 if raw: a = a.reshape(-1, 2).copy(); a[:, 1] = -_np.maximum(a[:, 1], -127)          # the board sends I, -Q
                 else: a = a.astype(_np.float32); a = (a[0::2] - 1j * a[1::2]).astype(_np.complex64)
                 fr = (idx, a, flags, lost)
@@ -184,7 +192,7 @@ def rec_run(dev, ms, rate_code, squelch_db=0, on_frame=None, stall=8, raw=False)
                 return head, frames, end
             else:                                  # a corrupted stream: look for the next frame
                 bad += 1
-                nx = [i for i in (buf.find(b"IQR1", at + 1), buf.find(b"RECEND", at + 1)) if i >= 0]
+                nx = [i for i in (buf.find(b"IQR1", at + 1), buf.find(b"IQR4", at + 1), buf.find(b"RECEND", at + 1)) if i >= 0]
                 at = min(nx) if nx else len(buf) - 7
         if at > 1 << 20: del buf[:at]; at = 0
 
