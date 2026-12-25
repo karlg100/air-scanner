@@ -100,6 +100,7 @@ def listen(rx, band, seconds, state=None):
     state["turn"] = state.get("turn", 0) + 1; near = sorted((v, k) for k, v in rx.caps.rates.items() if 240e3 <= v <= 300e3)
     if near and state["turn"] % LONG_TURN == 0 and (c := next_long(state)):
         fs, code = near[0]; fc = rx.tune(c); rx.capture_iq(None, code, 4096); L = state["long"][f"{c:.1f}"]; L["gain"] = set_level(rx, code, L.get("gain", 30))
+        if hush := getattr(rx, "hush", None): hush(LONG_S + 5)                   # the scanner had the screen stand still for `seconds` only
         t0 = time.time(); parts = record(rx, code, LONG_S, MIN_S)
         return parts and dict(parts=parts, fs=fs, fc=fc, key=None, chans=[c], ts=t0)
     fs, code = rates[0]; fc_want, chans = next_window(state)
@@ -237,7 +238,7 @@ def listed(c):
     """PI codes of the stations on this channel -> call sign, or None where two of them share a code."""
     out = {}
     for call in fmlist.calls(c) if US else ():
-        for pi in rds.pi_codes(call): out[pi] = call if pi not in out else None
+        for pi in set(rds.pi_codes(call)): out[pi] = call if pi not in out else None        # (both of its codes can be the same one)
     return out
 
 

@@ -303,13 +303,25 @@ class Repeats:
     text every few seconds, always in the same pieces. Which piece a group holds is itself uncertain, so every group counts
     for each piece by how likely it is, helped by the order pieces come in. A piece is used once it stands far out of the noise."""
     STEP = 0.94                                            # how often the next piece is the one after the last
+    FLIP = 6                                               # this many groups must speak for a new text
 
     def __init__(self, pi):
         self.pi = pi; self.prior = np.full(1024, 1 / 1024.0); self.pty = None; self.names = np.zeros((4, 27)); self.name_w = np.zeros((4, 2)); self.new_text()
 
     def new_text(self):
         """Forget the text (a later recording may find another one)."""
-        self.texts = np.zeros((2, 16, 2, 27)); self.text_w = np.zeros((2, 16, 2, 2))        # A/B flag, piece, half of it
+        self.ab = None; self.texts = np.zeros((16, 2, 27)); self.text_w = np.zeros((16, 2, 2))        # A/B flag; piece, half of it
+
+    def _flag(self, a, b):
+        """Stations flip the A/B flag with a new text. From how likely each group is text under A and under B: the first group
+        of the text now on the air (0 when it didn't change). A new text starts from nothing, so the old one can't outlive it."""
+        s = np.r_[0, np.cumsum(b - a)]; d = 2 * s - s[-1]                      # d[g]: A before group g and B from there on; -d[g] the other way round
+        g = int(np.argmax(np.abs(d))); now = int(s[-1] > 0)
+        if abs(d[g]) - abs(s[-1]) > self.FLIP: now, first = int(d[g] < 0), g
+        else: first = 0
+        if not first and self.ab is not None and now != self.ab and abs(s[-1]) < self.FLIP: now = self.ab        # too little to tell
+        if first or self.ab not in (None, now): self.new_text()
+        self.ab = now; return first
 
     def feed(self, soft):
         r = _even(soft); a = _codes()[self.pi]; n = (len(r) - 130) // 104
@@ -325,10 +337,9 @@ class Repeats:
         L = xb @ _codes("B")[W].T; L -= L.max(1, keepdims=True)
         P = self._pieces(L); ty, low = _TYPE[W], _LOW[W]; u = P * _codes("B")[W, -1] * up_b[:, None]
         w = np.stack([P[:, (ty >> 1 == 0) & (low & 3 == j)].sum(1) for j in range(4)]) * up_end; self._add(self.names, self.name_w, slice(None), k * w, X[:, 78:105])
-        for ab in (0, 1):
-            c = [(ty == 4) & (low == (ab << 4 | j)) for j in range(16)]
-            self._add(self.texts[ab, :, 0], self.text_w[ab, :, 0], slice(None), k * np.stack([u[:, q].sum(1) for q in c]), X[:, 52:79])
-            self._add(self.texts[ab, :, 1], self.text_w[ab, :, 1], slice(None), k * np.stack([P[:, q].sum(1) for q in c]) * up_end, X[:, 78:105])
+        g = self._flag(*(P[:, (ty == 4) & (low >> 4 == ab)].sum(1) for ab in (0, 1))); c = [(ty == 4) & (low == (self.ab << 4 | j)) for j in range(16)]
+        self._add(self.texts[:, 0], self.text_w[:, 0], slice(None), k * np.stack([u[g:, q].sum(1) for q in c]), X[g:, 52:79])
+        self._add(self.texts[:, 1], self.text_w[:, 1], slice(None), k * np.stack([P[g:, q].sum(1) for q in c]) * up_end[g:], X[g:, 78:105])
         self.k = k; return self
 
     def _add(self, v, s, at, w, x):
@@ -369,12 +380,8 @@ class Repeats:
     @property
     def text(self):
         """(text, whole?) with an ellipsis for what's missing, or None while less than half of it is known."""
-        best = None
-        for ab in (0, 1):
-            p = [self._two(self.texts[ab, j, h], self.text_w[ab, j, h], "CD"[h], bool(h)) for j in range(16) for h in (0, 1)]
-            end = next((i for i, x in enumerate(p) if x and "\r" in x), 31); p = p[:end + 1]; n = sum(x is not None for x in p)
-            if best is None or n > best[0]: best = (n, p)
-        n, p = best
+        p = [self._two(self.texts[j, h], self.text_w[j, h], "CD"[h], bool(h)) for j in range(16) for h in (0, 1)]
+        end = next((i for i, x in enumerate(p) if x and "\r" in x), 31); p = p[:end + 1]; n = sum(x is not None for x in p)
         if n < max(2, 0.5 * len(p)): return None
         t = "".join(x if x is not None else "\0" for x in p).split("\r")[0].rstrip(); out = "".join("\0" if x == "\0" else x for x in t)
         while "\0\0" in out: out = out.replace("\0\0", "\0")

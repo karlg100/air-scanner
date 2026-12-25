@@ -14,14 +14,14 @@ PI = 0x54A8 + 0 * 676 + 1 * 26 + 2                 # WABC
 def group(a, b, c, d, cc="C"): return [rds.encode(w, o) for w, o in zip((a, b, c, d), ("A", "B", cc, "D"))]
 
 
-def station_bits(text="Now: Blue Train by John Coltrane", name="JAZZ 88 ", plus=((1, 5, 10), (4, 19, 13)), pi=PI, repeat=4):
+def station_bits(text="Now: Blue Train by John Coltrane", name="JAZZ 88 ", plus=((1, 5, 10), (4, 19, 13)), pi=PI, repeat=4, ab=0):
     """Name in 0A groups, text in 2A, the RadioText+ announcement in 3A and its tags in 11A."""
     pty = 14 << 5; t = (text + "\r").ljust((len(text) + 4) // 4 * 4)[:64]; w = []
     for _ in range(repeat):
         for i in range(4): w += group(pi, 0 << 12 | pty | i, 0xE0E0, ord(name[2 * i]) << 8 | ord(name[2 * i + 1]))
         w += group(pi, 3 << 12 | pty | 11 << 1, 0, rds.RTP_AID)
         for i in range(len(t) // 4):
-            q = [ord(x) for x in t[4 * i:4 * i + 4]]; w += group(pi, 2 << 12 | pty | i, q[0] << 8 | q[1], q[2] << 8 | q[3])
+            q = [ord(x) for x in t[4 * i:4 * i + 4]]; w += group(pi, 2 << 12 | pty | ab << 4 | i, q[0] << 8 | q[1], q[2] << 8 | q[3])
         (c1, s1, n1), (c2, s2, n2) = plus
         v = 1 << 35 | c1 << 29 | s1 << 23 | (n1 - 1) << 17 | c2 << 11 | s2 << 5 | (n2 - 1)
         w += group(pi, 11 << 12 | pty | v >> 32, v >> 16 & 0xFFFF, v & 0xFFFF)
@@ -109,18 +109,27 @@ def test_name_and_text_from_repeats():
     n = rds.Repeats(0x1234).feed(np.random.default_rng(0).standard_normal(14000)); assert n.name is None and n.text is None
 
 
+def test_a_new_text_replaces_the_one_from_repeats():
+    """The next song's shorter text wins over the one before, also when it starts within a recording, and again when the flag flips back."""
+    R = rds.Repeats(PI); one, two, three = station_bits(repeat=9), station_bits("Next: Naima", repeat=14, ab=1), station_bits("Last: So What", repeat=14)
+    R.feed(rds.soft_bits(weak(one, 0.3), 240e3)); assert R.text == ("Now: Blue Train by John Coltrane", True)
+    R.feed(rds.soft_bits(weak(np.r_[one[:104 * 40], two], 0.3, 1), 240e3)); assert R.text == ("Next: Naima", True)
+    R.feed(rds.soft_bits(weak(three, 0.3, 2), 240e3)); assert R.text == ("Last: So What", True) and R.name == "JAZZ 88"
+
+
 def test_station_list_settles_codes(monkeypatch, tmp_path):
     rows = "|WGIR-FM     |101.1  MHz |FM |266 |B |  |- |  |LIC    |MANCHESTER |NH |US |\n|WXYZ |101.1 MHz |FM |266 |B | |- | |CP |X |NH |US |\n|W266AA |101.1 MHz |FX |266 | | | | |LIC |X |NH |US |"
     assert fmlist.parse(rows) == {"101.1": {"WGIR"}} and fmlist.parse("# x\n101.1 WAAA WGIR") == {"101.1": {"WAAA", "WGIR"}}
     for call in ("WGIR", "KUT", "WABC", "WGAA", "WAAB", "KZZZ"): assert rds.callsign(rds.pi_codes(call)[0]) == call
-    monkeypatch.setenv("AIRSCAN_DB", str(tmp_path / "a.db")); (tmp_path / "fm-us.txt").write_text("101.1 WGIR WAAA\n"); monkeypatch.setitem(fmlist._S, "mtime", None)
+    monkeypatch.setenv("AIRSCAN_DB", str(tmp_path / "a.db")); (tmp_path / "fm-us.txt").write_text("101.1 WGIR WAAA\n97.3 KBCO\n"); monkeypatch.setitem(fmlist._S, "mtime", None)
     c = radio.listed(101.1); assert c[0x1561] == "WGIR" and c[0x6561] == "WGIR" and not radio.listed(99.5)
+    assert radio.listed(97.3) == {0x12E6: "KBCO"}                                                  # its code starts with 1 anyway
     w = rds.Weak(); w.n = 1; w.groups = 137; w.tops = {0x1561: 1}; w.s[:] = 2.7; w.s[0x1561] = 8.0        # clear enough for a listed station only
     assert w.pi is None and w.best(c) == 0x1561
 
 
 def test_every_third_turn_stays_on_a_weak_station():
-    tuned, stop = [], [False]
+    tuned, stop, held = [], [False], []
     class Rx:
         caps = types.SimpleNamespace(rates={2400000: 2.4e6, 250000: 250e3}, gain=(0, 49.6, 30))
         def tune(self, f): tuned.append(f); return f
@@ -129,8 +138,10 @@ def test_every_third_turn_stays_on_a_weak_station():
         def stream(self, fc, code, secs):
             for _ in range(int(secs)): yield np.zeros(int(self.caps.rates[code]), np.complex64), np.zeros((int(self.caps.rates[code]) // 1000, 2), np.uint8)
         def wanted(self): return stop[0]
+        def hush(self, s): held.append(s)
     st = dict(decoded=dict(weak=[89.7, 99.5])); caps = [radio.listen(Rx(), "fm", 12, st) for _ in range(6)]
     assert [c["key"] is None for c in caps] == [False, False, True] * 2 and [c["chans"] for c in caps if c["key"] is None] == [[89.7], [99.5]] and len(caps[2]["parts"]) == 60
+    assert len(held) == 2 and min(held) >= 60                                                     # the touchscreen stands still all along
     stop[0] = True; assert radio.listen(Rx(), "fm", 12, st) is None                              # someone wants the receiver: at once
 
 
