@@ -1,5 +1,20 @@
 // Listening: AM, FM and SSB sound in this browser (Web Audio) or on the Pi's speaker.
 const P = {ctx: null, gain: null, ctrl: null, t: 0, sess: null, poll: null};
+// Phones and tablets start sound only inside a tap, before anything is waited for: call this first in the tap's handler.
+// iPhones and iPads also mute a page's sound in silent mode, unless the page says that playing sound is what it's for.
+function soundOn(){
+  if (navigator.audioSession) navigator.audioSession.type = "playback";
+  if (!P.ctx) { P.ctx = new (window.AudioContext || window.webkitAudioContext)(); P.gain = P.ctx.createGain(); P.gain.connect(P.ctx.destination); P.ctx.onstatechange = soundState; }
+  if (P.ctx.state !== "running") P.ctx.resume().catch(() => {});
+}
+function soundOff(){                                                 // lets other apps' sound come back
+  if (P.ctx) P.ctx.suspend().catch(() => {});
+  if (navigator.audioSession) navigator.audioSession.type = "auto";
+}
+// Blocked by the browser, or interrupted by a call or the lock screen: offer a button, since only a tap can bring it back.
+const soundState = () => { $("#p-on").hidden = !P.ctrl || P.ctx.state === "running"; };
+$("#p-on").onclick = soundOn;
+document.addEventListener("visibilitychange", () => { if (!document.hidden && P.ctrl) soundOn(); });
 const lmsg = (t, err) => { const m = $("#l-msg"); m.textContent = t; m.classList.toggle("bad", !!err); };
 function openListen(mhz){
   const r = $("#listenbtn").getBoundingClientRect(); if (mhz) $("#l-mhz").value = mhz;
@@ -27,11 +42,12 @@ async function listenStart(mhz, mode, pi, decoder){
   $("#l-mhz").value = mhz;
   if (mode && [...$("#l-mode").options].some(o => o.value === mode)) $("#l-mode").value = mode;
   if (decoder !== undefined) $("#l-dec").value = decoder || "";
+  if (pi) soundOff(); else soundOn();
   await listenStop(false);
   let s;
   try { s = await postJSON("/api/audio/start", {mhz, mode, rx: $("#l-rx").value || null, pi, minutes: +$("#l-min").value || 30,
                                               squelch: $("#l-sq").checked ? null : false, decoder: decoder !== undefined ? decoder : ($("#l-dec").value || null)}); }
-  catch(e) { openListen(mhz); lmsg("Couldn't start: " + e.message, true); return; }
+  catch(e) { soundOff(); openListen(mhz); lmsg("Couldn't start: " + e.message, true); return; }
   P.sess = s; $("#lpop").hidden = true;
   $("#pbar").hidden = false;
   $("#p-what").textContent = `${(+s.mhz).toFixed(s.mhz < 30 ? 4 : 3)} MHz`;
@@ -42,9 +58,9 @@ async function listenStart(mhz, mode, pi, decoder){
   if (!pi) playStream(s).catch(e => { if (e.name !== "AbortError") lmsg("Playback stopped: " + e.message, true); });
 }
 async function playStream(s){
-  if (!P.ctx) { P.ctx = new (window.AudioContext || window.webkitAudioContext)(); P.gain = P.ctx.createGain(); P.gain.connect(P.ctx.destination); }
-  P.gain.gain.value = +$("#p-vol").value; await P.ctx.resume();
+  P.gain.gain.value = +$("#p-vol").value;
   const ctrl = new AbortController(); P.ctrl = ctrl; P.t = 0;
+  setTimeout(soundState, 1000);                                      // a moment to start before saying it's blocked
   const r = await fetch(`/api/audio/stream?id=${encodeURIComponent(s.id)}`, {signal: ctrl.signal});
   if (!r.ok) throw new Error(await r.text());
   const rate = +r.headers.get("X-Audio-Rate") || s.fs, reader = r.body.getReader();
@@ -54,7 +70,7 @@ async function playStream(s){
     let bytes = value;
     if (carry) { const b = new Uint8Array(carry.length + value.length); b.set(carry); b.set(value, carry.length); bytes = b; carry = null; }
     const n = bytes.length >> 1; if (bytes.length & 1) carry = bytes.slice(bytes.length - 1);
-    if (!n) continue;
+    if (!n || P.ctx.state !== "running") continue;                   // no sound yet: skip, or it would all play at once later
     const dv = new DataView(bytes.buffer, bytes.byteOffset, n * 2), f = new Float32Array(n);
     for (let i = 0; i < n; i++) f[i] = dv.getInt16(i * 2, true) / 32768;
     const buf = P.ctx.createBuffer(1, n, rate); buf.getChannelData(0).set(f);
@@ -67,13 +83,14 @@ async function playStream(s){
 async function listenStop(tell){
   if (P.ctrl) { P.ctrl.abort(); P.ctrl = null; }
   clearInterval(P.poll); P.poll = null;
-  if (P.sess && tell) { try { await postJSON("/api/audio/stop", {id: P.sess.id}); } catch(e) {} }
-  if (tell) { P.sess = null; $("#pbar").hidden = true; }
+  if (!tell) return;
+  const s = P.sess; P.sess = null; $("#pbar").hidden = true; soundOff();                 // before waiting: the next Listen may start meanwhile
+  if (s) { try { await postJSON("/api/audio/stop", {id: s.id}); } catch(e) {} }
 }
 async function listenPoll(){
   if (!P.sess) return;
   let a; try { a = await j("/api/audio"); } catch(e) { return; }
-  if (!a.active || !a.request || a.request.id !== P.sess.id) { listenStop(false); P.sess = null; $("#pbar").hidden = true; return; }
+  if (!a.active || !a.request || a.request.id !== P.sess.id) { listenStop(false); P.sess = null; $("#pbar").hidden = true; soundOff(); return; }
   const st = a.state || {};
   if (st.state === "error") { $("#p-sub").textContent = "error: " + st.error; return; }
   const lvl = st.level_db != null ? Math.max(0, Math.min(100, (st.level_db + 60) * 2)) : 0;
