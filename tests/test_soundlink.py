@@ -1,5 +1,5 @@
 """The soundbar's wireless link: a made-up transmission through noise, 4-bit samples and lost packets comes out as sound."""
-import json, socket, sqlite3, time
+import json, socket, sqlite3, threading, time
 from types import SimpleNamespace
 import numpy as np
 import pytest
@@ -91,8 +91,8 @@ def test_other_bursts_are_left_alone():
 
 
 def test_the_scanner_plays_it(tmp_path, monkeypatch):
-    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.bind(("127.0.0.1", 0)); s.settimeout(5); monkeypatch.setenv("AIRSCAN_AUDIO_PORT", str(s.getsockname()[1]))
-    monkeypatch.setattr(scanner, "DB_PATH", str(tmp_path / "t.db")); db = scanner.open_db(); calls = []; frames = song(30)
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.bind(("127.0.0.1", 0)); s.settimeout(3); monkeypatch.setenv("AIRSCAN_AUDIO_PORT", str(s.getsockname()[1]))
+    monkeypatch.setattr(scanner, "DB_PATH", str(tmp_path / "t.db")); db = scanner.open_db(); calls = []; frames = song(1300, drop=[k for k in range(20, 1300) if k % 90])
     a = dict(id="abc", rx="sdr5", mhz=5731, mode="soundlink", until=time.time() + 60); scanner.meta_set(db, "audio", a)
     class Rx:
         caps = SimpleNamespace(features={"gapfree", "gapfree4"}, rates={4: 8e6, 5: 4e6}, gain=(0, 83, 60), bw_max=48); gain = 60
@@ -104,9 +104,14 @@ def test_the_scanner_plays_it(tmp_path, monkeypatch):
             while keep() and time.monotonic() < end: time.sleep(.05)
             assert time.monotonic() < end
     w = SimpleNamespace(rx=Rx(), dev="sdr5", db=db, stop=False, state=lambda *a, **k: None)
-    scanner.Worker.run_soundlink(w, a); pkt = s.recv(65536)
-    assert pkt[:7] == b"ASA1abc" and len(pkt) > 1000
-    st = scanner.meta_get(db, "audio_state"); assert st["state"] == "stopped" and st["packets"] >= 29 and st["missed"] == 0
+    got = []
+    def listen():
+        try:
+            while True: got.append(s.recv(65536))
+        except TimeoutError: pass
+    t = threading.Thread(target=listen); t.start(); scanner.Worker.run_soundlink(w, a); t.join()
+    assert got[0][:7] == b"ASA1abc" and sum(len(p) - 20 for p in got) / 2 > 1150 * S.CYCLE * 31250     # all of it, the bridged gaps too
+    st = scanner.meta_get(db, "audio_state"); assert st["state"] == "stopped" and st["packets"] >= 29 and st["missed"] > 1000
     assert ("tune", 5731) in calls and ("record", 5, 4, 580) in calls and calls[-2:] == [("set_bandwidth", 48), ("set_gain", 60)]
 
 

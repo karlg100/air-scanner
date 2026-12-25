@@ -794,13 +794,15 @@ class Worker:
         st = dict(id=a["id"], rx=self.dev, mode="soundlink", mhz=a["mhz"], state="playing", pi=bool(play), started=time.time(), label=a.get("label"), talking=False)
         def decode():
             nonlocal play
-            heard = 0.0; out = []
-            while (fr := q.get()) is not None:
-                try: pcm = live.feed(*fr)
+            heard = 0.0; out = []; more = True
+            while more:
+                fr = q.get(); more = fr is not None
+                try: pcm = live.feed(*fr) if more else None
                 except Exception: log.exception("soundbar link"); continue
                 if pcm is not None: heard = time.monotonic(); out.append(pcm)
-                if len(out) >= 10 or out and time.monotonic() - heard > 0.1:              # 45 ms at a time
-                    b = np.concatenate(out).tobytes(); out = []; sock.sendto(head + b, dst)
+                if out and (len(out) >= 10 or not more or time.monotonic() - heard > 0.1):          # 45 ms at a time
+                    b = np.concatenate(out).tobytes(); out = []
+                    for i in range(0, len(b), 8192): sock.sendto(head + b[i:i + 8192], dst)       # a long gap bridged is more than one packet holds
                     if play:
                         try: play.stdin.write(b); play.stdin.flush()
                         except (BrokenPipeError, OSError): play = None
@@ -814,7 +816,9 @@ class Worker:
             self.rx.set_gain(min(65, self.rx.caps.gain[1])); self.rx.set_bandwidth(11); self.rx.tune(soundlink.MHZ)
             self.rx.record(code, SESSION_MAX_S, 6, lambda: not (self.stop or watch.ended), bits=4, burst_us=580, on_frame=take)
         finally:
-            q.put(None); t.join(timeout=30); watch.close(); sock.close(); self.rx.set_bandwidth(self.rx.caps.bw_max)
+            try: q.put(None, timeout=10)
+            except queue.Full: pass                                                     # the decoder died
+            t.join(timeout=30); watch.close(); sock.close(); self.rx.set_bandwidth(self.rx.caps.bw_max)
             if g0 is not None: self.rx.set_gain(g0)
             if play:
                 try: play.stdin.close(); play.wait(timeout=3)
