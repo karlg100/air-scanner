@@ -1678,7 +1678,7 @@ def iq_request(q, case=None, steady=False):
         bits = int(q.get("bits") or 8)
         if bits not in (4, 8): raise ValueError("bits: 4 or 8")
         if bits == 4:
-            if (msps or 8) > 10: raise ValueError("4-bit samples go up to 10 million samples a second")
+            if (msps or 8) > 8: raise ValueError("4-bit samples go up to 8 million samples a second")
             rec["bits"] = 4
     c = db_rw()
     try:

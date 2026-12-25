@@ -156,7 +156,7 @@ def rec_run(dev, ms, rate_code, squelch_db=0, on_frame=None, stall=8, raw=False,
     the noise floor, with a few microseconds either side; 0 keeps everything, which fills the board's 8 MB in about 4.2
     million samples. Returns (start info, frames, end info); a frame is (first sample number, complex64 samples,
     flags, samples lost before it).
-    bits=4 (firmware with REC4, 10 MS/s at most) takes half the room, so a busy signal lasts longer, for coarser samples.
+    bits=4 (firmware with REC4, 8 MS/s at most) takes half the room, so a busy signal lasts longer, for coarser samples.
     burst_us (same firmware, needs a squelch): keep only about that much of the start of each burst.
     With on_frame, frames are passed to it as they arrive and not collected. raw: samples as int8 I, Q pairs (n x 2)."""
     import json

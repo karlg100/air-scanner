@@ -466,7 +466,7 @@ class EspSdrReceiver(Receiver):
         from espsdr import rec_run
         if rate not in REC_RATES: raise ValueError("can't record without gaps at that rate: 20 million samples a second at most")
         if burst_us and "gapfree4" not in self.caps.features: raise ValueError("cutting bursts short needs the current ESP32-C5 firmware")
-        if bits == 4 and ("gapfree4" not in self.caps.features or self.P["rates"][rate] > 10e6): raise ValueError("4-bit samples need the current ESP32-C5 firmware and at most 10 million samples a second")
+        if bits == 4 and ("gapfree4" not in self.caps.features or self.P["rates"][rate] > 8e6): raise ValueError("4-bit samples need the current ESP32-C5 firmware and at most 8 million samples a second")
         frames = []; st = dict(n=0, asked=time.monotonic(), ended="", full=None)
         def take(fr):
             if st["full"] is None and fr[3] > max(20000, 0.01 * fr[0]): st["full"] = frames[-1][0] + len(frames[-1][1]) if frames else 0

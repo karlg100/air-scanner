@@ -343,7 +343,7 @@ def t_scan_set(a):
                         "Needs an ESP32-C5 with the current firmware (2.4 and 5 GHz). msps defaults to 8, at most 20"),
            squelch_db=dict(type="number", description="With gapfree: keep what is this far over the noise (default 6). 0 keeps everything, for about 4 million samples"),
            bits=dict(type="integer", enum=[4, 8], description="With gapfree: 4 records samples in half the room, so a busy signal lasts two to three times as long before parts "
-                     "go missing, but each sample is coarser (about 20 dB of range within 64 samples; msps at most 10). Default 8. Use it when `complete_s` came out short"),
+                     "go missing, but each sample is coarser (about 20 dB of range within 64 samples; msps at most 8). Default 8. Use it when `complete_s` came out short"),
            wait=dict(type="boolean", description="Wait for the analysis (default true)")), ["lo", "hi"], read_only=False, idempotent=False)
 def t_iq(a):
     return _wait_iq(api("POST", "/api/iq", {k: int(a[k]) if k in ("gapfree", "bits") else a[k] for k in ("lo", "hi", "n", "seconds", "msps", "gapfree", "squelch_db", "bits")

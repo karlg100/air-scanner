@@ -5,7 +5,7 @@ usb    the USB port's real speed, three ways of writing
 gap    recordings with no squelch at 4, 8 and 10 MS/s: any lost sample is reported by the board and seen in the numbering
 view   the recorder's spectrum against an ordinary CAP16 capture's
 link   the 5.73 GHz speaker link at 8 MS/s with a squelch: burst spacing across a few seconds
-four   4-bit samples: no squelch at 4, 8 and 10 MS/s, the spectrum against CAP16, and the link
+four   4-bit samples: no squelch at 4 and 8 MS/s, the spectrum against CAP16, and the link
 stream 4 MS/s, 4 bits, the first 580 us of every burst: 5 s, then 60 s
 wide   20 MS/s with a squelch
 modem  the other commands still work afterwards (SPEC, CAP16, SURVEY)
@@ -66,7 +66,7 @@ def main():
                     long = [v for v in b if 60 < v[1] < 200]
                     say("link_bursts", n=len(b), linklike=len(long), first=[[round(q, 3) for q in v] for v in long[:16]])
                 elif step == "four":
-                    for rate in (5, 4, 3): rec(f"four{int(RATES[rate] / 1e6)}", 100, rate, 0, bits=4)
+                    for rate in (5, 4): rec(f"four{int(RATES[rate] / 1e6)}", 100, rate, 0, bits=4)
                     rec("four8_long", 900, 4, 0, bits=4)
                     x, us = d.cap16(16380, 4); h, j, e = rec("four_view", 20, 4, 0, True, bits=4)
                     p, q = psd(x), psd(j[0][1]); say("four_vs_cap16", corr=round(float(np.corrcoef(p, q)[0, 1]), 3), level_diff_db=round(float(np.median(q - p)), 2))
