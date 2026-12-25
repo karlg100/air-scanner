@@ -31,6 +31,7 @@ _weak = {}                       # channel -> dict(w=rds.Weak, rep=rds.Repeats, 
 LONG_S, LONG_TURN = 60.0, 3      # every third turn stays on one weak station this long: a text takes many repeats
 LONG_OFF = 250e3                 # Hz: how far beside the station such a recording is centred
 LONG_MIN, PILOT_LONG = 2.0, 25.0 # dB: weaker than this a longer look doesn't help either; stronger ones don't need it
+BLANKS = 8                       # long recordings of a station without an answer before it's looked at less often
 TEXT_KEEP_S = 150                # recordings this close together may add up to one text
 EMPTY_EVERY = 6                  # a part of the band with no stations is looked at again every so many rounds
 
@@ -130,11 +131,12 @@ def listen(rx, band, seconds, state=None):
 
 
 def next_long(state):
-    """The weak station looked at longest ago, or None. One that isn't identified yet gets a turn for every three of the others."""
+    """The weak station looked at longest ago, or None. One that isn't identified yet gets a turn for every three of the others,
+    and after BLANKS turns without an answer for every twelve: it may well send no station data."""
     D = state.get("decoded", {}); known = D.get("weak", []); L = state.setdefault("long", {}); now = time.time()
-    want = {**{float(c): 3 for c, q in D.get("pilots", {}).items() if LONG_MIN <= q < PILOT_LONG}, **{c: 1 for c in known}}
+    want = {**{float(c): 3 if L.get(f"{float(c):.1f}", {}).get("n", 0) < BLANKS else 12 for c, q in D.get("pilots", {}).items() if LONG_MIN <= q < PILOT_LONG}, **{c: 1 for c in known}}
     if not want: return None
-    c = max(want, key=lambda k: ((now - L.get(f"{k:.1f}", {}).get("ts", 0)) / want[k], -k)); L.setdefault(f"{c:.1f}", {})["ts"] = now; return c
+    c = max(want, key=lambda k: ((now - L.get(f"{k:.1f}", {}).get("ts", 0)) / want[k], -k)); e = L.setdefault(f"{c:.1f}", {}); e["ts"] = now; e["n"] = 0 if c in known else e.get("n", 0) + 1; return c
 
 
 # ---- HD Radio ----

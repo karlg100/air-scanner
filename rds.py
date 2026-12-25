@@ -222,10 +222,10 @@ def _codes(off="A"):
 
 class Carrier:
     """Multiplex -> one value per bit as sent (before differential decoding). Carrier and bit clock both come from the stereo pilot (57 kHz
-    is 3 times 19 kHz, a bit is 16 of its cycles), so they hold where the data itself is far below the noise. feed() takes a
+    is 3 times 19 kHz, a bit is 16 of its cycles) and one steady offset from it, so they hold where the data itself is far below the noise. feed() takes a
     recording piece by piece and keeps little of it, so most of the work can be done while it's made; bits() does the rest."""
     def __init__(self, fs):
-        self.fs = fs; self.D = int(fs // 1000); self.D2 = max(1, int(fs // 40000)); self.n = 0; self.rest = np.zeros(0, np.float32); self.p = []; self.y = []
+        self.fs = fs; self.D = int(fs // 1000); self.D2 = max(1, int(fs // 40000)); self.n = 0; self.rest = np.zeros(0, np.float32); self.p = []; self.y = []; self.off = 0.0
         self.lp = DecimFIR(lowpass(2600, fs, 32 * self.D2 + 1), self.D2)
 
     def feed(self, mpx):
@@ -247,10 +247,24 @@ class Carrier:
         if A[i] <= A[far].max(): return None                         # lost samples smear the pilot: whatever came out would be made up
         P[np.abs(f - f[i]) > 3] = 0; ph = np.unwrap(np.angle(np.fft.ifft(P))); y = np.concatenate(self.y); f2 = fs / D2
         ty = np.arange(len(y)) / f2 - 16 * D2 / fs; ph = np.interp(ty, (np.arange(k) + 0.5) * D / fs, ph)
-        y = y * np.exp(-3j * ph); cyc = 19000.0 * ty + ph / (2 * np.pi); c = np.arange(np.ceil(cyc[0]), cyc[-1])
-        u = FIR(Bits(fs).h)((np.interp(c, cyc, y.real) + 1j * np.interp(c, cyc, y.imag)).astype(np.complex64))
-        d = u[:-SPB // 2] - u[SPB // 2:]; d = d[:len(d) - len(d) % SPB].reshape(-1, SPB)
+        def halves(df):                                              # 16 values per bit: one half of it less the next, data at df Hz from 3 pilots
+            q = ph + 2 * np.pi * df / 3 * ty; z = y * np.exp(-3j * q); cyc = 19000.0 * ty + q / (2 * np.pi); c = np.arange(np.ceil(cyc[0]), cyc[-1])
+            u = FIR(Bits(fs).h)((np.interp(c, cyc, z.real) + 1j * np.interp(c, cyc, z.imag)).astype(np.complex64))
+            d = u[:-SPB // 2] - u[SPB // 2:]; return d[:len(d) - len(d) % SPB].reshape(-1, SPB)
+        d = halves(0.0); self.off = _offset(d)
+        if self.off: d = halves(self.off)
         s2 = (d ** 2).sum(0); o = int(np.argmax(np.abs(s2))); return (d[:, o] * np.exp(-0.5j * np.angle(s2[o]))).real
+
+
+def _offset(d, span=6.0, floor=9.0):
+    """How far the data's carrier is from three times the pilot, in Hz: some stations' encoders run on a clock of their own (WBGB +2.5 Hz,
+    WCRB -0.8 Hz), and the bit clock is off with it. Squared, the data leaves a line at twice the offset, and what the bit clock adds
+    lies k/48 of the offset beside it. 0 when no line stands out."""
+    n = len(d); N = 1 << int(np.ceil(np.log2(8 * n))); df = np.arange(-span, span, BITRATE / N / 2); lines = []
+    e = np.fft.fft(d ** 2, axis=1)
+    for k in (0, 1, -1): F = np.fft.fft(e[:, k], N); lines.append(F[np.round((2 + k / 48) * df * N / BITRATE).astype(int) % N])
+    turn = np.exp(2j * np.pi * np.arange(SPB) / SPB)[:, None]; p = (np.abs(lines[0] + lines[1] * turn + lines[2] / turn) ** 2).max(0)
+    i = int(np.argmax(p)); return float(df[i]) if p[i] > floor * np.median(p) else 0.0
 
 
 def soft_bits(mpx, fs): return Carrier(fs).feed(mpx).bits()
