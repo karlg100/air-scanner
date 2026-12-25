@@ -20,9 +20,9 @@ RATES = {1: 40e6, 2: 20e6, 3: 10e6, 4: 8e6, 5: 4e6}
 
 
 def psd(x, n=256):
-    """Median over time: a burst that only one of two recordings caught doesn't count."""
+    """The quieter quarter of the time: bursts that only one of two recordings caught don't count."""
     x = x[:len(x) // n * n].reshape(-1, n) * np.hanning(n)
-    return 10 * np.log10(np.fft.fftshift(np.median(np.abs(np.fft.fft(x, axis=1)) ** 2, 0)) + 1e-9)
+    return 10 * np.log10(np.fft.fftshift(np.percentile(np.abs(np.fft.fft(x, axis=1)) ** 2, 25, 0)) + 1e-9)
 
 
 def main():
