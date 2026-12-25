@@ -31,6 +31,8 @@ The full narrative, with measurements and dead ends, is in [docs/history.md](doc
   Its name and text are put together from their repeats too. Codes are checked against the FCC's list of stations on each channel.
 - **RTL-SDR recordings have no gaps any more.** A few samples were lost now and then between two blocks from the dongle. Streams now keep
   transfers waiting in librtlsdr. `tools/fm_check.py` shows gaps in a raw FM recording.
+- **Decoding FM stations takes less than half the CPU time.** It used all four cores for a moment, which was no faster and could make a weak
+  power supply dip.
 - **Listeners can have a schedule of their own** and leave decoding to the decoder process ([docs/plugins.md](docs/plugins.md#listeners)).
 - **New web page.** One screen for one band at a time, always as large as the window, instead of a long page of cards and charts.
   - **Smooth scrolling:** the waterfall is drawn from a stored picture instead of being rebuilt on every movement. A frame that took

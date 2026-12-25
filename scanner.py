@@ -15,6 +15,7 @@ calibration source to approximate dBm. See docs/architecture.md and docs/plugins
 Without --driver (old systemd units), AIRSCAN_DEVICE=sdr24|sdr5 finds that ESP-SDR board on its own.
 """
 import os, sys, time, json, queue, sqlite3, signal, logging, argparse, re, threading, shutil, subprocess
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")       # before numpy: four cores at once were no faster, used 2.5 times the CPU, and made a weak power supply dip
 import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
