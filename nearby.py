@@ -8,7 +8,7 @@ They are matched by address: a Bluetooth LE address is the same in both; the low
 public address many devices also advertise with. items() gives them the way decoded.py gives every other kind, as kind "nearby".
 Addresses that change (phones, trackers) are never matched to the one before: that they can't be followed is what changing is for.
 """
-import json, sqlite3, time
+import json, sqlite3
 
 KIND, BAND = "nearby", "wifi"
 KEEP_S = 7 * 86400                       # as long as ble_scan.py keeps its list
