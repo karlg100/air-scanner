@@ -8,7 +8,7 @@ GPL-3), a separate program like rtl_433: nothing of it is linked in, and without
 scripts/install-nrsc5.sh builds it. AIRSCAN_NRSC5 points at another binary. AIRSCAN_RADIO_REGION=eu switches to
 100 kHz channels and European programme types.
 """
-import logging, os, re, shutil, subprocess, time
+import logging, os, pickle, re, shutil, subprocess, time
 
 import numpy as np
 
@@ -28,6 +28,7 @@ PILOT_HD = 15.0                  # dB: HD Radio needs a stronger signal
 WEAK_HALF = 70e3                 # Hz: half the width a weak station is received with (less noise, a little distortion)
 WEAK_KEEP_S = 12 * 3600          # what recordings of a weak station say is added up for this long
 _weak = {}                       # channel -> dict(w=rds.Weak, rep=rds.Repeats, t0=, t=), in the decoder process
+KEEP_EVERY_S = 1800; KEEP_FORMAT = 1; _kept_at = [None]      # saved this often for the next start (2 or 3 MB); the format goes up when Weak or Repeats change
 LONG_S, LONG_TURN = 60.0, 3      # every third turn stays on one weak station this long: a text takes many repeats
 LONG_OFF = 250e3                 # Hz: how far beside the station such a recording is centred
 LONG_MIN, PILOT_LONG = 2.0, 25.0 # dB: weaker than this a longer look doesn't help either; stronger ones don't need it
@@ -270,8 +271,35 @@ def listed(c):
     return out
 
 
+def _kept(): return os.path.join(os.path.dirname(fmlist.path()), "fm-weak.pickle")
+
+
+def _load(now):
+    """What an earlier run of the scanner had collected on weak stations: a restart shouldn't cost hours of it."""
+    try:
+        with open(_kept(), "rb") as f: d = pickle.load(f)
+        if d["format"] == KEEP_FORMAT: _weak.update({c: e for c, e in d["weak"].items() if c not in _weak and 0 <= now - e["t0"] < WEAK_KEEP_S})
+    except FileNotFoundError: pass
+    except Exception as e: log.warning("weak FM stations: starting afresh (%s)", e)              # (cut off, or from another version)
+
+
+def _save():
+    p = _kept(); tmp = p + ".new"
+    try:
+        with open(tmp, "wb") as f: pickle.dump(dict(format=KEEP_FORMAT, weak=_weak), f, protocol=5)
+        os.replace(tmp, p)
+    except OSError as e: log.warning("weak FM stations not saved: %s", e)
+
+
 def weak_fields(c, soft, ts, secs):
     """What a station too weak for the ordinary decoder says, from this recording and the earlier ones."""
+    if _kept_at[0] is None: _load(ts); _kept_at[0] = ts
+    try: return _weak_fields(c, soft, ts, secs)
+    finally:
+        if not 0 <= ts - _kept_at[0] < KEEP_EVERY_S: _kept_at[0] = ts; _save()
+
+
+def _weak_fields(c, soft, ts, secs):
     e = _weak.get(c)
     if e is None or not 0 <= ts - e["t0"] < WEAK_KEEP_S: e = _weak[c] = dict(w=rds.Weak(), rep=None, t0=ts, t=ts)
     calls = listed(c)
