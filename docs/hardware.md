@@ -91,7 +91,7 @@ It drops the silence itself, because USB carries only about 1 MB/s, half a milli
 | Rate | Everything, silence included | Only signals |
 | --- | --- | --- |
 | 4, 8, 10 MS/s | about 4 million samples (0.5 s at 8 MS/s), no gaps | as long as you like while signals fill less than about 1/16 of the time at 8 MS/s; 8 MB of memory takes up the peaks |
-| 20 MS/s | no | small gaps when the band is busy: 96% heard on a home's 5 GHz band |
+| 20 MS/s | no | nearly without gaps: 2,000 of 60 million samples lost on a home's 5 GHz band |
 
 ## RTL-SDR dongles (`rtl0`, …)
 

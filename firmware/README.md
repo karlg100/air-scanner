@@ -12,7 +12,7 @@ uncommitted changes ("-dirty"), the table gives the commit those changes were pu
 | --- | --- | --- |
 | `esp32`, `esp32-230k` | 18 Nov 2026, from `3ab3b65` plus the 230400-baud UART change | [`b680b11`](https://github.com/karlg100/esp-sdr/tree/b680b1101e481fbd61510883c771392ab92cff3a) (branch `air-scanner-230k`) |
 | `esp32c3`, `esp32c6`, `esp32s3` | 19 Nov 2026 | [`b680b11`](https://github.com/karlg100/esp-sdr/tree/b680b1101e481fbd61510883c771392ab92cff3a) (branch `air-scanner-230k`) |
-| `esp32c5` | 25 Dec 2026 (UTC) | [`66d94c9`](https://github.com/karlg100/esp-sdr/tree/66d94c9) (branch `air-scanner-modem`) |
+| `esp32c5` | 25 Dec 2026 (UTC) | [`70c699b`](https://github.com/karlg100/esp-sdr/tree/70c699b) (branch `air-scanner-modem`) |
 
 To rebuild any of them from source, see [docs/building-firmware.md](../docs/building-firmware.md)
 (`scripts/build-firmware.sh`).

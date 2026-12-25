@@ -5,7 +5,7 @@ usb    the USB port's real speed, three ways of writing
 gap    recordings with no squelch at 4, 8 and 10 MS/s: any lost sample is reported by the board and seen in the numbering
 view   the recorder's spectrum against an ordinary CAP16 capture's
 link   the 5.73 GHz speaker link at 8 MS/s with a squelch: burst spacing across a few seconds
-wide   20 and 40 MS/s with a squelch
+wide   20 MS/s with a squelch
 modem  the other commands still work afterwards (SPEC, CAP16, SURVEY)
 memory free memory after each of three surveys and recordings: it has to settle
 Every step prints one JSON line. Nobody else may have the port open."""
@@ -62,7 +62,7 @@ def main():
                     long = [v for v in b if 60 < v[1] < 200]
                     say("link_bursts", n=len(b), linklike=len(long), first=[[round(q, 3) for q in v] for v in long[:16]])
                 elif step == "wide":
-                    d.cmd("BANDWIDTH 20"); rec("wide20", 3000, 2, 8); d.cmd("BANDWIDTH 40"); rec("wide40", 2000, 1, 8); d.cmd("BANDWIDTH 11")
+                    d.cmd("BANDWIDTH 20"); rec("wide20", 3000, 2, 8); d.cmd("BANDWIDTH 11")
                 elif step == "memory":
                     seen = []
                     for _ in range(3):

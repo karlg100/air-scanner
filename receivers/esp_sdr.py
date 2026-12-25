@@ -42,7 +42,7 @@ INFO_PROFILE = {"C5SDR": "esp32c5", "ESP32SDR": "esp32"}     # ESP-SDR's INFO re
 # Serial ports probed without being asked (sending a SYNC line). Espressif native-USB ports are always probed; a
 # USB-serial bridge could be anything (a 3D printer, an Arduino), so only these or boards seen running ESP-SDR before.
 AUTO_PROBE = [p for p in os.environ.get("AIRSCAN_ESP_PORTS", "/dev/ttyUSB0").split(",") if p]
-REC_RATES = (1, 2, 3, 4, 5)                     # rate codes the C5's REC takes: 40 to 4 MS/s
+REC_RATES = (2, 3, 4, 5)                        # rate codes the C5's REC takes: 20 to 4 MS/s
 FLASH_LOCK = "/tmp/airscan-flash.lock"          # tools/chunk_flash.sh and manual flashing: leave native-USB boards alone
 
 
@@ -463,7 +463,7 @@ class EspSdrReceiver(Receiver):
         """The board drops the silence itself (REC, ESP-SDR docs/recorder.md): whatever is left has to fit through USB, about
         1 MB/s, with its 8 MB of memory taking up the peaks."""
         from espsdr import rec_run
-        if rate not in REC_RATES: raise ValueError("can't record without gaps at that rate: 40 million samples a second at most")
+        if rate not in REC_RATES: raise ValueError("can't record without gaps at that rate: 20 million samples a second at most")
         frames = []; st = dict(n=0, asked=time.monotonic(), ended="")
         def take(fr):
             frames.append(fr[:2]); st["n"] += len(fr[1]); now = time.monotonic()
