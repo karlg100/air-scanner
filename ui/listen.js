@@ -1,5 +1,5 @@
 // Listening: AM, FM and SSB sound in this browser (Web Audio) or on the Pi's speaker.
-const P = {ctx: null, gain: null, ctrl: null, t: 0, sess: null, poll: null};
+const P = {ctx: null, gain: null, out: null, ctrl: null, t: 0, sess: null, poll: null};
 // Phones and tablets start sound only inside a tap, before anything is waited for: call this first in the tap's handler.
 // iPhones and iPads also mute a page's sound in silent mode, unless the page says that playing sound is what it's for.
 function soundOn(){
@@ -60,6 +60,7 @@ async function listenStart(mhz, mode, pi, decoder){
 async function playStream(s){
   P.gain.gain.value = +$("#p-vol").value;
   const ctrl = new AbortController(); P.ctrl = ctrl; P.t = 0;
+  const out = P.out = P.ctx.createGain(); out.connect(P.gain);       // this stream's own output, so stopping it also drops what's queued
   setTimeout(soundState, 1000);                                      // a moment to start before saying it's blocked
   const r = await fetch(`/api/audio/stream?id=${encodeURIComponent(s.id)}`, {signal: ctrl.signal});
   if (!r.ok) throw new Error(await r.text());
@@ -74,14 +75,14 @@ async function playStream(s){
     const dv = new DataView(bytes.buffer, bytes.byteOffset, n * 2), f = new Float32Array(n);
     for (let i = 0; i < n; i++) f[i] = dv.getInt16(i * 2, true) / 32768;
     const buf = P.ctx.createBuffer(1, n, rate); buf.getChannelData(0).set(f);
-    const src = P.ctx.createBufferSource(); src.buffer = buf; src.connect(P.gain);
+    const src = P.ctx.createBufferSource(); src.buffer = buf; src.connect(out);
     const now = P.ctx.currentTime;
     if (P.t < now + 0.05 || P.t > now + 2) P.t = now + 0.3;          // (re)build a 0.3 s cushion; never drift behind
     src.start(P.t); P.t += n / rate;
   }
 }
 async function listenStop(tell){
-  if (P.ctrl) { P.ctrl.abort(); P.ctrl = null; }
+  if (P.ctrl) { P.ctrl.abort(); P.ctrl = null; P.out.disconnect(); }
   clearInterval(P.poll); P.poll = null;
   if (!tell) return;
   const s = P.sess; P.sess = null; $("#pbar").hidden = true; soundOff();                 // before waiting: the next Listen may start meanwhile
