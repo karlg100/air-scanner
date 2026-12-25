@@ -174,6 +174,15 @@ def test_a_damaged_recording_slows_the_link_down_and_the_last_step_is_usb():
         assert info["lost"] > 64 and (spi.hz == after if after else rx.d.spi is None and spi.closed)
 
 
+def test_a_dead_spi_link_leaves_usb_for_the_next_recording():
+    p, spi = split_port(20); spi.block = lambda timeout: (_ for _ in ()).throw(OSError("SPI is gone"))
+    rx = SimpleNamespace(d=SimpleNamespace(s=p, spi=spi, sync=lambda: None), P=esp_sdr.PROFILES["esp32c5"], cand=SimpleNamespace(address="/"))
+    with pytest.raises(OSError): esp_sdr.EspSdrReceiver.record(rx, 4, 0.05)
+    assert rx.d.spi is None and spi.closed
+    rx.d.s = Port([(k * 128, np.zeros((128, 2), np.int8)) for k in range(9)])
+    assert len(esp_sdr.EspSdrReceiver.record(rx, 4, 0.05)[0]) == 9
+
+
 def test_spi_blocks_are_checked():
     import spilink
     raw = struct.pack("<4sIII16x", b"SPB1", 7, 3, 0x31425053 ^ 7 ^ 3 ^ 0x5A5AA5A5) + b"abc" + bytes(100)
