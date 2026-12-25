@@ -164,7 +164,7 @@ def rec_run(dev, ms, rate_code, squelch_db=0, on_frame=None, stall=8, raw=False,
     With dev.spi set (spilink.Link), the frames come over SPI, several times as fast as USB.
     With on_frame, frames are passed to it as they arrive and not collected. raw: samples as int8 I, Q pairs (n x 2)."""
     import json
-    spi = getattr(dev, "spi", None); more = f" {bits} {burst_us} {2 if spi.early else 1}" if spi else f" {bits} {burst_us}" if burst_us else f" {bits}" if bits != 8 else ""
+    spi = getattr(dev, "spi", None); more = f" {bits} {burst_us} 1" if spi else f" {bits} {burst_us}" if burst_us else f" {bits}" if bits != 8 else ""
     if spi: spi.start()
     dev.s.write(f"REC {ms} {rate_code} {int(round(squelch_db * 10))}{more}\n".encode())
     head = dev.s.readline().decode(errors="replace").strip()
@@ -205,7 +205,7 @@ def rec_run(dev, ms, rate_code, squelch_db=0, on_frame=None, stall=8, raw=False,
                 nl = buf.find(b"\n", at)
                 if nl < 0: break
                 end = json.loads(buf[at + 7:nl])
-                end.update(bad_frames=bad, missing_frames=missing, wall_s=round(time.time() - t0, 3), bytes=nbytes, bad_blocks=spi.bad if spi else 0)
+                end.update(bad_frames=bad, missing_frames=missing, wall_s=round(time.time() - t0, 3), bytes=nbytes, bad_blocks=spi.damaged(end.get("spi_blocks", 1 << 32)) if spi else 0)
                 return head, frames, end
             else:                                  # a corrupted stream: look for the next frame
                 bad += 1
