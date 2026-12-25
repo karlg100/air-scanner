@@ -928,9 +928,10 @@ class Worker:
             self.rx.set_bandwidth(bw); fc = self.rx.tune(fc)
             self._iq_set(q, state="capturing", fc=fc, fs=fs, bw=bw, got=0, tried=0, started=time.time())
             log.info("I/Q recording %.3f-%.3f MHz: LO %.3f MHz, %.3g MS/s, filter %.3g MHz, %.3g s", lo, hi, fc, fs / 1e6, bw, secs)
-            ref, _ = self.rx.record(code, iqrec.REF_MS / 1000, 0)
+            four = dict(bits=4) if q.get("bits") == 4 else {}
+            ref, _ = self.rx.record(code, iqrec.REF_MS / 1000, 0, **four)
             if not ref: raise RuntimeError("the receiver sent no samples")
-            frames, info = self.rx.record(code, secs, float(q.get("squelch_db", 6)), lambda: not self.stop, **(dict(bits=4) if q.get("bits") == 4 else {}))
+            frames, info = self.rx.record(code, secs, float(q.get("squelch_db", 6)), lambda: not self.stop, **four)
         finally:
             self.rx.set_bandwidth(caps.bw_max)
         S = iqrec.merge(frames); ref = np.concatenate([x for _, x in ref])
