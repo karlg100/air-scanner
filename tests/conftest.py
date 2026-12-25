@@ -4,4 +4,4 @@ sys.path.insert(0, ROOT)
 os.environ.setdefault("AIRSCAN_DB", os.path.join(ROOT, "tests", ".tmp-airscan.db"))
 
 from receivers import fmlist          # noqa: E402
-fmlist._S["tried"] = float("inf")      # the tests never download the FM station list
+fmlist._update = lambda *a: None        # the tests never download the FM station list

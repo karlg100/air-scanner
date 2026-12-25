@@ -110,7 +110,7 @@ or repeating signals show clearly. Very rare short bursts can be missed.
   a PC is needed; a Pi 3 or 4 leaves this off. A weak station (up to
   about 11 dB below what its name and song need) is shown by its call sign first, sometimes only after a few rounds. Its name and text
   are put together from their repeats: every third turn stays on one such station for a minute, and stops when you want the receiver.
-  Call signs are checked against the FCC's list of stations on each channel, which the scanner downloads once a month. An antenna away from the computer and its screen helps more than gain does.
+  Call signs are checked against the FCC's list of stations on each channel, which the scanner looks up once a month. An antenna away from the computer and its screen helps more than gain does.
 - **rtl_433 decoding:** every `listen_every_s` (60 s) the dongle stops sweeping for `listen_s` (10 s) and listens on
   433.92, 868.3 or 915 MHz (one assigned band per turn), streaming its I/Q into rtl_433. Every sensor, remote or meter
   rtl_433 recognises (250+ protocols) is stored with its readings; the matching detection becomes **decoded ✓** and

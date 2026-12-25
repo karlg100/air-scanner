@@ -304,12 +304,15 @@ class Repeats:
     for each piece by how likely it is, helped by the order pieces come in. A piece is used once it stands far out of the noise."""
     STEP = 0.94                                            # how often the next piece is the one after the last
     FLIP = 6                                               # this many groups must speak for a new text
+    LOOK = 17                                              # groups (1.5 s) that are taken to show one name; many stations change it all the time
+    SAME = 5.0                                             # head start (as a log likelihood) of "the same name again" over "another one"
 
     def __init__(self, pi):
-        self.pi = pi; self.prior = np.full(1024, 1 / 1024.0); self.pty = None; self.names = np.zeros((4, 27)); self.name_w = np.zeros((4, 2)); self.new_text()
+        self.pi = pi; self.prior = np.full(1024, 1 / 1024.0); self.pty = None; self.shown = []; self.new_text()
 
     def new_text(self):
-        """Forget the text (a later recording may find another one)."""
+        """Forget the text (a later recording may find another one), and names that were only shown in passing."""
+        self.shown = self.shown[:1]
         self.ab = None; self.texts = np.zeros((16, 2, 27)); self.text_w = np.zeros((16, 2, 2))        # A/B flag; piece, half of it
 
     def _flag(self, a, b):
@@ -336,11 +339,25 @@ class Repeats:
         t = int(np.argmax([_lse(L[:, same == j]).sum() for j in range(64)])); W = _WORD[same == t]; self.pty = t & 31
         L = xb @ _codes("B")[W].T; L -= L.max(1, keepdims=True)
         P = self._pieces(L); ty, low = _TYPE[W], _LOW[W]; u = P * _codes("B")[W, -1] * up_b[:, None]
-        w = np.stack([P[:, (ty >> 1 == 0) & (low & 3 == j)].sum(1) for j in range(4)]) * up_end; self._add(self.names, self.name_w, slice(None), k * w, X[:, 78:105])
+        w = np.stack([P[:, (ty >> 1 == 0) & (low & 3 == j)].sum(1) for j in range(4)]) * up_end; self._shown(k * w, X[:, 78:105])
         g = self._flag(*(P[:, (ty == 4) & (low >> 4 == ab)].sum(1) for ab in (0, 1))); c = [(ty == 4) & (low == (self.ab << 4 | j)) for j in range(16)]
         self._add(self.texts[:, 0], self.text_w[:, 0], slice(None), k * np.stack([u[g:, q].sum(1) for q in c]), X[g:, 52:79])
         self._add(self.texts[:, 1], self.text_w[:, 1], slice(None), k * np.stack([P[g:, q].sum(1) for q in c]) * up_end[g:], X[g:, 78:105])
         self.k = k; return self
+
+    def _shown(self, w, x):
+        """Sort short looks at the name by what they show: two belong together when one name explains both better than two do."""
+        C = _codes("D")[_PAIRS]; C = C * C[:, -1:]; said = lambda v: float((_lse(v @ C.T) - np.log(len(C))).sum())
+        def join(e, among):
+            g = [said(e["v"] + o["v"]) - e["l"] - o["l"] for o in among]; i = int(np.argmax(g)) if g else 0
+            if not g or g[i] < -self.SAME: return False
+            o = among[i]; o["v"] += e["v"]; o["w"] += e["w"]; o["n"] += e["n"]; o["l"] = said(o["v"]); return True
+        for a in range(0, w.shape[1] - self.LOOK // 2, self.LOOK):
+            e = dict(v=np.zeros((4, 27)), w=np.zeros((4, 2)), n=1); self._add(e["v"], e["w"], slice(None), w[:, a:a + self.LOOK], x[a:a + self.LOOK]); e["l"] = said(e["v"])
+            if not join(e, self.shown): self.shown.append(e)
+        for e in sorted(self.shown, key=lambda e: e["n"]):
+            if join(e, [o for o in self.shown if o is not e]): self.shown = [o for o in self.shown if o is not e]
+        self.shown = sorted(self.shown, key=lambda e: -e["n"])[:16]
 
     def _add(self, v, s, at, w, x):
         v[at] += w @ x; s[at] += np.stack([(w ** 2).sum(1), np.abs(w).sum(1)], 1)
@@ -373,9 +390,16 @@ class Repeats:
         return chr(_PAIRS[a] >> 8) + chr(_PAIRS[a] & 255)
 
     @property
-    def name(self):
-        p = [self._two(self.names[i], self.name_w[i], "D", True) for i in range(4)]
-        return None if None in p else "".join(p).replace("\r", " ").strip() or None
+    def names(self):
+        """Every name seen for long enough, the most frequent first. (One look alone may hold the end of one and the start of the next.)"""
+        out = []
+        for e in self.shown:
+            p = [self._two(e["v"][i], e["w"][i], "D", True) for i in range(4)] if e["n"] >= 3 else [None]
+            if None not in p and (t := "".join(p).replace("\r", " ").strip()) and t not in out: out.append(t)
+        return out
+
+    @property
+    def name(self): return next(iter(self.names), None)
 
     @property
     def text(self):

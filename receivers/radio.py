@@ -255,9 +255,9 @@ def weak_fields(c, mpx, ts):
     if ts - e["t"] > TEXT_KEEP_S: rep.new_text()
     e["t"] = ts + len(mpx) / FS_RDS
     if rds.Weak.has(soft, rep.pi): rep.feed(soft)
-    call = (calls.get(rep.pi) or rds.callsign(rep.pi)) if US else None; name, t = rep.name, rep.text
-    f = dict(pi=f"{rep.pi:04X}", call=call, names=[name] if name else [], text=t and t[0], whole=bool(t and t[1]))
-    if rep.pty is not None and name: f["pty"] = (rds.PTY_US if US else rds.PTY_EU)[rep.pty]
+    call = (calls.get(rep.pi) or rds.callsign(rep.pi)) if US else None; names, t = rep.names, rep.text
+    f = dict(pi=f"{rep.pi:04X}", call=call, names=names, text=t and t[0], whole=bool(t and t[1]))
+    if rep.pty is not None and names: f["pty"] = (rds.PTY_US if US else rds.PTY_EU)[rep.pty]
     return {k: v for k, v in f.items() if v}
 
 
