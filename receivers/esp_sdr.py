@@ -602,7 +602,7 @@ class EspModem:
     def __init__(self, rx):
         self.rx = rx; self.cfg = dict(MODEM_DEFAULTS)
         self.state = dict(last_survey=float("-inf"), last_zsurvey=float("-inf"),   # monotonic clock
-                           busy=[], label_i=0, n=0, zrot=0, last_near=float("-inf"), near_i=0)
+                           busy=[], label_i=0, n=0, zrot=0, last_near=float("-inf"), near_i=0, near_gap=0)
 
     def configure(self, settings):
         for k, (lo, hi) in MODEM_LIMITS.items():
@@ -620,7 +620,7 @@ class EspModem:
         if ("z154_survey" in self.rx.caps.features and C["zsurvey_every_s"]
                 and time.monotonic() - S["last_zsurvey"] >= C["zsurvey_every_s"]):
             self.zsurvey(ctx); return ("zsurvey", False)
-        if ("gapfree4" in self.rx.caps.features and C["near_every_s"] and time.monotonic() - S["last_near"] >= C["near_every_s"]
+        if ("gapfree4" in self.rx.caps.features and C["near_every_s"] and time.monotonic() - S["last_near"] >= max(C["near_every_s"], S["near_gap"])
                 and ctx.pending() < 2 and not ctx.wanted()):
             self.near(ctx); return ("near", False)
         if C["label_caps"] and S["n"] % C["label_every"] == 0 and self.label(ctx):
@@ -669,8 +669,8 @@ class EspModem:
 
     def near(self, ctx):
         """Two seconds of 8 MHz around the Bluetooth advertising channels, or now and then another part of the band."""
-        import air24
-        S, rx = self.state, self.rx; S["last_near"] = time.monotonic(); fc = air24.next_window(S["near_i"]); S["near_i"] += 1
+        import air24, nearby
+        S, rx = self.state, self.rx; S["last_near"] = time.monotonic(); S["near_gap"] = nearby.gap(ctx.db, self.cfg["near_every_s"]); fc = air24.next_window(S["near_i"]); S["near_i"] += 1
         code = next(k for k, v in rx.P["rates"].items() if v == 8e6)
         try:
             rx.set_bandwidth(rx.P["bw_min"]); rx.tune(fc)

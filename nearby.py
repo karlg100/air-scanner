@@ -52,6 +52,11 @@ def store_recording(db, entries, ts, device, mhz, seconds, lost, took):
     db.execute("DELETE FROM air_dev WHERE last < ?", (ts - KEEP_S,)); db.execute("DELETE FROM air_rec WHERE ts < ?", (ts - KEEP_S,)); db.commit()
 
 
+def gap(db, wanted):
+    """Seconds between recordings: longer than asked for where the reading would take over a seventh of the time."""
+    L = last_recordings(db, 3); return max(wanted, 7 * max((r["took"] or 0 for r in L), default=0))
+
+
 def known_links(db, now, age=1800):
     """Connections heard lately, so that single packets of theirs count: {access address: CRCInit}."""
     try: return {int(i, 16): json.loads(d)["crc_init"] for i, d in db.execute("SELECT id, data FROM air_dev WHERE proto = 'link' AND last > ?", (now - age,))}
@@ -136,7 +141,7 @@ def items(db, t0, t1):
         if c: F.update({"Level": f"{c['rssi']} dBm now, {min(c['rssi_max'], 0)} dBm at best" if c["rssi_max"] <= 0 else f"{c['rssi']} dBm", "Adverts counted by the chip": f"{c['count']:,}"})
         s = ([_what(p)] if p["name"] and (p["kind"] or p["vendor"]) else []) + ([f"{c['rssi']} dBm"] if c else []) + ([f"advert every {r['every_ms']:.0f} ms"] if r and r.get("every_ms") else []) + \
             ([f"connected with {who(ends[0])}"] if ends else []) + (["asks others for details"] if r and r.get("asks") and not r.get("pdus") else []) + (["classic Bluetooth too"] if k else [])
-        named = p["name"] or p["fixed"] or ends or k
+        named = p["name"] or p["fixed"] or k
         out.append(_item(a, p["name"] or (_what(p) if p["kind"] or p["vendor"] else a), ", ".join(s), "device" if named else "passing", heard,
                          dict(n=(c or {}).get("count", 0) + (r or {}).get("n", 0) + (k or {}).get("n", 0), first=min(x["first"] for x in T), last=max(x["last"] for x in T), mhz=(r or k or {}).get("mhz") or 2426, snr=(r or k or {}).get("snr")),
                          F, rssi=c["rssi"] if c else None))

@@ -123,8 +123,8 @@ def parse_mac(psdu):
     r["pan"] = r.get("dst_pan") or r.get("src_pan")
     return r
 
-def decode(x, fs, lo_mhz, channels=None):
-    """Find and decode 802.15.4 frames on every channel inside the capture."""
+def decode(x, fs, lo_mhz, channels=None, floor=None):
+    """Find and decode 802.15.4 frames on every channel inside the capture. floor: noise power in a channel, else the capture's own quiet part."""
     if fs not in _TCACHE: _TCACHE[fs] = _templates(fs)
     T = _TCACHE[fs]
     spc = fs / CHIP_RATE; L = int(round(32 * spc))
@@ -134,9 +134,9 @@ def decode(x, fs, lo_mhz, channels=None):
     n = np.arange(len(x))
     for ch in chans:
         fc = 2405 + 5 * (ch - 11)
-        y = lowpass(x * np.exp(-2j * np.pi * (fc - lo_mhz) * 1e6 * n / fs), fs, 2.6e6)
+        y = x if channels and fc == lo_mhz and floor else lowpass(x * np.exp(-2j * np.pi * (fc - lo_mhz) * 1e6 * n / fs), fs, 2.6e6)
         p = np.abs(y) ** 2
-        floor = np.percentile(p, 10) + 1e-9
+        base = floor or np.percentile(p, 10) + 1e-9
         f = fm(y)
         # symbol-0 correlation stream (preamble) — sliding normalised correlation at every sample
         t0 = T[0]
@@ -164,7 +164,7 @@ def decode(x, fs, lo_mhz, channels=None):
             complete = len(data) == length
             next_ok = k + need * L
             ok = complete and length >= 5 and crc16_kermit(data[:-2]) == (data[-2] | (data[-1] << 8))
-            snr = 10 * np.log10(np.mean(p[i:k]) / floor)
+            snr = 10 * np.log10(np.mean(p[i:k]) / base)
             pk = dict(kind="802.15.4", channel=ch, freq_mhz=fc, length=length, fcs_ok=bool(ok), complete=complete,
                       at_us=round(i / fs * 1e6, 1), offset_khz=round(float(np.mean(f[i:j])) * fs / (2 * np.pi) / 1e3, 1), snr_db=round(float(snr), 1), preamble_syms=npre)
             if ok or (not complete and len(data) >= 9): pk.update(parse_mac(data if ok else data + b"\0\0"))

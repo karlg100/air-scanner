@@ -28,6 +28,26 @@ decoded.store(db, device, band, "station", [dict(
 
 Rows are in the `decodes` table, with the kind in `model`, the id in `dev_id` and the rest as JSON in `data`.
 
+## Bluetooth and Zigbee
+
+The kind `nearby` isn't stored as rows: `nearby.py` puts it together when asked, from everything that hears short-range devices.
+
+| Source | Gives | Table |
+| --- | --- | --- |
+| The Pi's Bluetooth chip (`ble_scan.py`) | names, makers, level in dBm, all the time | `ble_dev` |
+| The raw signal (`air24.py`): 2 s of 8 MHz every minute from an ESP32-C5 that records without gaps | connections and who made them, classic Bluetooth, who asks whom for details, the time between adverts, frequency offset, Zigbee and Thread frames | `air_dev`, `air_rec` |
+| The ESP32-C5's own 802.15.4 radio (every 5 min) | Zigbee and Thread frames with their level in dBm | `air_dev` |
+
+- **Matching** is by address. Classic Bluetooth shows only the last three bytes of an address; where a device also advertises with its
+  public address, they are the same three.
+- **Every packet passed a check:** a checksum for adverts and 802.15.4 frames, the 64-bit sync word for classic Bluetooth, and for a
+  connection nobody saw begin, two packets that agree on its address and checksum start.
+- **Contents aren't kept:** connections and Zigbee messages are mostly encrypted, and only who, when, how strong and how often is stored.
+- **Changing addresses stay apart.** Phones and trackers change theirs so that they can't be followed; the frequency offset isn't used to undo that.
+- **What it misses:** connections and classic Bluetooth hop over 80 MHz, so 8 MHz shows a share of their packets. Bluetooth at 2 Mbit/s and long range isn't read.
+- `near_every_s` and `near_s` in the ESP32-C5's settings say how often and how long; 0 turns it off. The recording waits for anyone listening or recording.
+- `tools/air24_check.py` reads a saved recording on another computer.
+
 ## Where it shows
 
 - The **Decoded** page: every band, by kind, with search. A card opens to all its fields and what it said before.

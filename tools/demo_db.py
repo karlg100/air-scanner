@@ -182,6 +182,14 @@ def main():
                           rssi_last INTEGER, rssi_max INTEGER, count INTEGER); CREATE TABLE IF NOT EXISTS ble_stats (ts REAL PRIMARY KEY, reports INTEGER, devices INTEGER);""")
     for i, (name, vendor, kind) in enumerate([("Demo Watch", "Garmin", "watch"), (None, "Apple", "phone or tablet"), (None, "Apple", "phone or tablet"), ("Kitchen scale", "Unknown", "scale"), (None, "Samsung", "TV"), ("Bike light", "Nordic", "light")]):
         db.execute("INSERT INTO ble_dev VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", (f"02:00:5e:bb:00:{i:02x}", 1, start, now, name, 0, vendor, kind, "ADV_IND", -52 - 5 * i, -50 - 4 * i, 900 - 90 * i))
+    import nearby
+    e = lambda **k: dict(dict(n=12, snr=24.0, mhz=2402, chans=[2402], off_khz=11.0), **k); watch, scale, light = (f"02:00:5e:bb:00:0{i}".upper() for i in (0, 3, 5))
+    db.execute("UPDATE ble_dev SET addr = upper(addr), rssi_max = rssi_last + 4"); db.execute("UPDATE ble_dev SET addr_type = 0 WHERE name IS NOT NULL"); phone = "52:00:5E:BB:00:0C"
+    zb = [("0x0000", 31, ["0x4e11"], [], {"data": 31}, -61, None), ("0x4e11", 18, ["0x0000"], [], {"data": 18}, -70, None), ("0x91c2", 9, ["0x4e11"], ["0x4e11"], {"data request": 8, "data": 1}, -78, 5000)]
+    nearby.store_recording(db, {("ble", watch): e(every_ms=152, pdus=["ADV_IND"], asked_by=[phone]), ("ble", scale): e(every_ms=1022, pdus=["ADV_NONCONN_IND"], mhz=2426, off_khz=-31.0), ("ble", phone): e(asks=[watch, light], pdus=[]),
+        ("link", "5a3c69b1"): e(a=phone, b=light, interval_ms=30.0, begun=True, packets=61, bytes=0, chans=[2404, 2406]), ("link", "71764129"): e(packets=214, bytes=9120, chans=[2424, 2428, 2430], mhz=2428),
+        ("classic", "5E0B0C"): e(per_s=88.5, longest_us=2870, chans=list(range(2436, 2443)), mhz=2438),
+        **{("z154", "0xd3a0/" + a): e(pan="0xd3a0", addr=a, ch=25, mhz=2475, sent=s, stack="Zigbee", to=to, polls=p, types=t, rssi=r, poll_ms=ms) for a, s, to, p, t, r, ms in zb}}, now - 20, "sdr5", 2403, 2.0, 0, 6.0)
     for k in range(30): db.execute("INSERT OR REPLACE INTO ble_stats VALUES (?,?,?)", (now - 60 * k, 420, 6))
     for ago, text in ((24, "turned off the flood lights"), (51, "moved the RTL-SDR antenna to the window"), (150, "microwave on")):
         db.execute("INSERT INTO events (ts, text, created, source) VALUES (?,?,?,?)", (now - ago * 60, text, now, "web"))

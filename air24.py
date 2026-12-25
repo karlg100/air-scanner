@@ -23,6 +23,7 @@ ADV_FREQ = {2402: 37, 2426: 38, 2480: 39}
 BURST_X = 6.0                            # a burst is this far over the noise (power)
 GIAC, LIAC = 0x9E8B33, 0x9E8B00          # classic Bluetooth "who's there?", general and limited
 MAX_BURSTS = 60000
+WIDE_X = 2.5                             # a 1 MHz packet is at least this far (power) over the middle one of the channels heard with it; Wi-Fi isn't
 
 # 8 MHz each: the three advertising channels turn and turn about, then the rest of the 802.15.4 channels and the hops between
 WINDOWS_ADV = (2403, 2428, 2478)         # 37 + ch 11 | 38 + ch 15, 16 | 39 + ch 25, 26
@@ -107,11 +108,13 @@ class Channels:
         if abs(self.k * RATE - fs) > 1: raise ValueError("the sample rate has to be a multiple of 4 MS/s")
         self.N = _good(len(x), self.k); self.X = np.fft.fft(x, self.N).astype(np.complex64)
         self.M = self.N // self.k; f = np.fft.fftfreq(self.M, 1 / RATE)
-        self.H = np.clip((0.82e6 - np.abs(f)) / 0.3e6, 0, 1).astype(np.float32); self.keep = np.flatnonzero(self.H); self.idx = np.round(f * self.N / fs).astype(np.int64)[self.keep]
+        W = np.clip((1.5e6 - np.abs(f)) / 0.3e6, 0, 1).astype(np.float32)
+        H1 = np.clip((0.82e6 - np.abs(f)) / 0.3e6, 0, 1).astype(np.float32)
+        ix = np.round(f * self.N / fs).astype(np.int64); self.sel = [(k, ix[k], H[k]) for H in (H1, W) for k in [np.flatnonzero(H)]]
 
-    def get(self, off_hz):
-        s = int(round(off_hz * self.N / self.fs)); Y = np.zeros(self.M, np.complex64)
-        Y[self.keep] = self.X[(self.idx + s) % self.N] * self.H[self.keep]
+    def get(self, off_hz, wide=False):
+        s = int(round(off_hz * self.N / self.fs)); Y = np.zeros(self.M, np.complex64); keep, idx, H = self.sel[wide]
+        Y[keep] = self.X[(idx + s) % self.N] * H
         y = np.fft.ifft(Y)[:self.n // self.k] / self.k
         return y * np.exp(-2j * np.pi * (off_hz - s * self.fs / self.N) / RATE * np.arange(len(y)))
 
@@ -127,7 +130,7 @@ def _good(n, k):
 
 
 def _bursts(p, thr):
-    on = np.r_[False, p > thr, False]; e = np.flatnonzero(on[1:] != on[:-1]); a, b = e[::2], e[1::2]
+    on = np.zeros(len(p) + 2, bool); on[1:-1] = p > thr; e = np.flatnonzero(on[1:] != on[:-1]); a, b = e[::2], e[1::2]
     if not len(a): return []
     join = a[1:] - b[:-1] < 3 * SPS
     a = a[np.r_[True, ~join]]; b = b[np.r_[~join, True]]
@@ -140,7 +143,7 @@ def noise_of(ref, fs, fc, chans):
 
 
 def _smooth(p):
-    c = np.cumsum(np.r_[np.zeros(1), p]); out = np.empty(len(p)); out[:-SPS + 1] = (c[SPS:] - c[:-SPS]) / SPS; out[-SPS + 1:] = out[-SPS]
+    c = np.zeros(len(p) + 1); np.cumsum(p, out=c[1:]); out = np.empty(len(p)); out[:-SPS + 1] = (c[SPS:] - c[:-SPS]) / SPS; out[-SPS + 1:] = out[-SPS]
     return out
 
 
@@ -216,14 +219,17 @@ def scan(stretches, fs, fc, noise=None, known=None, z154=True):
     ble, links, classic, maybe, z = [], [], [], [], []; nb = 0
     for at, x in stretches:
         if len(x) < 64 * fs / 1e6: continue
-        C = Channels(x, fs); us0 = at / fs * 1e6
-        for f in freqs:
-            y = C.get((f - fc) * 1e6); p = _smooth(np.abs(y) ** 2); fl = (noise or {}).get(f) or 1.25 * float(np.percentile(p, 25)) + 1e-9
-            B = _bursts(p, fl * BURST_X)
-            if not B or nb > MAX_BURSTS: continue
-            d = np.zeros(len(y), np.float32); d[:-SPS] = np.angle(y[SPS:] * np.conj(y[:-SPS])); ch = channel_index(f)
+        C = Channels(x, fs); us0 = at / fs * 1e6; Y = [C.get((f - fc) * 1e6) for f in freqs]; P = [_smooth(np.abs(y) ** 2) for y in Y]; quiet = {}
+        T = np.zeros((len(P), len(P[0]) + 1)); np.cumsum(P, axis=1, out=T[:, 1:])     # power up to each sample, to compare the channels during a burst
+        for c, f in enumerate(freqs):
+            y, p = Y[c], P[c]; fl = quiet[f] = (noise or {}).get(f) or 1.25 * float(np.percentile(p, 25)) + 1e-9
+            B = _bursts(p, fl * BURST_X); d = None; ch = channel_index(f)
             for a, b in B:
                 nb += 1
+                if nb > MAX_BURSTS: break
+                w = T[:, min(b, a + 80 * SPS)] - T[:, a]
+                if w[max(0, c - 1):c + 2].max() > 4 * w[c] or len(freqs) >= 5 and w[c] < WIDE_X * np.median(w): continue   # a neighbour's packet, or Wi-Fi
+                if d is None: d = np.zeros(len(y), np.float32); d[:-SPS] = np.angle(y[SPS:] * np.conj(y[:-SPS]))
                 for what, who, s, dc in _look(d, a, b, aas if ch is not None else {}):
                     room = (b - s) / SPS; lv = float(np.mean(p[s:s + 60 * SPS]))
                     e = dict(t_us=us0 + s / SPS, mhz=f, snr_db=round(10 * float(np.log10(lv / fl)), 1), off_khz=round(dc / (2 * np.pi) * 1e3, 1), us=round(room, 1))
@@ -241,7 +247,7 @@ def scan(stretches, fs, fc, noise=None, known=None, z154=True):
                         if init.get(who) == c0: links.append(k)
                         elif what == "aa?" and pdu[0] & 3 and -6 < room - (80 + 8 * pdu[1]) < 14: maybe.append(k)
         if z154 and len(x) >= 300 * fs / 1e6:
-            for q in phy154.decode(x, fs, fc):
+            for q in _z154(C, fs, fc, quiet):
                 if q["fcs_ok"]:
                     q.update(t_us=us0 + q.pop("at_us"), mhz=q.pop("freq_mhz")); z.append(q)
     # twice the same address with the same CRCInit can't be chance (56 bits)
@@ -249,6 +255,15 @@ def scan(stretches, fs, fc, noise=None, known=None, z154=True):
     for k in maybe: n[k["aa"], k["crc_init"]] = n.get((k["aa"], k["crc_init"]), 0) + 1
     links += [k for k in maybe if n[k["aa"], k["crc_init"]] >= 2 or init.get(k["aa"]) == k["crc_init"]]
     return dict(ble=_once(ble, lambda p: (p.get("addr"), p["pdu"])), links=_once(links, lambda p: p["aa"]), classic=_once(classic, lambda p: p["lap"]), z154=z, bursts=nb)
+
+
+def _z154(C, fs, fc, quiet):
+    """802.15.4 frames of a stretch, on its channels brought down to 4 MS/s."""
+    for c in range(11, 27):
+        f = 2405 + 5 * (c - 11)
+        if abs(f - fc) > fs / 2e6 - 1: continue
+        near = [v for g, v in quiet.items() if abs(g - f) <= 1]
+        yield from phy154.decode(C.get((f - fc) * 1e6, wide=True), RATE, f, channels=[c], floor=2.1 * min(near) if near else None)   # 2.6 MHz of noise, against 1.24
 
 
 def _once(L, key):

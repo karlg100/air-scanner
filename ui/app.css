@@ -176,7 +176,7 @@ summary{cursor:pointer}details>summary{padding:8px 0;font-weight:600}
 .dgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(270px,100%),1fr));gap:10px;align-items:start}
 .pane .dgrid{gap:8px}
 .dcard{border:1px solid var(--line);border-left:3px solid var(--dk,var(--muted));border-radius:var(--r);background:var(--panel);overflow:hidden}
-.dcard.aircraft{--dk:#3b82f6}.dcard.station{--dk:#0e93b0}.dcard.lightning{--dk:#eab308}.dcard.sensor{--dk:#16a34a}.dcard.alert{--dk:var(--bad)}.dcard.ship{--dk:#6366f1}.dcard.balloon{--dk:#db2777}.dcard.ham{--dk:#9333ea}
+.dcard.aircraft{--dk:#3b82f6}.dcard.station{--dk:#0e93b0}.dcard.lightning{--dk:#eab308}.dcard.sensor{--dk:#16a34a}.dcard.alert{--dk:var(--bad)}.dcard.ship{--dk:#6366f1}.dcard.balloon{--dk:#db2777}.dcard.ham{--dk:#9333ea}.dcard.nearby{--dk:#0ea5e9}
 .dcard.old:not(.open){opacity:.72}
 .dhead{display:grid;grid-template-columns:1fr auto;gap:1px 10px;width:100%;border:0;background:none;text-align:left;padding:9px 12px}
 .dhead:hover{background:var(--hover)}.dhead b{font-weight:640;overflow-wrap:anywhere}.dago{color:var(--muted);font-size:12px;white-space:nowrap}
@@ -185,6 +185,7 @@ summary{cursor:pointer}details>summary{padding:8px 0;font-weight:600}
 .dmore h3{margin:10px 0 4px}.dhist{list-style:none;margin:0;padding:0;font-size:12.5px;max-height:210px;overflow:auto}.dhist li{padding:2px 0}.dhist time{color:var(--muted);margin-right:8px}
 .dact{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}.dmore .sub{margin:8px 0 0;font-size:12px}
 .dnone{display:flex;gap:6px 14px;align-items:center;flex-wrap:wrap;color:var(--muted);border:1px dashed var(--line);border-radius:var(--r);padding:9px 13px}.dnone p{margin:0;flex:1 1 260px}
+.ngrp{margin:14px 0 7px}.ngrp button{border:0;background:none;padding:2px 0;font:inherit;font-weight:620;cursor:pointer;text-align:left}.ngrp button::before{content:"▸";display:inline-block;width:1.1em;color:var(--muted)}.ngrp button[aria-expanded=true]::before{content:"▾"}.ngrp small{color:var(--muted);font-weight:500}
 .dview{margin-bottom:10px}.dunk{margin-top:24px}.dunk summary{cursor:pointer;font-weight:620}.seg em{font-style:normal;color:var(--muted);font-size:11.5px}
 #d-kind{max-width:100%;overflow-x:auto;scrollbar-width:none;flex:0 1 auto}
 .msays{color:var(--ink)}

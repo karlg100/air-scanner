@@ -34,10 +34,11 @@ def main():
         print(" one entry each:", dict(collections.Counter(p for p, _ in R)))
         B = {i for p, i in R if p == "ble"}
         if chip: print(f" addresses also heard by the chip: {len(B & set(chip))} of {len(B)}")
+        hide = lambda v: "[64-bit]" if isinstance(v, str) and v.count(":") == 7 else v
         for (p, i), e in sorted(R.items(), key=lambda kv: (kv[0][0], -kv[1]["n"]))[:200]:
             e = {k: v for k, v in e.items() if v not in (None, [], {}) and k not in ("data", "crc_init")}
-            if not a.addresses: e = {k: (len(v) if isinstance(v, list) else "..") if k in ("a", "b", "asks", "asked_by", "ieee", "ext_pan") else v for k, v in e.items()}
-            print("  ", p, i if a.addresses or p == "z154" else "", {k: v for k, v in e.items()}, (chip.get(i) or {}).get("name") or "" if a.addresses else "in chip list" if i in chip else "")
+            if not a.addresses: e = {k: (len(v) if isinstance(v, list) else "..") if k in ("a", "b", "asks", "asked_by", "ieee", "ext_pan", "to", "polls", "via") else hide(v) for k, v in e.items()}
+            print("  ", p, i if a.addresses else "/".join(map(hide, i.split("/"))) if p == "z154" else "", {k: v for k, v in e.items()}, (chip.get(i) or {}).get("name") or "" if a.addresses else "in chip list" if i in chip else "")
 
 
 if __name__ == "__main__": main()
