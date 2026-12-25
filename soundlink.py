@@ -116,20 +116,44 @@ SIGNS = [np.unpackbits(np.frombuffer(bytes.fromhex(h), np.uint8)).reshape(-1, 8)
     "96a99bdc09c7bcf999f7a241d6beeef7")]
 
 
+# The 12 bits after the data say how large the block's numbers are, up to a fixed pattern. Blocks 0 and 1: 5 to 7 bits are sent as they
+# are, 8 bits count double (and 9 four times: a guess, not heard yet). Bass: always the lower 8 bits.
+# Very quiet blocks are packed in another way that isn't worked out; they give a number outside this range.
+SIZE = [0b100010011110, 0b110111110000, 0b011100011011]; NEEDS = [(5, 9), (5, 9), (0, 15)]
+WEIGHT = 2. ** np.arange(7, -1, -1)
+
+
+def samples(k, b):
+    """The numbers in block k and what they repeat after: (values, 32...1024), or None if this kind of block can't be read."""
+    n = int(b[384:396] @ (1 << np.arange(11, -1, -1))) ^ SIZE[k]
+    if not NEEDS[k][0] <= n <= NEEDS[k][1]: return None
+    w = b[:384].reshape(-1, 8) if k < 2 else b[:384].reshape(-1, 24)[:, 16:]; big = 2 ** max(0, n - 7) if k < 2 else 1; n = min(n, 8) if k < 2 else 8
+    return (((w * 2. - 1) * SIGNS[k] > 0) * WEIGHT)[:, 8 - n:].sum(1) * big, 2 ** n * big
+
+
 class Sound:
     """Three blocks per packet -> 48 frames of (A, B, bass) at 10,619 frames/s, high-passed at 35 Hz (bass 20). A block that
-    couldn't be mended, or a whole missed packet, becomes a smooth bridge instead of a click."""
+    couldn't be mended or read, or a whole missed packet, becomes a smooth bridge instead of a click."""
     def __init__(self):
-        self.s = SIGNS; self.w = np.array([-128, 64, 32, 16, 8, 4, 2, 1]) / 2.; self.last = [None] * 3; self.slope = [0.] * 3; self.lev = [0.] * 3; self.sub = 0.
+        self.last = [None] * 3; self.slope = [0.] * 3; self.lev = [0.] * 3; self.sub = 0.; self.lost = [False] * 3
+
+    def _steps(self, k, n, got):
+        """The n steps from the last sample on. Numbers wrap round: each is taken to be the one nearest to its neighbour."""
+        at = self.last[k]
+        if got is None:
+            d = self.slope[k] * .7 ** np.arange(1, n + 1); self.lost[k] = True
+            if at is not None: self.last[k] = at + d.sum()
+            return d
+        v, m = got; at = v[0] if at is None else at; d = np.diff(np.r_[at, v]); d = (d + m / 2) % m - m / 2; x = at + np.cumsum(d)
+        if m <= 64 and self.lost[k]: x += v[0] - x[0]                      # small numbers are hardly ever negative, so these are the real ones
+        self.last[k] = x[-1]; self.slope[k] = float(np.clip(d[-1], -8, 8))
+        if self.lost[k]: x += (at - x[0]) * np.maximum(0, 1 - np.arange(n) / min(n, 24))               # back from a bridge without a step
+        self.lost[k] = False; return np.diff(np.r_[at, x])
+
     def add(self, b, ok=(True, True, True)):
         out = []
         for k in range(3):
-            n = 48 if k < 2 else 16; m = 64 if k < 2 else 128
-            if b is None or not ok[k]: d = self.slope[k] * .7 ** np.arange(1, n + 1); self.last[k] = None
-            else:
-                y = b[456 * k:456 * k + 384] * 2. - 1; y = y.reshape(-1, 8) if k < 2 else y.reshape(-1, 24)[:, 16:]
-                v = (y * self.s[k] * (self.w if k < 2 else np.abs(self.w))).sum(1)
-                d = np.diff(np.r_[v[0] if self.last[k] is None else self.last[k], v]); d = (d + m / 2) % m - m / 2; self.last[k] = v[-1]; self.slope[k] = d[-1]
+            n = 48 if k < 2 else 16; d = self._steps(k, n, samples(k, b[456 * k:456 * k + 456]) if b is not None and ok[k] else None)
             r = 1 - 2 * np.pi * (35 / 10619.5 if k < 2 else 20 / 3539.8); o = np.empty(n); l = self.lev[k]
             for i, x in enumerate(d.tolist()): l = r * (l + x); o[i] = l
             self.lev[k] = l; out.append(o)
@@ -153,8 +177,9 @@ class Live:
     def _burst(self):
         if self.n < 500e-6 * self.fs: return None                       # the soundbar's own short packets
         z = np.concatenate(self.parts).astype(np.float32); z -= z.mean(0); got = self.reader.bits(z[:, 0] + 1j * z[:, 1])    # the board's DC offset sits beside a carrier
-        if got is None: return None
-        t = self.idx / self.fs; gap = 0 if self.last is None else max(0, round((t - self.last) / CYCLE) - 1); self.last = t
+        t = self.idx / self.fs; running = self.last is not None and t - self.last < 0.1
+        if got is None or sum(got[1]) < (1 if running else 2): return None                    # other signals now and then look like a packet, but their check bits don't fit
+        gap = 0 if self.last is None else max(0, round((t - self.last) / CYCLE) - 1); self.last = t
         gap = gap if gap < 100 else 0                                    # longer than that is a pause, not missed packets
         bits, ok, mended = got; s = self.stat; s["packets"] += 1; s["missed"] += gap; s["bad_blocks"] += 3 - sum(ok); s["mended_bits"] += mended
         x = np.vstack([self.sound.add(None) for _ in range(gap)] + [self.sound.add(bits, ok)]); return self._pcm(x @ (.5, .5, .7))
