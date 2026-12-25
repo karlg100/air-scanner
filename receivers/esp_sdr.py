@@ -464,8 +464,9 @@ class EspSdrReceiver(Receiver):
         1 MB/s, with its 8 MB of memory taking up the peaks."""
         from espsdr import rec_run
         if rate not in REC_RATES: raise ValueError("can't record without gaps at that rate: 20 million samples a second at most")
-        frames = []; st = dict(n=0, asked=time.monotonic(), ended="")
+        frames = []; st = dict(n=0, asked=time.monotonic(), ended="", full=None)
         def take(fr):
+            if st["full"] is None and fr[3] > max(20000, 0.01 * fr[0]): st["full"] = frames[-1][0] + len(frames[-1][1]) if frames else 0
             frames.append(fr[:2]); st["n"] += len(fr[1]); now = time.monotonic()
             if st["n"] >= max_samples: st["ended"] = "size limit"
             elif keep_going and now - st["asked"] >= 0.5:
@@ -482,7 +483,7 @@ class EspSdrReceiver(Receiver):
         if end["status"] != "ok" and not frames: raise RuntimeError(f"the board stopped recording ({end['status']} {end['detail']})")
         fs = self.P["rates"][rate]
         lost = end["lost"] + max(0, end["kept"] - st["n"])          # what the board couldn't store, and what didn't arrive whole
-        return frames, dict(fs=fs, ts=t0, samples=end["samples"], lost=lost, squelch_db=squelch_db,
+        return frames, dict(fs=fs, ts=t0, samples=end["samples"], lost=lost, kept=st["n"], full_from=st["full"], squelch_db=squelch_db,
                             ended=st["ended"] or ("" if end["status"] == "ok" else f"board: {end['status']}"))
 
     # -- planning: the hand-tuned sweeps --

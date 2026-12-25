@@ -338,7 +338,8 @@ def t_scan_set(a):
            msps=dict(type="number", description="Sample rate in million samples a second (default: the receiver's choice). An ESP32 records 16,380 samples at a "
                      "time, so a lower rate, such as 8 or 4, records longer without a break; signals just outside the range can then fold in"),
            gapfree=dict(type="boolean", description="Record `seconds` (default 5, at most 60) without a break instead of separate captures, leaving silence out. "
-                        "Finds rare bursts and gives exact times: the result's `recording` lists the kinds of burst and how regularly each repeats. "
+                        "Finds rare bursts and gives exact times: the result's `recording` lists the kinds of burst and how regularly each repeats. A busy signal fills the board's memory after "
+                        "about 2 s: from `complete_s` on, parts are missing, and the kinds cover only the time before. "
                         "Needs an ESP32-C5 with the current firmware (2.4 and 5 GHz). msps defaults to 8, at most 20"),
            squelch_db=dict(type="number", description="With gapfree: keep what is this far over the noise (default 6). 0 keeps everything, for about 4 million samples"),
            wait=dict(type="boolean", description="Wait for the analysis (default true)")), ["lo", "hi"], read_only=False, idempotent=False)
