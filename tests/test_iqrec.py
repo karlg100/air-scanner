@@ -45,6 +45,9 @@ def test_the_receiver_stops_at_the_size_limit_and_reports_what_was_lost():
     rx.d.s = Port([(k * 1000, np.zeros((128, 2), np.int8)) for k in range(9)], lost=lambda q: 30000 * (q >= 5) + 64 * (q == 2))
     assert info["full_from"] is None and esp_sdr.EspSdrReceiver.record(rx, 4, 0.05)[1]["full_from"] == 4128
     with pytest.raises(ValueError): esp_sdr.EspSdrReceiver.record(rx, 0, 1)
+    got = []; rx.caps = SimpleNamespace(features={"gapfree4"}); rx.d.s = Port([(k * 128, np.zeros((128, 2), np.int8)) for k in range(9)])
+    fr, info = esp_sdr.EspSdrReceiver.record(rx, 5, 86400, bits=4, burst_us=580, max_samples=300, on_frame=lambda *f: got.append(f))
+    assert rx.d.s.sent == b"REC 0 5 60 4 580\n" and not fr and len(got) == 9 and info["kept"] == 9 * 128      # a day is "until stopped": the board takes an hour at most
 
 
 def test_four_bit_samples_are_unpacked():
