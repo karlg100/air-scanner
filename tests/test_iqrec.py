@@ -1,0 +1,111 @@
+"""Recordings without gaps: the ESP32-C5's REC stream, its analysis, and the way through the scanner."""
+import json, sqlite3, struct
+from types import SimpleNamespace
+import numpy as np
+import pytest
+import espsdr, iqdemod, iqrec, scanner
+from receivers import esp_sdr, sim
+from receivers.base import Candidate
+
+FS = 8e6
+
+
+class Port:
+    """The serial port of a board that answers REC with `frames` [(index, int8 pairs as sent: I, -Q)]."""
+    def __init__(self, frames, status="ok", junk=b"", drop=()):
+        self.sent = b""; words = lambda b: int(np.frombuffer(b, "<u4").sum(dtype=np.uint64)) & 0xffffffff
+        s = b'REC {"mhz":5731,"hz":8000000,"ms":50,"squelch_db":6.0,"floor_dbfs":-43.0,"dc":[0,0],"fifo":100}\n' + junk
+        for q, (at, iq) in enumerate(frames):
+            b = iq.tobytes()
+            if q not in drop: s += struct.pack("<4sIQHBBIII", b"IQR1", q, at, len(iq), 65, 0, words(b), 0, 0) + b
+        self.data = s + b"RECEND " + json.dumps(dict(status=status, detail=0, samples=400000, us=50000, kept=sum(len(q) for _, q in frames), lost=64, unfinished=0)).encode() + b"\n"
+    in_waiting = property(lambda self: min(len(self.data), 777))
+    def write(self, b): self.sent += b
+    def read(self, n): r, self.data = self.data[:n], self.data[n:]; return r
+    def readline(self): i = self.data.index(b"\n") + 1; return self.read(i)
+
+
+def test_the_stream_is_read_and_joined():
+    r = np.random.default_rng(1); iq = lambda n: r.integers(-128, 128, (n, 2)).astype(np.int8)
+    a, b, c = iq(128), iq(64), iq(192); d = SimpleNamespace(s=Port([(0, a), (128, b), (1000, c)], junk=b"zz"))
+    _, fr, end = espsdr.rec_run(d, 50, 4, 6, raw=True); S = iqrec.merge([f[:2] for f in fr])
+    assert d.s.sent == b"REC 50 4 60\n" and [(at, len(q)) for at, q in S] == [(0, 192), (1000, 192)] and end["missing_frames"] == 0
+    assert (S[1][1][:, 0] == c[:, 0]).all() and (S[1][1][:, 1] == -np.maximum(c[:, 1].astype(int), -127)).all()   # the board sends -Q
+    d = SimpleNamespace(s=Port([(0, a), (128, b), (1000, c)], drop={1}))
+    _, fr, end = espsdr.rec_run(d, 50, 4, 6)
+    assert end["missing_frames"] == 1 and fr[1][0] == 1000 and np.allclose(fr[1][1], c[:, 0] - 1j * c[:, 1].astype(float))
+
+
+def test_the_receiver_stops_at_the_size_limit_and_reports_what_was_lost():
+    rx = SimpleNamespace(d=SimpleNamespace(s=Port([(k * 128, np.zeros((128, 2), np.int8)) for k in range(9)])), P=esp_sdr.PROFILES["esp32c5"], cand=SimpleNamespace(address="/"))
+    fr, info = esp_sdr.EspSdrReceiver.record(rx, 4, 0.05, max_samples=300)
+    assert info["ended"] == "size limit" and rx.d.s.sent.endswith(b"\n\n") and info["lost"] == 64 and info["fs"] == 8e6 and fr[0][1].dtype == np.int8
+    rx.d.s = Port([(k * 128, np.zeros((128, 2), np.int8)) for k in range(9)], drop={4})
+    assert esp_sdr.EspSdrReceiver.record(rx, 4, 0.05)[1]["lost"] == 64 + 128             # a frame that never arrived counts too
+    with pytest.raises(ValueError): esp_sdr.EspSdrReceiver.record(rx, 0, 1)
+
+
+def test_periods_survive_missing_and_extra_bursts():
+    r = np.random.default_rng(2); t = 3 + 4.52 * np.arange(400) + r.normal(0, 0.004, 400)
+    T, share, jit = iqrec.period(np.delete(t, r.choice(400, 60, False)))
+    assert abs(T - 4.52) < 1e-4 and share > 0.99 and jit < 0.01
+    assert iqrec.period(np.sort(r.uniform(0, 1000, 200))) is None and iqrec.period(t[:4]) is None
+
+
+def link(seconds=0.5):
+    """Two channels and two transmitters taking turns, like the soundbar link at 5.73 GHz."""
+    r = np.random.default_rng(3); S = []; pad = 128
+    noise = lambda n: 2 * (r.standard_normal(n) + 1j * r.standard_normal(n))
+    i8 = lambda x: np.clip(np.round(np.stack([x.real, x.imag], 1)), -127, 127).astype(np.int8)
+    for k in range(int(seconds / 4.52e-3)):
+        for lag, us, a, ch in ((0, 99, 60, k % 2), (460e-6, 88, 20, 1 - k % 2)):
+            n = int(us * 1e-6 * FS); x = noise(n + 2 * pad); f = (-0.65e6, 1.35e6)[ch]
+            x[pad:pad + n] += a * np.exp(2j * np.pi * f * np.arange(n) / FS); S.append((int((k * 4.52e-3 + lag + 1e-3) * FS) - pad, i8(x)))
+    return S, i8(noise(160000) + 3 - 2j)
+
+
+def test_a_link_is_taken_apart_into_its_kinds_of_burst():
+    S, ref = link(); info = dict(samples=int(0.5 * FS), lost=0, squelch_db=6, ended="")
+    r = iqrec.analyse(S, ref, FS, 5731.0, 5728.2, 5734.3, dict(ts=1e9), info); K = r["recording"]["kinds"]
+    assert r["recording"]["bursts"] == len(S) and r["captures"] == len(S) and r["recording"]["looked_at"] <= iqrec.MAX_LOOKED_AT
+    want = sorted((ch, us) for ch in (5730.35, 5732.35) for us in (88, 99)); got = sorted((round(k["center_mhz"] - 0.35) + 0.35, k["dur_us"]) for k in K)
+    assert len(got) == 4 and all(abs(g[0] - w[0]) < 0.01 and abs(g[1] - w[1]) < 1.5 for g, w in zip(got, want)), K
+    assert all(abs(k["every_ms"] - 9.04) < 0.002 and k["on_time_pct"] == 100 for k in K)
+    assert max(ex["cap"] for g in r["groups"] for ex in g["examples"]) > iqrec.MAX_LOOKED_AT      # numbered as in the file
+    json.dumps(r, default=str)
+    none = iqrec.analyse([], ref, FS, 5731.0, 5728.2, 5734.3, dict(ts=1e9), info)
+    assert none["recording"]["bursts"] == 0 and none["verdict"] is None
+
+
+def test_a_burst_late_in_a_long_stretch_is_looked_at():
+    r = np.random.default_rng(4); n = 300000; x = 2 * (r.standard_normal(n) + 1j * r.standard_normal(n)); ref = np.clip(np.stack([x.real, x.imag], 1), -127, 127).astype(np.int8)
+    x[250000:250800] += 50 * np.exp(2j * np.pi * 0.5e6 * np.arange(800) / FS); S = [(0, np.clip(np.stack([x.real, x.imag], 1), -127, 127).astype(np.int8))]
+    res = iqrec.analyse(S, ref, FS, 5731.0, 5728.2, 5734.3, dict(ts=1e9), dict(samples=n, lost=0, squelch_db=0, ended=""))
+    ex = res["groups"][0]["examples"][0]; assert ex["cap"] == 0 and abs(ex["start"] - 250000) < 20
+
+
+def test_a_recording_goes_to_the_receiver_that_can_make_one(monkeypatch):
+    import web
+    rx = dict(a=dict(rx=[(2300, 2600)]), b=dict(rx=[(2200, 2650)], features=["gapfree"]))
+    monkeypatch.setattr(web.BD, "RECEIVERS", rx); monkeypatch.setattr(web, "_load_rx", lambda m: None); monkeypatch.setattr(web.BD, "read_assign", lambda m: {"wifi": "a"})
+    assert web.iq_pick_device(2436, 2442, {}) == "a" and web.iq_pick_device(2436, 2442, {}, "gapfree") == "b" and web.iq_pick_device(5200, 5210, {}, "gapfree") is None
+
+
+def test_a_recording_goes_through_the_scanner_to_the_demodulator(tmp_path, monkeypatch):
+    monkeypatch.setattr(scanner, "IQ_DIR", str(tmp_path)); dbp = str(tmp_path / "a.db"); db = sqlite3.connect(dbp)
+    monkeypatch.setattr(scanner, "DB_PATH", dbp)
+    q = dict(id="20260101-000000", ts=1e9, lo=2436.0, hi=2438.0, seconds=0.2, gapfree=True, squelch_db=6, msps=2.4, state="queued")
+    db.executescript("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT); CREATE TABLE unknown_caps (sid TEXT)")
+    db.execute("INSERT INTO meta VALUES ('iq_req', ?)", (json.dumps(q),)); db.commit()
+    now = lambda fn, *a: fn(*a)
+    monkeypatch.setattr(scanner, "pool", lambda: None); monkeypatch.setitem(scanner._POOL, "ex", SimpleNamespace(submit=now)); monkeypatch.setitem(scanner._POOL, "pending", [])
+    w = scanner.Worker.__new__(scanner.Worker); w.rx = sim.SimReceiver(Candidate("sim", "sim0", "", "sim"), {}); w.drv = SimpleNamespace(title="sim"); w.stop = False; w.dev = "sim0"; w.db = db
+    assert w.run_iq(q)
+    res = json.load(open(tmp_path / "20260101-000000.json")); K = res["recording"]["kinds"]
+    assert json.loads(db.execute("SELECT value FROM meta").fetchone()[0])["state"] == "done" and res["recording"]["heard_pct"] == 100
+    assert len(K) == 2 and all(abs(k["every_ms"] - 4.5) < 0.01 and abs(k["center_mhz"] - 2437.6) < 0.02 for k in K)
+    seg = json.load(open(tmp_path / "20260101-000000.sigmf-meta"))["captures"]
+    assert seg[1]["core:global_index"] > seg[1]["core:sample_start"] > 0 and seg[0]["core:datetime"].endswith("Z")
+    S = iqdemod.load(str(tmp_path), q["id"]); assert iqdemod.pick(S) and len(S["segs"]) == res["captures"]
+    w.rx.caps.features = set()
+    with pytest.raises(RuntimeError): w.run_iq(q)

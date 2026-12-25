@@ -526,6 +526,7 @@ function showSel(){
   const bar = $("#selbar"), a = Math.min(SEL.a, SEL.b), b = Math.max(SEL.a, SEL.b), scan = bar.querySelector('[data-a="scan"]'); bar.hidden = false;
   scan.disabled = b - a > 300 || b - a < .5; scan.title = scan.disabled ? "A focus scan covers 0.5 to 300 MHz" : "Sweep only this range, more finely; every other band pauses";
   const r = rxList().filter(x => x.streams && x.ranges.some(q => q[0] <= a && b <= q[1])); bar.querySelector('[data-a="listen"]').hidden = !r.length;
+  bar.querySelector('[data-a="rec"]').hidden = b - a > 9 || !rxList().some(x => x.gapfree && x.ranges.some(q => q[0] <= a && b <= q[1]));
   bar.style.left = clamp((X(a) + X(b)) / 2 - bar.offsetWidth / 2, 4, G.w - bar.offsetWidth - 4) + "px"; bar.style.top = G.wy0 + 10 + "px";
 }
 function hideSel(){ if (!SEL && $("#selbar").hidden) return; SEL = null; $("#selbar").hidden = true; drawOver(); }
@@ -537,7 +538,7 @@ $("#selbar").addEventListener("click", async e => {
   if (act === "scan" && !armed(btn, `Pause everything else and scan ${a.toFixed(1)}–${b.toFixed(1)}?`)) return;
   const was = btn.textContent; btn.disabled = true; btn.textContent = "Starting…";
   try {
-    if (act === "iq") { const r = await postJSON(`/api/iq?lo=${a.toFixed(4)}&hi=${b.toFixed(4)}`, {}); IQOPEN.add(r.id); hideSel(); showTab("signals", true); refreshIQ(); }
+    if (act === "iq" || act === "rec") { const r = await postJSON(`/api/iq?lo=${a.toFixed(4)}&hi=${b.toFixed(4)}${act === "rec" ? "&gapfree=1" : ""}`, {}); IQOPEN.add(r.id); hideSel(); showTab("signals", true); refreshIQ(); }
     else { await postJSON(`/api/scan?mode=focus&lo=${a.toFixed(3)}&hi=${b.toFixed(3)}`, {}); hideSel(); await refreshLive(); }
     btn.textContent = was;
   } catch(err) { btn.textContent = "Failed: " + err.message; setTimeout(() => btn.textContent = was, 4000); }

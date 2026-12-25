@@ -337,9 +337,14 @@ def t_scan_set(a):
            n=dict(type="integer", description="Active captures wanted (2-60, default 24)"), seconds=dict(type="number", description="Capture time limit (3-120, default 20)"),
            msps=dict(type="number", description="Sample rate in million samples a second (default: the receiver's choice). An ESP32 records 16,380 samples at a "
                      "time, so a lower rate, such as 8 or 4, records longer without a break; signals just outside the range can then fold in"),
+           gapfree=dict(type="boolean", description="Record `seconds` (default 5, at most 60) without a break instead of separate captures, leaving silence out. "
+                        "Finds rare bursts and gives exact times: the result's `recording` lists the kinds of burst and how regularly each repeats. "
+                        "Needs an ESP32-C5 with the current firmware (2.4 and 5 GHz). msps defaults to 8, at most 20"),
+           squelch_db=dict(type="number", description="With gapfree: keep what is this far over the noise (default 6). 0 keeps everything, for about 4 million samples"),
            wait=dict(type="boolean", description="Wait for the analysis (default true)")), ["lo", "hi"], read_only=False, idempotent=False)
 def t_iq(a):
-    return _wait_iq(api("POST", "/api/iq", {k: a[k] for k in ("lo", "hi", "n", "seconds", "msps") if a.get(k) is not None}), a.get("wait"),
+    return _wait_iq(api("POST", "/api/iq", {k: int(a[k]) if k == "gapfree" else a[k] for k in ("lo", "hi", "n", "seconds", "msps", "gapfree", "squelch_db")
+                                            if a.get(k) is not None}), a.get("wait"),
                     lambda i: t_iq_get(dict(id=i)))
 
 

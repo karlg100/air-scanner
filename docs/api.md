@@ -62,7 +62,7 @@ Each endpoint clamps the window to its own limits.
 | Endpoint | Parameters / body | Effect |
 | --- | --- | --- |
 | `POST /api/scan` | `mode=full`, or `mode=focus&lo=&hi=` (0.5–300 MHz wide, within a receiver's range) | Focus mode on or off |
-| `POST /api/iq` | `lo`, `hi` (MHz), optional `n` (2–60 active captures, default 24), `seconds` (3–120, default 20), `msps` (million samples a second: a lower rate records longer at a time on an ESP32) | Queue an I/Q dwell on the receiver that sweeps that band. 400 if one is already running or the range is too wide (about 0.85 × the receiver's filter). |
+| `POST /api/iq` | `lo`, `hi` (MHz), optional `n` (2–60 active captures, default 24), `seconds` (3–120, default 20), `msps` (million samples a second: a lower rate records longer at a time on an ESP32), `gapfree=1` (record `seconds`, 0.1–60, default 5, without a break and leave the silence out; needs an ESP32-C5 with the `REC` firmware), `squelch_db` (with `gapfree`: keep what is this far over the noise, default 6; 0 keeps everything) | Queue an I/Q dwell on the receiver that sweeps that band. 400 if one is already running or the range is too wide (about 0.85 × the receiver's filter). |
 | `POST /api/quiet` | `minutes` (1–240) | Turn the Pi's Wi-Fi and Bluetooth off for N minutes |
 | `POST /api/quiet/end` | – | Turn them back on now |
 | `POST /api/events` | JSON `{text, ts}` adds; `{id, text?, ts?}` edits | Event tags |

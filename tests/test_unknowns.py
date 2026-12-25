@@ -232,7 +232,7 @@ def test_picture(db):
 def test_manual_and_automatic_captures_never_share_an_id(db, monkeypatch):
     import web
     monkeypatch.setattr(web, "DB_PATH", scanner.DB_PATH); monkeypatch.setattr(web, "IQ_DIR", scanner.IQ_DIR)
-    monkeypatch.setattr(web, "iq_pick_device", lambda lo, hi, m: "rtl0"); monkeypatch.setitem(web.BD.RECEIVERS, "rtl0", dict(name="RTL", bw_max=1.92))
+    monkeypatch.setattr(web, "iq_pick_device", lambda lo, hi, m, feature=None: "rtl0"); monkeypatch.setitem(web.BD.RECEIVERS, "rtl0", dict(name="RTL", bw_max=1.92))
     t = time.time(); monkeypatch.setattr(U.time, "time", lambda: t)                      # all in the same second
     k = a_case(db)
     a = U.request(db, k, 1.92, scanner.IQ_DIR, "sim0")["id"]; m = web.iq_request(dict(lo=434.2, hi=434.5))["id"]

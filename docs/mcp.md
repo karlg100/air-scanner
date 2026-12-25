@@ -121,7 +121,7 @@ can see when each was last used and revoke one without touching the others.
 | `get_scan_mode` | Full scan or focus | |
 | `add_event`, `delete_event` | Add, edit or delete an event tag | yes |
 | `set_scan_mode` | Focus on a range, or back to full scan | yes |
-| `capture_iq` | Capture and analyse I/Q on a range; waits for the result | yes |
+| `capture_iq` | Capture and analyse I/Q on a range; waits for the result. `gapfree`: seconds on end without a break (ESP32-C5), with exact burst times | yes |
 | `configure_receiver` | Any receiver setting, on/off, bands; the Bluetooth scan on/off | yes |
 | `assign_band` | Move a band to a receiver, or stop sweeping it | yes |
 | `hardware_action` | Identify, flash (needs `confirm`), reset, restart, USB power-cycle, ignore, plugin actions | yes |

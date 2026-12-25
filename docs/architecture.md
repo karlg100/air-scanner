@@ -88,6 +88,7 @@ The worker knows nothing about the hardware; everything goes through the `Receiv
 | `espsdr.py` | (used by the esp_sdr plugin) ESP-SDR serial client: SYNC/INFO/CAPS, `cmd`, `cap16` (raw I/Q with CRC), `spec_run` (on-chip FFT, mirror-corrected). |
 | `bands.py` | The single definition of bands (built in, and those plugins add), the receiver table (`load_receivers` from what the supervisor found), support, default assignment, plans and the focus-mode owner. |
 | `modem.py` | Host side of the C5 modem layer: `survey`, `zsurvey`, `capsniff`; parsing; `label_bursts` (matches I/Q bursts to decoded frames); `z_networks` (802.15.4 PANs). |
+| `iqrec.py` | Recordings without gaps: joins the stretches of signal, finds the kinds of burst and their periods, hands samples of them to `iqanalyse.py`, writes the SigMF file. |
 | `iqanalyse.py` | "Capture I/Q" analysis: burst measurement, modulation features, guesses, decoders, spectrogram images, SigMF writer. |
 | `pskdemod.py` | DQPSK bursts in a capture: symbol rate, exact carrier and bits. `iqdemod.py` uses it. |
 | `classify.py` | Spectral classifier for stored sweeps (2.4 GHz, 5 GHz, DECT, n41, focus). |

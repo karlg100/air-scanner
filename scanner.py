@@ -860,6 +860,7 @@ class Worker:
     def run_iq(self, q):
         """Capture and hand over to the decoder process. False if an automatic capture caught nothing."""
         import iqanalyse
+        if q.get("gapfree"): return self.run_rec(q)
         os.makedirs(IQ_DIR, exist_ok=True)
         lo, hi = float(q["lo"]), float(q["hi"])
         fc, code, fs, bw = self.rx.slow_plan(lo, hi, float(q["msps"])) if q.get("msps") else self.rx.iq_plan(lo, hi)
@@ -914,6 +915,30 @@ class Worker:
         if q.get("case") and looks:
             job.update(looks=looks, redraws=drawn(), data=[d for d in data if lo - 0.01 <= d["freq"] <= hi + 0.01])
         pool(); _POOL["pending"].append(_POOL["ex"].submit(iq_store, job, allc, fs, fc, meta, self.dev, DB_PATH))
+        return True
+
+    def run_rec(self, q):
+        """A recording without gaps (iqrec.py), handed over the same way."""
+        import iqrec
+        os.makedirs(IQ_DIR, exist_ok=True)
+        if "gapfree" not in self.rx.caps.features: raise RuntimeError("this receiver can't record without gaps (its firmware is older, or it's another kind)")
+        lo, hi, secs, caps = float(q["lo"]), float(q["hi"]), float(q["seconds"]), self.rx.caps
+        fc, code, fs, bw = self.rx.slow_plan(lo, hi, float(q.get("msps") or 8))
+        try:
+            self.rx.set_bandwidth(bw); fc = self.rx.tune(fc)
+            self._iq_set(q, state="capturing", fc=fc, fs=fs, bw=bw, got=0, tried=0, started=time.time())
+            log.info("I/Q recording %.3f-%.3f MHz: LO %.3f MHz, %.3g MS/s, filter %.3g MHz, %.3g s", lo, hi, fc, fs / 1e6, bw, secs)
+            ref, _ = self.rx.record(code, iqrec.REF_MS / 1000, 0)
+            if not ref: raise RuntimeError("the receiver sent no samples")
+            frames, info = self.rx.record(code, secs, float(q.get("squelch_db", 6)), lambda: not self.stop)
+        finally:
+            self.rx.set_bandwidth(caps.bw_max)
+        S = iqrec.merge(frames); ref = np.concatenate([x for _, x in ref])
+        meta = dict(hw=f"{caps.chip} ({self.drv.title})", lo=lo, hi=hi, gain=getattr(self.rx, "gain", None), bw=bw, tried=len(S), device=self.dev, ts=info["ts"])
+        iqrec.write_sigmf(os.path.join(IQ_DIR, q["id"]), S, fs, fc, meta, info)
+        self._iq_set(q, state="analysing", got=len(S), tried=len(S))
+        log.info("I/Q recording: %d stretches of signal in %.3g s, %d samples lost; analysing", len(S), info["samples"] / fs, info["lost"])
+        pool(); _POOL["pending"].append(_POOL["ex"].submit(rec_store, dict(q), ref, fs, fc, meta, info, self.dev, DB_PATH))
         return True
 
     # -- the loop --
@@ -1044,9 +1069,23 @@ class Worker:
 def iq_store(q, caps, fs, fc, meta, device, db_path):
     """Decoder process: analyse, write the result next to the SigMF files, mark the request done."""
     import iqanalyse
+    iq_finish(q, lambda: iqanalyse.analyse(caps, fs, fc, q["lo"], q["hi"], meta), len(caps), fs, fc, device, db_path)
+
+
+def rec_store(q, ref, fs, fc, meta, info, device, db_path):
+    """The same for a recording without gaps. Its stretches are read back from the SigMF file: too much to pass between processes."""
+    import iqrec
+    base = os.path.join(IQ_DIR, q["id"]); segs = json.load(open(base + ".sigmf-meta"))["captures"]
+    data = np.fromfile(base + ".sigmf-data", np.int8).reshape(-1, 2); ends = [c["core:sample_start"] for c in segs[1:]] + [len(data)]
+    S = [(c["core:global_index"], data[c["core:sample_start"]:e]) for c, e in zip(segs, ends)]
+    iq_finish(q, lambda: iqrec.analyse(S, ref, fs, fc, q["lo"], q["hi"], meta, info), len(S), fs, fc, device, db_path)
+
+
+def iq_finish(q, analyse, captures, fs, fc, device, db_path):
     base = os.path.join(IQ_DIR, q["id"])
-    try: res = iqanalyse.analyse(caps, fs, fc, q["lo"], q["hi"], meta)
-    except Exception as e: res = {"error": f"analysis failed: {e}", "lo": q["lo"], "hi": q["hi"], "fc": fc, "fs": fs, "captures": len(caps)}
+    try: res = analyse()
+    except Exception as e:
+        log.exception("I/Q analysis"); res = {"error": f"analysis failed: {e}", "lo": q["lo"], "hi": q["hi"], "fc": fc, "fs": fs, "captures": captures}
     if q.get("case"): res["case"] = q["case"]
     res.update(id=q["id"], ts=q["ts"], device=device, files=[q["id"] + ".sigmf-meta", q["id"] + ".sigmf-data"])
     with open(base + ".json", "w") as f: json.dump(res, f, default=rawjobs._jsonable)
