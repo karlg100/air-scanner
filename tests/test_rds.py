@@ -28,12 +28,12 @@ def station_bits(text="Now: Blue Train by John Coltrane", name="JAZZ 88 ", plus=
     return np.array([x >> k & 1 for x in w for k in range(25, -1, -1)], np.uint8)
 
 
-def fm_station(bits, fs=240e3, ppm=0.0, stereo=True, noise=0.0, seed=0):
-    """FM I/Q of a station playing a tone, with a pilot and RDS."""
+def fm_station(bits, fs=240e3, ppm=0.0, stereo=True, noise=0.0, seed=0, off=0.0):
+    """FM I/Q of a station playing a tone, with a pilot and RDS, whose carrier can be `off` Hz from 3 times the pilot."""
     n = int(len(bits) / rds.BITRATE * fs); t = np.arange(n) / fs * (1 + ppm * 1e-6)
-    d = np.cumsum(bits) % 2 * 2.0 - 1; i = np.minimum((t * rds.BITRATE).astype(int), len(d) - 1); half = (t * rds.BITRATE) % 1 < 0.5
+    d = np.cumsum(bits) % 2 * 2.0 - 1; T = t * (1 + off / 57e3); i = np.minimum((T * rds.BITRATE).astype(int), len(d) - 1); half = (T * rds.BITRATE) % 1 < 0.5
     b = d[i] * np.where(half, 1, -1); K = np.hanning(int(fs / rds.BITRATE / 3)); b = np.convolve(b, K / K.sum(), "same")
-    m = 0.4 * np.sin(2 * np.pi * 700 * t) + (0.09 * np.sin(2 * np.pi * 19e3 * t) if stereo else 0) + 0.05 * b * np.cos(2 * np.pi * 57e3 * t + 0.7)
+    m = 0.4 * np.sin(2 * np.pi * 700 * t) + (0.09 * np.sin(2 * np.pi * 19e3 * t) if stereo else 0) + 0.05 * b * np.cos(2 * np.pi * 57e3 * T + 0.7)
     r = np.random.default_rng(seed); z = np.exp(2j * np.pi * 75e3 * np.cumsum(m) / fs)
     return (z + noise * (r.standard_normal(n) + 1j * r.standard_normal(n))).astype(np.complex64)
 
@@ -74,6 +74,18 @@ def test_call_sign_of_a_weak_station():
         assert not rds.Receiver(240e3).feed(z).station.fields().get("call")
         got.append(w.feed(rds.Discriminator(240e3)(z), 240e3).pi)
     assert got[-1] == PI and set(got) <= {None, PI}
+
+
+def test_weak_station_with_a_clock_of_its_own():
+    """Its data isn't at three times the pilot: the offset is found and the station read as well as any other."""
+    bits = station_bits(repeat=25)
+    for off in (2.5, -0.76, 0.0):
+        z = rds.Channelizer(240e3, {0: (0, 240e3, radio.WEAK_HALF, 15e3)}).feed(fm_station(bits, ppm=30, noise=0.8, off=off))[0]
+        c = rds.Carrier(240e3).feed(rds.Discriminator(240e3)(z)); w = rds.Weak().add(c.bits()); assert abs(c.off - off) < 0.01 and w.pi == PI
+    z = rds.Channelizer(240e3, {0: (0, 240e3, radio.WEAK_HALF, 15e3)}).feed(fm_station(bits, ppm=30, noise=1.05, seed=106, off=2.5))[0]
+    m = rds.Discriminator(240e3)(z); calls = {PI: "WABC", 0x1234: "KXYZ"}                                  # too weak for that: with the channel's codes
+    assert rds.Weak().add(rds.soft_bits(m, 240e3, calls)).best(calls) == PI
+    n = np.random.default_rng(7).standard_normal((40000, 16, 2)); assert rds._offset(n[..., 0] + 1j * n[..., 1], calls) == 0
 
 
 def test_weak_reader_stays_silent_on_noise():
@@ -153,6 +165,12 @@ def test_stations_without_a_name_get_long_turns_too(monkeypatch):
     t = [1e9]; monkeypatch.setattr(radio.time, "time", lambda: t[0]); st = dict(decoded=dict(weak=[89.7, 101.1], pilots={"89.7": 14, "99.5": 8, "88.1": -9, "104.5": 30})); got = []
     for _ in range(16): got.append(radio.next_long(st)); t[0] += 300
     assert set(got) == {89.7, 101.1, 99.5} and 1 <= got[4:].count(99.5) <= 3 and radio.next_long({}) is None
+
+
+def test_a_station_that_never_answers_gets_fewer_turns(monkeypatch):
+    t = [1e9]; monkeypatch.setattr(radio.time, "time", lambda: t[0]); st = dict(decoded=dict(weak=[89.7, 101.1], pilots={"98.5": 9.0})); got = []
+    for _ in range(200): got.append(radio.next_long(st)); t[0] += 300
+    assert got[:42].count(98.5) >= 5 and 1 <= got[100:].count(98.5) <= 9
 
 
 def test_every_third_turn_stays_on_a_weak_station():
