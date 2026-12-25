@@ -3,13 +3,14 @@
 The Pi is the SPI master. The board offers blocks of 16 KiB and changes the level of its "ready" line for each one, so every
 edge stands for exactly one block. Commands and replies stay on USB. Only the standard library is needed: spidev and the GPIO
 character device are plain ioctls."""
-import ctypes, fcntl, glob, json, os, select, struct, time
+import ctypes, fcntl, glob, json, os, queue, select, struct, threading, time
 
 DEV = os.environ.get("AIRSCAN_SPI", "/dev/spidev1.0")
 READY = int(os.environ.get("AIRSCAN_SPI_READY", "26"))   # GPIO number, header pin 37
 BLOCK = 16384
 HEAD = struct.Struct("<4sIII16x")
-SPEEDS = (50_000_000, 33_400_000, 25_000_000, 20_000_000, 12_500_000, 5_000_000)   # a Pi 5 divides 200 MHz by an even number
+# 50 MHz is left out: on a real board it passed short tests, and then damaged a third of a recording's blocks.
+SPEEDS = (33_400_000, 25_000_000, 20_000_000, 12_500_000, 5_000_000)   # a Pi 5 divides 200 MHz by an even number
 
 _SPI_MESSAGE, _SPI_MODE = 0x40206B00, 0x40016B01
 _CHIPINFO, _GET_LINE = 0x8044B401, 0xC250B407
@@ -91,6 +92,33 @@ class Link:
     def __str__(self): return f"SPI {self.hz / 1e6:.0f} MHz"
 
 
+class Reader:
+    """Fetch blocks on a thread of their own, so that the link keeps going while the ones before are taken apart."""
+    def __init__(self, link):
+        self.link, self.q, self.stop = link, queue.Queue(2048), threading.Event()
+        self.t = threading.Thread(target=self._run, name="spi", daemon=True); self.t.start()
+
+    def _run(self):
+        while not self.stop.is_set():
+            try: b = self.link.block(0.05)
+            except Exception as e: b = e
+            if b is None: continue
+            while not self.stop.is_set():                 # full: the board's memory takes up the rest
+                try: self.q.put(b, timeout=0.05); break
+                except queue.Full: pass
+            else: self.q.queue.append(b)
+            if isinstance(b, Exception): return
+
+    def get(self, timeout):
+        """The next payload (b"" for a damaged block), or None if none came in time."""
+        try: b = self.q.get(timeout=timeout) if timeout else self.q.get_nowait()
+        except queue.Empty: return None
+        if isinstance(b, Exception): raise b
+        return b
+
+    def close(self): self.stop.set(); self.t.join()
+
+
 def test(dev, link, kib):
     """Time `kib` of known data through the link, on the board's command SPITEST. None: no block ever came."""
     import numpy as np
@@ -116,7 +144,7 @@ def test(dev, link, kib):
 
 
 def find(dev, say=None):
-    """The link to this board at the fastest clock that carries 1 MiB twice without an error, or None if it isn't wired."""
+    """The link to this board at the fastest clock that carries 1 and then 4 MiB without an error, or None if it isn't wired."""
     if not os.path.exists(DEV): return None
     link = Link()
     try:
@@ -127,7 +155,8 @@ def find(dev, say=None):
         for link.hz in SPEEDS:
             for link.late in (True, False):
                 r = test(dev, link, 1024)
-                if r and r["ok"] and test(dev, link, 1024)["ok"]:
+                if r and r["ok"]: r = test(dev, link, 4096)
+                if r and r["ok"]:
                     if say: say(f"recordings use {link}, {r['mb_s']} MB/s")
                     return link
         link.close(); return None

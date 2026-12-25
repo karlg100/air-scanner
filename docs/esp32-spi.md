@@ -32,7 +32,7 @@ SPI0 isn't used because Adafruit's PiTFT screens need it. Those screens bring pi
 3. Restart the Pi. `/dev/spidev1.0` appears. The scanner's user needs the groups `spi` and `gpio`.
 
 The board needs a firmware whose `CAPS` lists `SPI`. When the scanner opens the board it sends itself known data and picks the fastest
-clock without errors, 50 MHz at most. The receiver's details then show it behind "Link". Errors in a recording lower the clock by
+clock without errors, 33 MHz at most (50 MHz passed short tests, but damaged recordings). The receiver's details then show it behind "Link". Errors in a recording lower the clock by
 one step. Below the lowest one, or when a recording over SPI breaks off, recordings go back to USB until the board is opened again. `tools/record_test.py PORT --steps spi` measures every clock.
 
 ## How it works
