@@ -43,6 +43,10 @@ Measured on a Pi 5 with a XIAO ESP32-C5:
 | Everything, 4 MS/s, 8-bit samples | not kept up with | about 80% of 3 seconds |
 | Only signals, 8 MS/s, 8-bit samples | fills the memory in about 2 seconds on a busy link | 10 seconds of a wireless speaker link complete, almost no memory used |
 
+These come from `tools/record_test.py`. In the scanner itself, a range up to 3.8 MHz wide is recorded at 4 MS/s, and a recording of
+everything ends at the size limit, after about 4.4 seconds. A range of 4 MHz already takes 8 MS/s, which the link can't carry nonstop: about
+70% was kept.
+
 The fetching needs a processor core that isn't busy. With the whole program tied to one core, the 4-bit recording lost 5%.
 
 ## How it works
