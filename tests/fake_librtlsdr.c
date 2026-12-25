@@ -35,7 +35,8 @@ int rtlsdr_set_sample_rate(rtlsdr_dev_t *d, uint32_t r) { d->rate = r; return 0;
 int rtlsdr_get_tuner_type(rtlsdr_dev_t *d) { (void)d; return is_v4() ? 6 : 5; }
 int rtlsdr_get_tuner_gains(rtlsdr_dev_t *d, int *g) { (void)d; int n = sizeof gains / sizeof gains[0]; if (g) memcpy(g, gains, sizeof gains); return n; }
 int rtlsdr_set_tuner_gain_mode(rtlsdr_dev_t *d, int manual) { d->manual = manual; return 0; }
-int rtlsdr_set_tuner_gain(rtlsdr_dev_t *d, int g) { d->gain = g; return 0; }
+static int refused;                                       /* FAKE_RTL_FLAKY=n: n tries in a row are refused */
+int rtlsdr_set_tuner_gain(rtlsdr_dev_t *d, int g) { const char *f = getenv("FAKE_RTL_FLAKY"); if (f && refused < atoi(f)) { refused++; return -9; } refused = 0; d->gain = g; return 0; }
 int rtlsdr_set_agc_mode(rtlsdr_dev_t *d, int on) { (void)d; (void)on; return 0; }
 int rtlsdr_set_freq_correction(rtlsdr_dev_t *d, int ppm) { (void)d; (void)ppm; return 0; }
 int rtlsdr_reset_buffer(rtlsdr_dev_t *d) { (void)d; return 0; }

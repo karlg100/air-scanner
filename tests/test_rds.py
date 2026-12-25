@@ -149,6 +149,12 @@ def test_station_list_settles_codes(monkeypatch, tmp_path):
     assert w.pi is None and w.best(c) == 0x1561
 
 
+def test_stations_without_a_name_get_long_turns_too(monkeypatch):
+    t = [1e9]; monkeypatch.setattr(radio.time, "time", lambda: t[0]); st = dict(decoded=dict(weak=[89.7, 101.1], pilots={"89.7": 14, "99.5": 8, "88.1": -9, "104.5": 30})); got = []
+    for _ in range(16): got.append(radio.next_long(st)); t[0] += 300
+    assert set(got) == {89.7, 101.1, 99.5} and 1 <= got[4:].count(99.5) <= 3 and radio.next_long({}) is None
+
+
 def test_every_third_turn_stays_on_a_weak_station():
     tuned, stop, held = [], [False], []
     class Rx:
