@@ -384,6 +384,13 @@ class EspSdrReceiver(Receiver):
                          max_iq=16380, iq_seconds=P["iq_seconds"], xtal=P["xtal"], features=feats, chip=P["chip"])
         try: self.transport = self.d.cmd("TRANSPORT?")
         except Exception: self.transport = ""
+        if "SPI" in self.fw_caps:                              # wired for recordings? (docs/esp32-spi.md)
+            import spilink
+            try: self.d.spi = spilink.find(self.d, lambda m: print(f"{cand.address}: {m}", flush=True))
+            except Exception as e:
+                print(f"{cand.address}: SPI not used: {e}", flush=True)
+                try: self.d.sync()
+                except Exception: pass
         self.modem = EspModem(self) if "wifi_survey" in feats else None
 
     # -- control --
@@ -462,7 +469,7 @@ class EspSdrReceiver(Receiver):
 
     def record(self, rate, seconds, squelch_db=6, keep_going=None, max_samples=16_000_000, bits=8, burst_us=0, on_frame=None):
         """The board drops the silence itself (REC, ESP-SDR docs/recorder.md): whatever is left has to fit through USB, about
-        1 MB/s, with its 8 MB of memory taking up the peaks."""
+        1 MB/s, or through SPI where that is wired, with its 8 MB of memory taking up the peaks."""
         from espsdr import rec_run
         if rate not in REC_RATES: raise ValueError("can't record without gaps at that rate: 20 million samples a second at most")
         if burst_us and "gapfree4" not in self.caps.features: raise ValueError("cutting bursts short needs the current ESP32-C5 firmware")
@@ -478,14 +485,18 @@ class EspSdrReceiver(Receiver):
                 st["asked"] = now
                 if not keep_going(): st["ended"] = "stopped"
             return not st["ended"]
-        t0 = time.time()
+        t0 = time.time(); spi = getattr(self.d, "spi", None)
+        def usb_only():
+            if spi: spi.close(); self.d.spi = None
         try: _, _, end = rec_run(self.d, max(1, int(seconds * 1000)), rate, squelch_db, on_frame=take, stall=seconds + 8, raw=True, bits=bits, burst_us=burst_us,
                                  on_quiet=keep_going)
         except Exception as e:
+            usb_only()                                          # whatever went wrong: the next one takes the way that is always there
             if not os.path.exists(self.cand.address): raise DeviceGone(str(e))
             try: time.sleep(0.5); self.d.sync()
             except Exception: pass
             raise
+        if spi and (end["status"] == "host" or (end["bad_blocks"] or end["bad_frames"]) and not spi.slower()): usb_only()      # "host": the board's blocks weren't fetched
         if end["status"] != "ok" and not frames and not st["n"]: raise RuntimeError(f"the board stopped recording ({end['status']} {end['detail']})")
         fs = self.P["rates"][rate]
         lost = end["lost"] + max(0, end["kept"] - st["n"])          # what the board couldn't store, and what didn't arrive whole
@@ -530,7 +541,7 @@ class EspSdrReceiver(Receiver):
         rows = [["Port", self.cand.address], ["Firmware", self.info or "–"],
                 ["Gain", f"{self.gain} (manual, max {self.gain_max if self.gain_max is not None else '?'})"],
                 ["Receives", self.P["receives"]]]
-        if self.transport: rows.append(["Link", self.transport])
+        if self.transport: rows.append(["Link", self.transport + (f" + {self.d.spi}" if self.d.spi else "")])
         return rows
 
     def close(self):

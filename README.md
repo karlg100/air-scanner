@@ -327,6 +327,7 @@ The full tool reference, transport details and security notes are in [docs/mcp.m
 | [docs/install.md](docs/install.md) | Building a Pi from scratch, system configuration, services, deploying changes |
 | [docs/user-guide.md](docs/user-guide.md) | Using the web page and touchscreen: bands, antennas, history, events, I/Q capture, settings |
 | [docs/hardware.md](docs/hardware.md) | Shopping list, receivers (ESP-SDR, RTL-SDR), power, USB quirks, recovery |
+| [docs/esp32-spi.md](docs/esp32-spi.md) | Wiring an ESP32-C5 to the Pi over SPI, for faster recordings |
 | [docs/plugins.md](docs/plugins.md) | Receiver plugins: how hardware is discovered and managed, the interface, writing your own |
 | [docs/flashing.md](docs/flashing.md) | Flashing ESP-SDR: web page, `scripts/flash.py`, `scripts/flash-esptool.sh`, recovery, troubleshooting |
 | [docs/building-firmware.md](docs/building-firmware.md) | Building the firmware images (`scripts/build-firmware.sh`, branches, ESP-IDF pin) |

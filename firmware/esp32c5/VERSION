@@ -1,2 +1,2 @@
-air-scanner-modem (SNIFF, CAPSNIFF, SURVEY, ZSURVEY, REC, REC4) esp32c5 built 2026-12-25
-source: github.com/karlg100/esp-sdr commit c3c3077, ESP-IDF 25fe69f
+air-scanner-modem (SNIFF, CAPSNIFF, SURVEY, ZSURVEY, REC, REC4, SPI) esp32c5 built 2026-12-25
+source: github.com/karlg100/esp-sdr commit 1e5489e, ESP-IDF 25fe69f

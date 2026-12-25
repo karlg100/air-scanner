@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check an ESP32-C5's gap-free recorder on the board: record_test.py PORT [--out DIR] [--steps usb,gap,view,link,four,stream,wide,modem,memory,stress]
+"""Check an ESP32-C5's gap-free recorder on the board: record_test.py PORT [--out DIR] [--steps usb,gap,view,link,four,stream,wide,modem,memory,stress,spiself,spi]
 
 usb    the USB port's real speed, three ways of writing
 gap    recordings with no squelch at 4, 8 and 10 MS/s: any lost sample is reported by the board and seen in the numbering
@@ -11,6 +11,8 @@ wide   20 MS/s with a squelch
 modem  the other commands still work afterwards (SPEC, CAP16, SURVEY)
 memory free memory after each of three surveys and recordings: it has to settle
 stress 60 recordings of 0.3 s, 8 and 4 bits by turns: every one has to end properly (not a default step)
+spiself the SPI side of the board reading itself back on unwired pins (D0, D1, D4): works without the wires
+spi    the wired SPI link: every clock, then 16 MiB, then recordings that USB can't carry (docs/esp32-spi.md)
 Every step prints one JSON line. Nobody else may have the port open."""
 import argparse, json, os, sys, time, traceback
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -39,7 +41,7 @@ def main():
             np.savez_compressed(os.path.join(a.out, name + ".npz"), index=[i for i, _ in j], count=[len(x) for _, x in j], fs=h["hz"], mhz=h["mhz"],
                                 iq=np.concatenate([np.stack([x.real, x.imag], 1).astype(np.int8) for _, x in j]) if j else np.zeros((0, 2), np.int8))
         k = {q: e[q] for q in ("status", "detail", "samples", "us", "kept", "lost", "unfinished", "frames", "late_max", "slice_max", "fifo_max",
-                               "heap_ok", "stack", "bad_frames", "missing_frames", "wall_s", "bytes", "dma_retries", "kcycles") if q in e}
+                               "heap_ok", "stack", "bad_frames", "missing_frames", "wall_s", "bytes", "dma_retries", "kcycles", "bad_blocks", "spi_blocks", "spi_cut", "spi_starved") if q in e}
         say(name, msps=h["hz"] / 1e6, squelch=sq, floor=h["floor_dbfs"], dc=h["dc"], stretches=len(j), measured_msps=round(e["samples"] / max(e["us"], 1), 3),
             heard=round(1 - e["lost"] / max(e["samples"], 1), 4), **k)
         return h, j, e
@@ -71,6 +73,18 @@ def main():
                     x, us = d.cap16(16380, 4); h, j, e = rec("four_view", 20, 4, 0, True, bits=4)
                     p, q = psd(x), psd(j[0][1]); say("four_vs_cap16", corr=round(float(np.corrcoef(p, q)[0, 1]), 3), level_diff_db=round(float(np.median(q - p)), 2))
                     rec("four_link", 5000, 4, 6, True, bits=4)
+                elif step == "spiself":
+                    d.s.write(b"SPITEST 512 3\n"); d.s.timeout = 60; say("spiself", start=d.s.readline().decode().strip(), end=d.s.readline().decode().strip()); d.s.timeout = 3
+                elif step == "spi":
+                    import spilink
+                    link = spilink.Link()
+                    for link.hz in spilink.SPEEDS:
+                        for link.early in (False, True): say("spi_clock", **(spilink.test(d, link, 2048) or dict(hz=link.hz, wired=False)))
+                    link.close(); d.spi = spilink.find(d)
+                    if not d.spi: continue
+                    say("spi_long", **spilink.test(d, d.spi, 16384))
+                    rec("spi4_4bit", 10000, 5, 0, bits=4); rec("spi8_link", 10000, 4, 6); rec("spi4_8bit", 3000, 5, 0)
+                    d.spi.close(); d.spi = None
                 elif step == "stream":
                     for name, ms in (("stream5", 5000), ("stream60", 60000)):
                         h, j, e = rec(name, ms, 5, 6, True, bits=4, burst_us=580); n = np.array([len(x) for _, x in j]) / h["hz"] * 1e6

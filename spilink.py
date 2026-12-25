@@ -1,0 +1,124 @@
+"""The ESP32-C5's fast way out: recordings over SPI instead of USB (wiring and block format: docs/esp32-spi.md).
+
+The Pi is the SPI master. The board offers blocks of 16 KiB and changes the level of its "ready" line for each one, so every
+edge stands for exactly one block. Commands and replies stay on USB. Only the standard library is needed: spidev and the GPIO
+character device are plain ioctls."""
+import ctypes, fcntl, glob, json, os, select, struct, time
+
+DEV = os.environ.get("AIRSCAN_SPI", "/dev/spidev1.0")
+READY = int(os.environ.get("AIRSCAN_SPI_READY", "26"))   # GPIO number, header pin 37
+BLOCK = 16384
+HEAD = struct.Struct("<4sIII16x")
+SPEEDS = (50_000_000, 33_400_000, 25_000_000, 20_000_000, 12_500_000, 5_000_000)   # a Pi 5 divides 200 MHz by an even number
+
+_SPI_MESSAGE, _SPI_MODE = 0x40206B00, 0x40016B01
+_CHIPINFO, _GET_LINE = 0x8044B401, 0xC250B407
+_INPUT, _RISING, _FALLING, _PULL_DOWN = 1 << 2, 1 << 4, 1 << 5, 1 << 9
+
+
+def parse(raw):
+    """(block number, payload) of one block; None if its header is damaged or isn't one."""
+    magic, seq, n, check = HEAD.unpack_from(raw)
+    if magic != b"SPB1" or check != 0x31425053 ^ seq ^ n ^ 0x5A5AA5A5 or n > BLOCK - HEAD.size: return None
+    return seq, raw[HEAD.size:HEAD.size + n]
+
+
+def _header_chip():
+    """The GPIO chip that holds the 40-pin header; its number differs between kernels."""
+    for path in sorted(glob.glob("/dev/gpiochip*")):
+        try:
+            fd = os.open(path, os.O_RDWR | os.O_CLOEXEC); b = bytearray(68)
+            try: fcntl.ioctl(fd, _CHIPINFO, b)
+            finally: os.close(fd)
+        except OSError: continue
+        if bytes(b[32:64]).split(b"\0")[0] in (b"pinctrl-rp1", b"pinctrl-bcm2711", b"pinctrl-bcm2835"): return path
+    raise OSError("no GPIO header found")
+
+
+class Link:
+    def __init__(self, dev=DEV, line=READY, hz=SPEEDS[-1], early=False):
+        self.hz, self.early, self.bad, self.expect = hz, early, 0, 0
+        self.gpio = None; self.spi = os.open(dev, os.O_RDWR | os.O_CLOEXEC)
+        try:
+            fcntl.ioctl(self.spi, _SPI_MODE, struct.pack("B", 0))
+            chip = os.open(_header_chip(), os.O_RDWR | os.O_CLOEXEC)
+            try:
+                req = bytearray(592); struct.pack_into("<I", req, 0, line); req[256:267] = b"air-scanner"
+                struct.pack_into("<Q", req, 288, _INPUT | _RISING | _FALLING | _PULL_DOWN); struct.pack_into("<II", req, 560, 1, 64)
+                fcntl.ioctl(chip, _GET_LINE, req); self.gpio = struct.unpack_from("<i", req, 588)[0]
+            finally: os.close(chip)
+        except BaseException: self.close(); raise
+        self.buf = ctypes.create_string_buffer(BLOCK)
+
+    def close(self):
+        for fd in (self.spi, self.gpio):
+            if fd is not None: os.close(fd)
+        self.spi = self.gpio = None
+
+    def start(self):
+        """Before a command that uses the link: forget edges left over from the last one."""
+        while select.select([self.gpio], [], [], 0)[0]: os.read(self.gpio, 48 * 64)
+        self.expect = self.pending = self.bad = 0
+
+    def block(self, timeout):
+        """The next block's payload, or None if none is ready in time. b"" for a damaged one."""
+        if not self.pending:
+            if not select.select([self.gpio], [], [], timeout)[0]: return None
+            self.pending = len(os.read(self.gpio, 48 * 64)) // 48
+        self.pending -= 1
+        fcntl.ioctl(self.spi, _SPI_MESSAGE, struct.pack("<QQIIHBBBBBB", 0, ctypes.addressof(self.buf), BLOCK, int(self.hz), 0, 8, 0, 0, 0, 0, 0))
+        got = parse(self.buf.raw)
+        if got is None or got[0] != self.expect: self.bad += 1; self.expect += 1; return b""
+        self.expect += 1
+        return got[1]
+
+    def slower(self):
+        """One step down after errors. False: it was at the lowest speed already."""
+        below = [h for h in SPEEDS if h < self.hz]
+        if below: self.hz = below[0]
+        return bool(below)
+
+    def __str__(self): return f"SPI {self.hz / 1e6:.0f} MHz"
+
+
+def test(dev, link, kib):
+    """Time `kib` of known data through the link, on the board's command SPITEST. None: no block ever came."""
+    import numpy as np
+    link.start(); dev.s.write(f"SPITEST {kib} {2 if link.early else 1}\n".encode())
+    head = dev.s.readline().decode(errors="replace").strip()
+    if not head.startswith("SPITEST "): raise RuntimeError(f"SPITEST: {head}")
+    n = json.loads(head[8:])["ring"] // 4; ring = (np.arange(n, dtype=np.uint64) * 2654435761 & 0xFFFFFFFF).astype("<u4").tobytes(); ring += ring[:BLOCK]
+    got = wrong = 0; t0 = time.monotonic()
+    while got < kib * 1024:
+        b = link.block(0.5)
+        if b is None: dev.s.write(b"\n"); break
+        at = got % (n * 4)
+        if not b: wrong += 1; break
+        if b != ring[at:at + len(b)]: wrong += 1
+        got += len(b)
+    dt = time.monotonic() - t0
+    if wrong and got < kib * 1024: dev.s.write(b"\n")
+    end = dev.s.readline().decode(errors="replace").strip()
+    if not end.startswith("SPITESTEND "): raise RuntimeError(f"SPITEST: {end}")
+    if not got and not wrong: return None
+    end = json.loads(end[11:])
+    return dict(hz=link.hz, early=link.early, mb_s=round(got / dt / 1e6, 2), wrong=wrong, ok=not wrong and got == kib * 1024 and not end["cut"], board=end)
+
+
+def find(dev, say=None):
+    """The link to this board at the fastest clock that carries 1 MiB twice without an error, or None if it isn't wired."""
+    if not os.path.exists(DEV): return None
+    link = Link()
+    try:
+        first = test(dev, link, 64)                       # slowly: is this board on the other end at all?
+        if first is None or not first["ok"]:
+            if say and first: say(f"SPI is wired but not readable: {first}")
+            link.close(); return None
+        for link.hz in SPEEDS:
+            for link.early in (False, True):
+                r = test(dev, link, 1024)
+                if r and r["ok"] and test(dev, link, 1024)["ok"]:
+                    if say: say(f"recordings use {link}, {r['mb_s']} MB/s")
+                    return link
+        link.close(); return None
+    except BaseException: link.close(); raise

@@ -13,6 +13,7 @@ def is_native_usb(port):
     return False
 
 class ESPSDR:
+    spi = None      # a spilink.Link, where the board is wired for it
     def __init__(self, port="/dev/ttyUSB0", baud=2000000, timeout=3, run_baud=1000000, native=None):
         if native is None: native = is_native_usb(port)
         self.native = native
@@ -94,6 +95,7 @@ class ESPSDR:
     def close(self):
         try: self.cmd("RELEASE")
         except Exception: pass
+        if self.spi: self.spi.close(); self.spi = None
         self.s.close()
 
 
@@ -159,15 +161,27 @@ def rec_run(dev, ms, rate_code, squelch_db=0, on_frame=None, stall=8, raw=False,
     bits=4 (firmware with REC4, 8 MS/s at most) takes half the room, so a busy signal lasts longer, for coarser samples.
     burst_us (same firmware, needs a squelch): keep only about that much of the start of each burst.
     on_quiet is asked whenever nothing has come for a serial timeout; False ends the recording too.
+    With dev.spi set (spilink.Link), the frames come over SPI, several times as fast as USB.
     With on_frame, frames are passed to it as they arrive and not collected. raw: samples as int8 I, Q pairs (n x 2)."""
     import json
-    dev.s.write(f"REC {ms} {rate_code} {int(round(squelch_db * 10))}{f' {bits} {burst_us}' if burst_us else f' {bits}' if bits != 8 else ''}\n".encode())
+    spi = getattr(dev, "spi", None); more = f" {bits} {burst_us} {2 if spi.early else 1}" if spi else f" {bits} {burst_us}" if burst_us else f" {bits}" if bits != 8 else ""
+    if spi: spi.start()
+    dev.s.write(f"REC {ms} {rate_code} {int(round(squelch_db * 10))}{more}\n".encode())
     head = dev.s.readline().decode(errors="replace").strip()
     if not head.startswith("REC "): raise RuntimeError(f"REC start: {head}")
     head = json.loads(head[4:])
     buf = bytearray(); at = 0; frames = []; bad = 0; seq = None; missing = 0; last = time.time(); stopped = False; t0 = time.time(); nbytes = 0
+    text = bytearray()                             # over USB meanwhile, when the frames take the other way
+    def over_spi():                                # as a read of the port: b"" when nothing came for its timeout
+        until = time.time() + (getattr(dev.s, "timeout", None) or 3)
+        while time.time() < until:
+            b = spi.block(0.05)
+            if dev.s.in_waiting: text.extend(dev.s.read(dev.s.in_waiting))
+            if b: return b
+            if b is None and text.endswith(b"\n"): return bytes(text)     # the board ends a recording only once every block is fetched
+        return b""
     while True:
-        chunk = dev.s.read(max(1, min(dev.s.in_waiting, 1 << 20)))
+        chunk = over_spi() if spi else dev.s.read(max(1, min(dev.s.in_waiting, 1 << 20)))
         if chunk: buf += chunk; last = time.time(); nbytes += len(chunk)
         elif not stopped and on_quiet and on_quiet() is False: dev.s.write(b"\n"); stopped = True; last = time.time(); stall = 8
         elif time.time() - last > stall: raise TimeoutError(f"REC: nothing for {stall} s, {len(frames)} frames so far")
@@ -191,7 +205,7 @@ def rec_run(dev, ms, rate_code, squelch_db=0, on_frame=None, stall=8, raw=False,
                 nl = buf.find(b"\n", at)
                 if nl < 0: break
                 end = json.loads(buf[at + 7:nl])
-                end.update(bad_frames=bad, missing_frames=missing, wall_s=round(time.time() - t0, 3), bytes=nbytes)
+                end.update(bad_frames=bad, missing_frames=missing, wall_s=round(time.time() - t0, 3), bytes=nbytes, bad_blocks=spi.bad if spi else 0)
                 return head, frames, end
             else:                                  # a corrupted stream: look for the next frame
                 bad += 1
