@@ -117,7 +117,7 @@ def analyse(stretches, ref, fs, fc, lo, hi, meta, info):
     kept = int(sum(len(q) for _, q in stretches))
     res["recording"] = dict(
         seconds=round(total / fs, 3), heard_pct=round(100 * (1 - info["lost"] / max(total, 1)), 2), signal_kept_pct=min(99.9, round(100 * kept / (kept + info["lost"]), 1)) if info["lost"] else 100.0,
-        complete_s=round((total if full is None else full) / fs, 3), squelch_db=info["squelch_db"],
+        complete_s=round((total if full is None else full) / fs, 3), squelch_db=info["squelch_db"], bits=info.get("bits", 8),
         stretches=len(stretches), looked_at=len(real), kept_samples=kept, ended=info["ended"],
         bursts=len(B), kinds=K[:12],
         times=dict(columns=["ms", "us long", "dB over noise", "MHz"], rows=[[round(at / fs * 1e3, 3), round(n / fs * 1e6, 1), db, mhz] for at, n, db, mhz in B[:MAX_LISTED]]))
@@ -142,7 +142,7 @@ def write_sigmf(base, stretches, fs, fc, meta, info):
                                         f"({len(stretches)} stretches at least {info['squelch_db']:g} dB over the noise; core:global_index is a stretch's "
                                         f"first sample in the recording)" if info["squelch_db"] else
                                         f"{meta.get('lo')}-{meta.get('hi')} MHz, {info['samples'] / fs:.3f} s {how}",
-                    "airscan:gain": meta.get("gain"), "airscan:analog_bw_mhz": meta.get("bw"), "airscan:samples_lost": info["lost"]},
+                    "airscan:gain": meta.get("gain"), "airscan:analog_bw_mhz": meta.get("bw"), "airscan:samples_lost": info["lost"], "airscan:recorded_bits": info.get("bits", 8)},
          "captures": segs, "annotations": []}
     with open(base + ".sigmf-meta", "w") as f: json.dump(m, f)
     return pos

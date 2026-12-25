@@ -5,7 +5,8 @@ The full narrative, with measurements and dead ends, is in [docs/history.md](doc
 ## Unreleased
 - **The ESP32-C5 records without gaps.** Its new firmware keeps listening while it sends, and leaves the silence out on the chip. At 8 million
   samples a second it caught 5 seconds of an idle 5.8 GHz link with nothing lost; separate captures hear about 5% of the time. A busy signal
-  fills the board's memory after about 2 seconds, and the result says from when parts are missing. Drag across a range
+  fills the board's memory after about 2 seconds, and the result says from when parts are missing;
+  recording again with 4-bit samples makes that two to three times as long. Drag across a range
   up to 9 MHz wide and choose **Record without gaps**, or use `gapfree` over MCP and the API. The result lists the kinds of burst, and how
   regularly each one repeats. The board needs the new firmware: Hardware panel, **Re-flash ESP-SDR**.
 - **DQPSK signals are read.** Many wireless speakers and other digital links send two bits per symbol as phase steps. Captures of unknown

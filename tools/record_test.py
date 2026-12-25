@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
-"""Check an ESP32-C5's gap-free recorder on the board: record_test.py PORT [--out DIR] [--steps usb,gap,view,link,wide,modem,memory]
+"""Check an ESP32-C5's gap-free recorder on the board: record_test.py PORT [--out DIR] [--steps usb,gap,view,link,four,stream,wide,modem,memory,stress]
 
 usb    the USB port's real speed, three ways of writing
 gap    recordings with no squelch at 4, 8 and 10 MS/s: any lost sample is reported by the board and seen in the numbering
 view   the recorder's spectrum against an ordinary CAP16 capture's
 link   the 5.73 GHz speaker link at 8 MS/s with a squelch: burst spacing across a few seconds
+four   4-bit samples: no squelch at 4 and 8 MS/s, the spectrum against CAP16, and the link
+stream 4 MS/s, 4 bits, the first 580 us of every burst: 5 s, then 60 s
 wide   20 MS/s with a squelch
 modem  the other commands still work afterwards (SPEC, CAP16, SURVEY)
 memory free memory after each of three surveys and recordings: it has to settle
+stress 60 recordings of 0.3 s, 8 and 4 bits by turns: every one has to end properly (not a default step)
 Every step prints one JSON line. Nobody else may have the port open."""
 import argparse, json, os, sys, time, traceback
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -18,25 +21,25 @@ RATES = {1: 40e6, 2: 20e6, 3: 10e6, 4: 8e6, 5: 4e6}
 
 
 def psd(x, n=256):
-    """Median over time: a burst that only one of two recordings caught doesn't count."""
+    """The quieter quarter of the time: bursts that only one of two recordings caught don't count."""
     x = x[:len(x) // n * n].reshape(-1, n) * np.hanning(n)
-    return 10 * np.log10(np.fft.fftshift(np.median(np.abs(np.fft.fft(x, axis=1)) ** 2, 0)) + 1e-9)
+    return 10 * np.log10(np.fft.fftshift(np.percentile(np.abs(np.fft.fft(x, axis=1)) ** 2, 25, 0)) + 1e-9)
 
 
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument("port"); ap.add_argument("--out", default="/tmp/record_test")
-    ap.add_argument("--steps", default="usb,gap,view,link,wide,modem,memory"); ap.add_argument("--mhz", type=int, default=5731)
+    ap.add_argument("--steps", default="usb,gap,view,link,four,stream,wide,modem,memory"); ap.add_argument("--mhz", type=int, default=5731)
     a = ap.parse_args(); os.makedirs(a.out, exist_ok=True)
     d = ESPSDR(a.port)
     def say(step, **k): print(json.dumps(dict(step=step, **k)), flush=True)
-    def rec(name, ms, rate, sq, save=False):
-        h, fr, e = rec_run(d, ms, rate, sq)
+    def rec(name, ms, rate, sq, save=False, bits=8, burst_us=0):
+        h, fr, e = rec_run(d, ms, rate, sq, bits=bits, burst_us=burst_us)
         j = rec_join(fr)
         if save:
             np.savez_compressed(os.path.join(a.out, name + ".npz"), index=[i for i, _ in j], count=[len(x) for _, x in j], fs=h["hz"], mhz=h["mhz"],
                                 iq=np.concatenate([np.stack([x.real, x.imag], 1).astype(np.int8) for _, x in j]) if j else np.zeros((0, 2), np.int8))
         k = {q: e[q] for q in ("status", "detail", "samples", "us", "kept", "lost", "unfinished", "frames", "late_max", "slice_max", "fifo_max",
-                               "heap_ok", "stack", "bad_frames", "missing_frames", "wall_s", "bytes")}
+                               "heap_ok", "stack", "bad_frames", "missing_frames", "wall_s", "bytes", "dma_retries", "kcycles") if q in e}
         say(name, msps=h["hz"] / 1e6, squelch=sq, floor=h["floor_dbfs"], dc=h["dc"], stretches=len(j), measured_msps=round(e["samples"] / max(e["us"], 1), 3),
             heard=round(1 - e["lost"] / max(e["samples"], 1), 4), **k)
         return h, j, e
@@ -62,6 +65,17 @@ def main():
                     b = [(i / fs * 1e3, len(x) / fs * 1e6, float(10 * np.log10(np.mean(np.abs(x) ** 2) + 1e-9))) for i, x in j]
                     long = [v for v in b if 60 < v[1] < 200]
                     say("link_bursts", n=len(b), linklike=len(long), first=[[round(q, 3) for q in v] for v in long[:16]])
+                elif step == "four":
+                    for rate in (5, 4): rec(f"four{int(RATES[rate] / 1e6)}", 100, rate, 0, bits=4)
+                    rec("four8_long", 900, 4, 0, bits=4)
+                    x, us = d.cap16(16380, 4); h, j, e = rec("four_view", 20, 4, 0, True, bits=4)
+                    p, q = psd(x), psd(j[0][1]); say("four_vs_cap16", corr=round(float(np.corrcoef(p, q)[0, 1]), 3), level_diff_db=round(float(np.median(q - p)), 2))
+                    rec("four_link", 5000, 4, 6, True, bits=4)
+                elif step == "stream":
+                    for name, ms in (("stream5", 5000), ("stream60", 60000)):
+                        h, j, e = rec(name, ms, 5, 6, True, bits=4, burst_us=580); n = np.array([len(x) for _, x in j]) / h["hz"] * 1e6
+                        say(name + "_lengths", kb_s=round(e["bytes"] / max(e["wall_s"], .1) / 1e3), kept_pct=round(100 * e["kept"] / e["samples"], 1), longest_us=round(float(n.max()), 1) if len(n) else None,
+                            hist={int(k): int(v) for k, v in zip(*np.unique(np.round(n / 50) * 50, return_counts=True))})
                 elif step == "wide":
                     d.cmd("BANDWIDTH 20"); rec("wide20", 3000, 2, 8); d.cmd("BANDWIDTH 11")
                 elif step == "memory":
@@ -71,6 +85,12 @@ def main():
                         while time.time() - t0 < 15 and not line.startswith(("SURVEYEND", "ERR")): line = d.s.readline().decode(errors="replace")
                         rec_run(d, 50, 4, 0); seen.append(json.loads(d.cmd("MEM?")[4:])["internal"])
                     say("memory", internal=seen)
+                elif step == "stress":
+                    ends = {}; retries = lost = 0; n = 0
+                    for n in range(60):
+                        _, fr, e = rec_run(d, 300, (4, 5)[n // 2 % 2], 6, bits=(8, 4)[n % 2]); ends[e["status"]] = ends.get(e["status"], 0) + 1
+                        retries += e.get("dma_retries", 0); lost += e["lost"]
+                    say("stress", runs=n + 1, ends=ends, dma_retries=retries, lost=lost)
                 elif step == "modem":
                     _, _, fr, end = spec_run(d, 250, 0, 256); say("spec", frames=len(fr), end=end)
                     x, us = d.cap16(16380, 2); say("cap16", us=us, rms=round(float(np.sqrt(np.mean(np.abs(x) ** 2))), 2))

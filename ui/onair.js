@@ -276,6 +276,12 @@ function renderIQ(){
   if (!put(box, h ? `<h3>I/Q captures</h3>` + h : "")) return;
   for (const el of box.querySelectorAll(".iqs[data-id]")) { const r = IQRES[el.dataset.id]; if (r && IQOPEN.has(r.id) && !r.error) iqPictures(el, r); }
 }
+$("#iqbox").addEventListener("click", async e => {
+  const again = e.target.closest("[data-rec4]"), r = again && IQRES[again.dataset.rec4]; if (!r) return;
+  again.disabled = true;
+  try { const q = await postJSON(`/api/iq?lo=${r.lo}&hi=${r.hi}&gapfree=1&bits=4&msps=${r.fs / 1e6}&seconds=${Math.max(.1, r.recording.seconds)}&squelch_db=${r.recording.squelch_db}`, {}); IQOPEN.add(q.id); refreshIQ(); }
+  catch(err) { again.textContent = "Failed: " + err.message; again.disabled = false; }
+});
 $("#iqbox").addEventListener("click", async e => { const h = e.target.closest(".iqh"); if (!h) return; const id = h.closest(".iqs").dataset.id; if (IQOPEN.has(id)) IQOPEN.delete(id); else { IQOPEN.add(id); renderIQ(); if (!IQRES[id]) try { IQRES[id] = await j(`/api/iq/result?id=${id}`); } catch(err) {} } renderIQ(); });
 function iqPictures(el, r){
   const lo = r.fc - r.fs / 2e6, hi = r.fc + r.fs / 2e6, sg = r.img_spectrogram, ci = r.img_captures, dash = (g, f) => { g.strokeStyle = "#fff"; g.setLineDash([4, 3]); for (const q of [r.lo, r.hi]) { g.beginPath(); f(q); g.stroke(); } g.setLineDash([]); };
@@ -312,7 +318,8 @@ function iqDetail(r){
   const R = r.recording, each = k => k.every_ms ? `every ${k.every_ms.toFixed(2)} ms (${k.on_time_pct}% on time, ±${k.jitter_us} µs)` : "no fixed rhythm";
   // recordings from before these two were stored: the share comes from the time heard, and when it began isn't known
   const lostN = R ? (1 - R.heard_pct / 100) * R.seconds * r.fs : 0, lostPct = !R ? 0 : 100 - (R.signal_kept_pct ?? (lostN ? 100 * R.kept_samples / (R.kept_samples + lostN) : 100));
-  const rec = !R ? "" : `<div class="iqv">${R.seconds} s recorded${R.complete_s < R.seconds ? `, but only the first ${R.complete_s.toFixed(1)} s without gaps: there was more signal than the ESP32 can pass on, and ${lostPct.toFixed(0)}% of it was lost. The table covers the part without gaps` : lostPct > 0 ? `, ${lostPct < 0.1 ? "under 0.1" : lostPct.toFixed(1)}% of the signal lost` : " without gaps"} · ${R.bursts} burst${R.bursts === 1 ? "" : "s"} in the selection${R.ended ? ` · ended early: ${esc(R.ended)}` : ""}</div>` +
+  const rec = !R ? "" : `<div class="iqv">${R.seconds} s recorded${R.complete_s < R.seconds ? `, but only the first ${R.complete_s.toFixed(1)} s without gaps: there was more signal than the ESP32 can pass on, and ${lostPct.toFixed(0)}% of it was lost. The table covers the part without gaps` : lostPct > 0 ? `, ${lostPct < 0.1 ? "under 0.1" : lostPct.toFixed(1)}% of the signal lost` : " without gaps"} · ${R.bursts} burst${R.bursts === 1 ? "" : "s"} in the selection${R.bits === 4 ? " · 4-bit samples" : ""}${R.ended ? ` · ended early: ${esc(R.ended)}` : ""}</div>` +
+    (R.complete_s < R.seconds && R.bits !== 4 && r.fs <= 8e6 && rxList().some(x => x.gapfree4 && x.ranges.some(q => q[0] <= r.lo && r.hi <= q[1])) ? `<button class="btn sm" data-rec4="${esc(r.id)}" title="Half the bits a sample: a busy signal lasts two to three times as long before the ESP32's memory is full, but each sample is coarser">Record again with 4-bit samples</button>` : "") +
     (R.kinds.length ? `<table><tr><th>Bursts</th><th>Where</th><th>Length</th><th>Repeats</th></tr>${R.kinds.slice(0, 8).map(k => `<tr><td>${k.count}</td><td>${k.center_mhz.toFixed(2)} MHz<br>${k.level_db} dB over noise</td><td>${k.dur_us} µs</td><td>${each(k)}</td></tr>`).join("")}</table>` : "");
   return `${rec}<canvas class="iqsg"></canvas><div class="mutedc">Spectrogram of the busiest capture (${r.img_spectrogram ? r.img_spectrogram.dur_us : "?"} µs) · dashed = your selection</div>
     <canvas class="iqcaps"></canvas><div class="mutedc">Each row = one capture (average spectrum), newest at the bottom</div>

@@ -378,6 +378,7 @@ class EspSdrReceiver(Receiver):
         if {"SURVEY", "CAPSNIFF"} <= self.fw_caps: feats |= {"wifi_survey", "capsniff"}
         if "ZSURVEY" in self.fw_caps: feats.add("z154_survey")
         if "REC" in self.fw_caps: feats.add("gapfree")
+        if "REC4" in self.fw_caps: feats.add("gapfree4")
         self.caps = Caps(ranges=P["ranges"], rates=P["rates"], bw_max=P["bw_max"], bw_min=P["bw_min"],
                          gain=(P["gain"][0], self.gain_max or P["gain"][1], P["gain"][2]), spectrum="onboard",
                          max_iq=16380, iq_seconds=P["iq_seconds"], xtal=P["xtal"], features=feats, chip=P["chip"])
@@ -459,11 +460,13 @@ class EspSdrReceiver(Receiver):
                 except Exception: pass
         return None, self.P["rates"][rate], None
 
-    def record(self, rate, seconds, squelch_db=6, keep_going=None, max_samples=16_000_000):
+    def record(self, rate, seconds, squelch_db=6, keep_going=None, max_samples=16_000_000, bits=8, burst_us=0):
         """The board drops the silence itself (REC, ESP-SDR docs/recorder.md): whatever is left has to fit through USB, about
         1 MB/s, with its 8 MB of memory taking up the peaks."""
         from espsdr import rec_run
         if rate not in REC_RATES: raise ValueError("can't record without gaps at that rate: 20 million samples a second at most")
+        if burst_us and "gapfree4" not in self.caps.features: raise ValueError("cutting bursts short needs the current ESP32-C5 firmware")
+        if bits == 4 and ("gapfree4" not in self.caps.features or self.P["rates"][rate] > 8e6): raise ValueError("4-bit samples need the current ESP32-C5 firmware and at most 8 million samples a second")
         frames = []; st = dict(n=0, asked=time.monotonic(), ended="", full=None)
         def take(fr):
             if st["full"] is None and fr[3] > max(20000, 0.01 * fr[0]): st["full"] = frames[-1][0] + len(frames[-1][1]) if frames else 0
@@ -474,7 +477,7 @@ class EspSdrReceiver(Receiver):
                 if not keep_going(): st["ended"] = "stopped"
             return not st["ended"]
         t0 = time.time()
-        try: _, _, end = rec_run(self.d, max(1, int(seconds * 1000)), rate, squelch_db, on_frame=take, stall=seconds + 8, raw=True)
+        try: _, _, end = rec_run(self.d, max(1, int(seconds * 1000)), rate, squelch_db, on_frame=take, stall=seconds + 8, raw=True, bits=bits, burst_us=burst_us)
         except Exception as e:
             if not os.path.exists(self.cand.address): raise DeviceGone(str(e))
             try: time.sleep(0.5); self.d.sync()
@@ -483,7 +486,7 @@ class EspSdrReceiver(Receiver):
         if end["status"] != "ok" and not frames: raise RuntimeError(f"the board stopped recording ({end['status']} {end['detail']})")
         fs = self.P["rates"][rate]
         lost = end["lost"] + max(0, end["kept"] - st["n"])          # what the board couldn't store, and what didn't arrive whole
-        return frames, dict(fs=fs, ts=t0, samples=end["samples"], lost=lost, kept=st["n"], full_from=st["full"], squelch_db=squelch_db,
+        return frames, dict(fs=fs, ts=t0, samples=end["samples"], lost=lost, kept=st["n"], full_from=st["full"], squelch_db=squelch_db, bits=bits,
                             ended=st["ended"] or ("" if end["status"] == "ok" else f"board: {end['status']}"))
 
     # -- planning: the hand-tuned sweeps --
