@@ -1,0 +1,83 @@
+#!/usr/bin/env python3
+"""Check an ESP32-C5's gap-free recorder on the board: record_test.py PORT [--out DIR] [--steps usb,gap,view,link,wide,modem]
+
+usb    the USB port's real speed, three ways of writing
+gap    recordings with no squelch at 4, 8 and 10 MS/s: any lost sample is reported by the board and seen in the numbering
+view   the recorder's spectrum against an ordinary CAP16 capture's
+link   the 5.73 GHz speaker link at 8 MS/s with a squelch: burst spacing across a few seconds
+wide   20 and 40 MS/s with a squelch
+modem  the other commands still work afterwards (SPEC, CAP16, SURVEY)
+Every step prints one JSON line. Nobody else may have the port open."""
+import argparse, json, os, sys, time, traceback
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import numpy as np
+from espsdr import ESPSDR, rec_run, rec_join, spec_run
+
+RATES = {1: 40e6, 2: 20e6, 3: 10e6, 4: 8e6, 5: 4e6}
+
+
+def psd(x, n=256):
+    x = x[:len(x) // n * n].reshape(-1, n) * np.hanning(n)
+    return 10 * np.log10(np.fft.fftshift((np.abs(np.fft.fft(x, axis=1)) ** 2).mean(0)) + 1e-9)
+
+
+def main():
+    ap = argparse.ArgumentParser(); ap.add_argument("port"); ap.add_argument("--out", default="/tmp/record_test")
+    ap.add_argument("--steps", default="usb,gap,view,link,wide,modem"); ap.add_argument("--mhz", type=int, default=5731)
+    a = ap.parse_args(); os.makedirs(a.out, exist_ok=True)
+    d = ESPSDR(a.port)
+    def say(step, **k): print(json.dumps(dict(step=step, **k)), flush=True)
+    def rec(name, ms, rate, sq, save=False):
+        h, fr, e = rec_run(d, ms, rate, sq)
+        j = rec_join(fr)
+        if save:
+            np.savez_compressed(os.path.join(a.out, name + ".npz"), index=[i for i, _ in j], count=[len(x) for _, x in j], fs=h["hz"], mhz=h["mhz"],
+                                iq=np.concatenate([np.stack([x.real, x.imag], 1).astype(np.int8) for _, x in j]) if j else np.zeros((0, 2), np.int8))
+        k = {q: e[q] for q in ("status", "detail", "samples", "us", "kept", "lost", "unfinished", "frames", "late_max", "slice_max", "fifo_max",
+                               "heap_ok", "stack", "bad_frames", "missing_frames", "wall_s", "bytes")}
+        say(name, msps=h["hz"] / 1e6, squelch=sq, floor=h["floor_dbfs"], dc=h["dc"], stretches=len(j), measured_msps=round(e["samples"] / max(e["us"], 1), 3),
+            heard=round(1 - e["lost"] / max(e["samples"], 1), 4), **k)
+        return h, j, e
+    try:
+        say("info", info=d.cmd("INFO"), caps=d.cmd("CAPS"), mem=d.cmd("MEM?"))
+        d.cmd("GAIN MANUAL 65"); d.cmd("BANDWIDTH 11"); d.cmd(f"FREQ {a.mhz}")
+        for step in a.steps.split(","):
+            try:
+                if step == "usb":
+                    for mode in (0, 1, 2):
+                        d.s.write(f"USBTEST 1024 {mode}\n".encode()); n = int(d.s.readline().split()[1]); t0 = time.time()
+                        ref = bytes((j * 7 + (j >> 8)) & 255 for j in range(1024)); b = d.read_exact(n); t = time.time() - t0
+                        say("usb", mode=mode, mb_s=round(n / t / 1e6, 3), intact=b == ref * (n // 1024), end=d.s.readline().decode().strip())
+                elif step == "gap":
+                    for rate in (5, 4, 3):
+                        rec(f"gap{int(RATES[rate] / 1e6)}", 100, rate, 0)
+                    h, j, e = rec("gap8_long", 500, 4, 0, True)
+                elif step == "view":
+                    x, us = d.cap16(16380, 4); h, j, e = rec("view", 20, 4, 0)
+                    p, q = psd(x), psd(j[0][1]); say("view_vs_cap16", corr=round(float(np.corrcoef(p, q)[0, 1]), 3), level_diff_db=round(float(np.median(q - p)), 2))
+                elif step == "link":
+                    h, j, e = rec("link", 5000, 4, 6, True); fs = h["hz"]
+                    b = [(i / fs * 1e3, len(x) / fs * 1e6, 10 * np.log10(np.mean(np.abs(x) ** 2) + 1e-9)) for i, x in j]
+                    long = [v for v in b if 60 < v[1] < 200]
+                    say("link_bursts", n=len(b), linklike=len(long), first=[[round(q, 3) for q in v] for v in long[:16]])
+                elif step == "wide":
+                    d.cmd("BANDWIDTH 20"); rec("wide20", 3000, 2, 8); d.cmd("BANDWIDTH 40"); rec("wide40", 2000, 1, 8); d.cmd("BANDWIDTH 11")
+                elif step == "modem":
+                    _, _, fr, end = spec_run(d, 250, 0, 256); say("spec", frames=len(fr), end=end)
+                    x, us = d.cap16(16380, 2); say("cap16", us=us, rms=round(float(np.sqrt(np.mean(np.abs(x) ** 2))), 2))
+                    d.s.write(b"SURVEY 250 1,6,11,36,149\n"); t0 = time.time(); lines = []
+                    while time.time() - t0 < 15 and not (lines and lines[-1].startswith(("SURVEYEND", "ERR"))): lines.append(d.s.readline().decode(errors="replace").strip())
+                    say("survey", networks=sum(l.startswith("B ") for l in lines), end=lines[-1])
+                    for c in ("GAIN MANUAL 65", "BANDWIDTH 11", f"FREQ {a.mhz}"): d.cmd(c)
+                    rec("after_survey", 100, 4, 0); say("mem", mem=d.cmd("MEM?"))
+            except Exception as e:
+                say(step, error=f"{type(e).__name__}: {e}", trace=traceback.format_exc()[-400:])
+                time.sleep(1); d.s.reset_input_buffer()
+                try: d.sync()
+                except Exception as e2: say(step, lost=str(e2)); break
+    finally:
+        d.close()
+
+
+if __name__ == "__main__":
+    main()
