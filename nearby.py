@@ -30,6 +30,7 @@ def _merge(old, new):
         if k in SUM: out[k] = (old.get(k) or 0) + v
         elif k in UNION: out[k] = (v + [x for x in old.get(k) or [] if x not in v])[:16]
         elif k == "types": out[k] = {a: (old.get(k) or {}).get(a, 0) + v.get(a, 0) for a in {*v, *(old.get(k) or {})}}
+        elif k.startswith("heard_"): out[k] = max(v, old.get(k) or 0)
         elif k == "data" and len(old.get(k) or "") > len(v): continue
         else: out[k] = v
     return out
@@ -40,8 +41,10 @@ def store(db, entries, ts, heard):
     table(db)
     for (proto, i), e in entries.items():
         e = {k: v for k, v in e.items() if k != "n"} | {"heard_" + heard: ts}; n = entries[proto, i]["n"]
-        r = db.execute("SELECT first, n, data FROM air_dev WHERE proto = ? AND id = ?", (proto, i)).fetchone()
-        db.execute("INSERT OR REPLACE INTO air_dev VALUES (?,?,?,?,?,?)", (proto, i, r[0] if r else ts, ts, n + (r[1] if r else 0), json.dumps(_merge(json.loads(r[2]) if r else {}, e))))
+        r = db.execute("SELECT first, last, n, data FROM air_dev WHERE proto = ? AND id = ?", (proto, i)).fetchone(); first = last = ts; e = _merge({}, e)
+        if r:                                                  # a recording takes a while to read, so newer news can be in already
+            old = json.loads(r[3]); e = _merge(old, e) if ts >= r[1] else _merge(e, old); first, last, n = min(r[0], ts), max(r[1], ts), n + r[2]
+        db.execute("INSERT OR REPLACE INTO air_dev VALUES (?,?,?,?,?,?)", (proto, i, first, last, n, json.dumps(e)))
     db.commit()
 
 

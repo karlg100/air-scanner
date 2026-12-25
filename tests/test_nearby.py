@@ -1,5 +1,5 @@
 """One list out of the Bluetooth chip, the raw signal and the 802.15.4 radio (nearby.py)."""
-import sqlite3
+import json, sqlite3
 
 import numpy as np
 import pytest
@@ -83,3 +83,10 @@ def test_the_esp32_c5_records_and_the_result_reaches_the_list(tmp_path):
 def test_a_slow_pi_records_less_often():
     db = sqlite3.connect(":memory:"); nearby.table(db); assert nearby.gap(db, 60) == 60
     nearby.store_recording(db, {}, 1, "sdr5", 2403, 2, 0, 20); assert nearby.gap(db, 60) == 140
+
+
+def test_a_recording_read_late_does_not_undo_newer_news():
+    db = sqlite3.connect(":memory:"); e = lambda snr: {("z154", "0x1234/0x0001"): dict(n=1, snr=snr, to=[], sent=1)}
+    nearby.store(db, e(30), 300, "radio"); nearby.store(db, e(9), 290, "raw")
+    first, last, n, d = db.execute("SELECT first, last, n, data FROM air_dev").fetchone(); d = json.loads(d)
+    assert (first, last, n, d["snr"], d["heard_radio"], d["heard_raw"]) == (290, 300, 2, 30, 300, 290)

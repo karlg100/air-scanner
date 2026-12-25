@@ -26,7 +26,7 @@ def main():
     for f in a.files:
         S, fs, fc = load(f, a.seconds); t0 = time.time(); D = iqrec.dc_of(S, 0)
         X = [(at, iqrec.cplx(q) - D[i]) for i, (at, q) in enumerate(S)]; heads = np.concatenate([x[:112] for _, x in X])
-        N = air24.noise_of(heads, fs, fc, [c for c in range(2402, 2481) if abs(c - fc) <= fs / 2e6 - 0.6]); secs = S[-1][0] / fs
+        N = air24.noise_of(heads, fs, fc, [c for c in range(2402, 2481) if abs(c - fc) <= fs / 2e6 - 0.6]); secs = (S[-1][0] + len(S[-1][1])) / fs
         F = air24.scan(X, fs, fc, N); R = air24.summarise(F, secs)
         print(f"\n{os.path.basename(f)}: {fc:g} MHz, {secs:.2f} s, {len(S)} stretches, {sum(len(q) for _, q in S) / fs:.2f} s of signal, {F['bursts']} bursts, read in {time.time() - t0:.1f} s")
         print(" noise", {k: round(10 * float(np.log10(v)), 1) for k, v in N.items()})
