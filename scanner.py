@@ -862,7 +862,7 @@ class Worker:
         import iqanalyse
         os.makedirs(IQ_DIR, exist_ok=True)
         lo, hi = float(q["lo"]), float(q["hi"])
-        fc, code, fs, bw = self.rx.iq_plan(lo, hi)
+        fc, code, fs, bw = self.rx.slow_plan(lo, hi, float(q["msps"])) if q.get("msps") else self.rx.iq_plan(lo, hi)
         want, max_s = int(q.get("n", 24)), float(q.get("seconds", 20))
         caps = self.rx.caps; n = min(caps.max_iq, 65536 if caps.spectrum == "host" else 16380)
         try:

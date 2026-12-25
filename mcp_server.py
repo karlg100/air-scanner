@@ -335,9 +335,11 @@ def t_scan_set(a):
       "decoded frames) and save SigMF files. With wait (default true) it returns the analysis when done (up to ~2 min).",
       dict(lo=dict(type="number", description="MHz"), hi=dict(type="number", description="MHz"),
            n=dict(type="integer", description="Active captures wanted (2-60, default 24)"), seconds=dict(type="number", description="Capture time limit (3-120, default 20)"),
+           msps=dict(type="number", description="Sample rate in million samples a second (default: the receiver's choice). An ESP32 records 16,380 samples at a "
+                     "time, so a lower rate, such as 8 or 4, records longer without a break; signals just outside the range can then fold in"),
            wait=dict(type="boolean", description="Wait for the analysis (default true)")), ["lo", "hi"], read_only=False, idempotent=False)
 def t_iq(a):
-    return _wait_iq(api("POST", "/api/iq", {k: a[k] for k in ("lo", "hi", "n", "seconds") if a.get(k) is not None}), a.get("wait"),
+    return _wait_iq(api("POST", "/api/iq", {k: a[k] for k in ("lo", "hi", "n", "seconds", "msps") if a.get(k) is not None}), a.get("wait"),
                     lambda i: t_iq_get(dict(id=i)))
 
 
@@ -395,8 +397,8 @@ def _sel(a):
       "(clustered, like rtl_433 -A), line code (PWM / PPM / NRZ, with a Manchester decode when it fits), bits per packet "
       "with repeats; FSK -> frequency levels, deviation, symbol rate, bits, preamble and the sync word after it. Narrow "
       "OOK/FSK bursts also go to rtl_433 (if installed) to try its 200+ device decoders. Envelope (and frequency) traces "
-      "are included. Bit conventions follow rtl_433 (PWM short pulse = 1). Use after capture_iq / get_iq_capture.",
-      dict(SEL, mode=dict(type="string", enum=["auto", "ook", "fsk", "fm", "am"], description="Default auto")), ["id"])
+      "are included. DQPSK (wireless speakers and other digital links) -> symbol rate, and each burst's carrier and bits. Bit conventions follow rtl_433 (PWM short pulse = 1). Use after capture_iq / get_iq_capture.",
+      dict(SEL, mode=dict(type="string", enum=["auto", "ook", "fsk", "dqpsk", "fm", "am"], description="Default auto")), ["id"])
 def t_demod(a):
     return api("GET", "/api/iq/demod", dict(_sel(a), mode=a.get("mode")), timeout=90)
 
@@ -442,7 +444,7 @@ RULE = dict(type="object", description="The classifier, as data. name: what to c
         lo=dict(type="number", description="MHz"), hi=dict(type="number", description="MHz"), min_width_khz=dict(type="number"), max_width_khz=dict(type="number"),
         min_duty=dict(type="number", description="Share of sweeps it shows in, 0-1"), max_duty=dict(type="number"))),
     iq=dict(type="object", required=["modulation"], additionalProperties=False, properties=dict(
-        modulation=dict(type="string", enum=["ook", "fsk"]), coding=dict(type="string", enum=["PWM", "PPM", "NRZ"]),
+        modulation=dict(type="string", enum=["ook", "fsk", "dqpsk"]), coding=dict(type="string", enum=["PWM", "PPM", "NRZ"]),
         pulse_us=dict(type="array", items=dict(type="number"), description="Pulse widths (OOK). List all the common ones: each must be there, and together they must cover 60% of the pulses"),
         gap_us=dict(type="array", items=dict(type="number")), symbol_rate_kbaud=dict(type="number"), deviation_khz=dict(type="number"),
         bits_contain=dict(type="string", description="Bits every packet holds, e.g. the sync word, as 0s and 1s"),
@@ -476,9 +478,11 @@ def t_unknown(a):
 @tool("capture_unknown_signal", "Capture an unknown signal again", "Take a new I/Q capture of an unknown signal and run every decoder and learned "
       "classifier on it. Sweeping pauses meanwhile. Use more seconds for a signal that comes rarely.",
       dict(id=CASE, seconds=dict(type="number", description="3-120, default 20"), n=dict(type="integer", description="Active captures wanted, 2-60, default 24"),
+           msps=dict(type="number", description="Sample rate in million samples a second (default: the receiver's choice). An ESP32 records 16,380 samples at a "
+                     "time, so a lower rate, such as 8 or 4, records longer without a break; signals just outside the range can then fold in"),
            wait=dict(type="boolean", description="Wait for the result (default true)")), ["id"], read_only=False, idempotent=False)
 def t_unknown_capture(a):
-    return _wait_iq(api("POST", "/api/unknowns/capture", body={k: a[k] for k in ("id", "seconds", "n") if a.get(k) is not None}), a.get("wait"),
+    return _wait_iq(api("POST", "/api/unknowns/capture", body={k: a[k] for k in ("id", "seconds", "n", "msps") if a.get(k) is not None}), a.get("wait"),
                     lambda _: t_unknown(dict(id=a["id"])))
 
 

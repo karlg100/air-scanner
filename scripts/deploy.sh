@@ -12,8 +12,8 @@ CHANGED=$(rsync -ai --checksum \
 echo "$CHANGED"
 [ "$RESTART" = 1 ] || exit 0
 svc=""
-echo "$CHANGED" | grep -qE '^(web|aircraft|antennas|apitokens|audio|bands|ble_scan|burstclass|channels|classify|decoded|espflash|espsdr|follow|imaging|iqanalyse|iqdemod|mcp_server|media|modem|modes|netlabels|phy[a-z0-9]*|rawiq|rawjobs|rds|recorder|satpass|scanner|screenctl|uat|unknowns)\.py$|^index\.html$|^(receivers|plugins|classifiers|datamodes|digital|ui)/' && svc="$svc airscan-web"
-echo "$CHANGED" | grep -qE '^(aircraft|scanner|screenctl|rxd|rawjobs|espsdr|bands|modem|modes|iqanalyse|rawiq|phy[a-z0-9]*|burstclass|channels|decoded|espflash|classify|audio|follow|imaging|iqdemod|rds|recorder|satpass|uat|unknowns)\.py$|^(receivers|plugins|datamodes|digital)/' && svc="$svc airscan-rx"
+echo "$CHANGED" | grep -qE '^(web|aircraft|antennas|apitokens|audio|bands|ble_scan|burstclass|channels|classify|decoded|espflash|espsdr|follow|imaging|iqanalyse|iqdemod|mcp_server|media|modem|modes|netlabels|phy[a-z0-9]*|pskdemod|rawiq|rawjobs|rds|recorder|satpass|scanner|screenctl|uat|unknowns)\.py$|^index\.html$|^(receivers|plugins|classifiers|datamodes|digital|ui)/' && svc="$svc airscan-web"
+echo "$CHANGED" | grep -qE '^(aircraft|scanner|screenctl|rxd|rawjobs|espsdr|bands|modem|modes|iqanalyse|rawiq|phy[a-z0-9]*|burstclass|channels|decoded|espflash|classify|audio|follow|imaging|iqdemod|pskdemod|rds|recorder|satpass|uat|unknowns)\.py$|^(receivers|plugins|datamodes|digital)/' && svc="$svc airscan-rx"
 echo "$CHANGED" | grep -qE '^(tft|screenctl)\.py$' && svc="$svc airscan-tft"
 echo "$CHANGED" | grep -qE '^ble_scan\.py$' && svc="$svc airscan-ble"
 [ -n "$svc" ] && ssh "$HOST" "for s in $svc; do systemctl is-active --quiet \$s && sudo systemctl restart \$s && echo restarted \$s; done; true"

@@ -1632,7 +1632,7 @@ def unknown_capture(body):
     dev = iq_pick_device(k["lo"], k["hi"], m)
     if not dev: raise ValueError(f"no switched-on receiver tunes {k['center']:g} MHz")
     lo, hi = unknowns.selection(k, BD.RECEIVERS[dev]["bw_max"])
-    return iq_request(dict(lo=lo, hi=hi, n=body.get("n") or 24, seconds=body.get("seconds") or 20), case=k["id"], steady=bool(k["steady"]))
+    return iq_request(dict(lo=lo, hi=hi, n=body.get("n") or 24, seconds=body.get("seconds") or 20, msps=body.get("msps")), case=k["id"], steady=bool(k["steady"]))
 
 def classifiers_post(what, body):
     if what == "test":
@@ -1670,6 +1670,7 @@ def iq_request(q, case=None, steady=False):
     lo, hi = sorted((float(q["lo"]), float(q["hi"])))
     if hi - lo < 0.05: lo, hi = (lo + hi) / 2 - 0.5, (lo + hi) / 2 + 0.5        # a click: 1 MHz around it
     n = min(max(int(q.get("n", 24)), 2), 60); secs = min(max(float(q.get("seconds", 20)), 3), 120)
+    msps = min(max(float(q["msps"]), 0.2), 80.0) if q.get("msps") else None
     c = db_rw()
     try:
         unknowns.ensure(c); c.commit(); c.execute("BEGIN IMMEDIATE")         # held until the request is stored (unknowns.free_id)
@@ -1680,7 +1681,7 @@ def iq_request(q, case=None, steady=False):
         dev = iq_pick_device(lo, hi, m)
         if not dev: raise ValueError(f"no switched-on receiver can tune {lo:.1f}-{hi:.1f} MHz")
         if hi - lo > BD.RECEIVERS[dev]["bw_max"] * 0.85: raise ValueError(f"too wide for one capture with the {BD.RECEIVERS[dev]['name']} (max about {BD.RECEIVERS[dev]['bw_max'] * 0.85:.3g} MHz)")
-        req = dict(id=unknowns.free_id(c, IQ_DIR, time.time()), ts=time.time(), lo=round(lo, 4), hi=round(hi, 4), n=n, seconds=secs, device=dev, state="queued", **(dict(case=case, steady=steady) if case else {}))
+        req = dict(id=unknowns.free_id(c, IQ_DIR, time.time()), ts=time.time(), lo=round(lo, 4), hi=round(hi, 4), n=n, seconds=secs, device=dev, state="queued", **(dict(msps=msps) if msps else {}), **(dict(case=case, steady=steady) if case else {}))
         c.execute("INSERT OR REPLACE INTO meta VALUES ('iq_req', ?)", (json.dumps(req),)); c.commit()
         return req
     finally:

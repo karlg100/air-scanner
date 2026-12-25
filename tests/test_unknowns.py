@@ -423,3 +423,12 @@ def test_redraw_times_are_shared_between_processes(tmp_path, monkeypatch):
     log = []
     for t in (1000.0, 1001.5, 1200.25): screenctl.redrawn(t, log)
     assert screenctl.redraws(0, 1e12) == [1200.25] and screenctl.redraws(0, 1100) == []
+
+
+def test_a_classifier_for_a_dqpsk_link():
+    sync = "0111100001111000011110000111101110110"
+    rule = U.check_rule(dict(name="Soundbar link", sweep=dict(lo=5725, hi=5850), iq=dict(modulation="dqpsk", symbol_rate_kbaud=1500, tolerance=0.02, bits_contain=sync)))
+    seg = lambda cap, rate, bits: dict(cap=cap, mode="dqpsk", symbol_rate_kbaud=rate, packets=[dict(bits=bits, hex="", n_bits=len(bits))])
+    good = [seg(0, 1499.9, "1100" * 15 + sync + "0101"), seg(1, 1500.2, sync)]
+    assert U.judge(rule, good, [])["ok"] and U.summarise(good)["summary"] == "DQPSK, 1500.05 kbaud"
+    assert not U.judge(rule, [seg(0, 1500, "10" * 60), seg(1, 1152, sync)], [])["ok"]
