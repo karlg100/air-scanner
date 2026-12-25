@@ -95,7 +95,9 @@ def analyse(stretches, ref, fs, fc, lo, hi, meta, info):
     B, where = [], []             # where: (stretch, first sample of the piece to look at)
     for i, (at, iq) in enumerate(stretches):
         for a, n, db, mhz in bursts_in(cplx(iq) - dc, fs, fc, lo, hi, noise): B.append((at + a, n, db, mhz)); where.append((i, a // (MAX_PIECE // 2) * (MAX_PIECE // 2)))
-    K = kinds(B, fs)
+    full = info.get("full_from")                 # from here on bursts are cut up and missing: they'd pass for kinds of their own
+    good = B if full is None else [b for b in B if b[0] + b[1] < full]
+    K = kinds(good, fs)
     # two of every kind, then others evenly through the recording
     pick = {where[i] for k in K[:MAX_LOOKED_AT // 4] for i in k["idx"][:2]}
     rest = sorted(set(where) - pick)
@@ -112,9 +114,11 @@ def analyse(stretches, ref, fs, fc, lo, hi, meta, info):
     if res.get("img_spectrogram"): res["img_spectrogram"]["cap"] = real[res["img_spectrogram"]["cap"]][0]
     for k in K: k.pop("idx")
     total = info["samples"]
+    kept = int(sum(len(q) for _, q in stretches))
     res["recording"] = dict(
-        seconds=round(total / fs, 3), heard_pct=round(100 * (1 - info["lost"] / max(total, 1)), 2), squelch_db=info["squelch_db"],
-        stretches=len(stretches), looked_at=len(real), kept_samples=int(sum(len(q) for _, q in stretches)), ended=info["ended"],
+        seconds=round(total / fs, 3), heard_pct=round(100 * (1 - info["lost"] / max(total, 1)), 2), signal_kept_pct=min(99.9, round(100 * kept / (kept + info["lost"]), 1)) if info["lost"] else 100.0,
+        complete_s=round((total if full is None else full) / fs, 3), squelch_db=info["squelch_db"],
+        stretches=len(stretches), looked_at=len(real), kept_samples=kept, ended=info["ended"],
         bursts=len(B), kinds=K[:12],
         times=dict(columns=["ms", "us long", "dB over noise", "MHz"], rows=[[round(at / fs * 1e3, 3), round(n / fs * 1e6, 1), db, mhz] for at, n, db, mhz in B[:MAX_LISTED]]))
     res.update(captures=len(stretches), active_captures=len({i for i, _ in where}), analyse_s=round(time.time() - t0, 1))
@@ -123,7 +127,9 @@ def analyse(stretches, ref, fs, fc, lo, hi, meta, info):
 
 def write_sigmf(base, stretches, fs, fc, meta, info):
     """All stretches as SigMF ci8, one capture segment each; core:global_index is its place in the recording."""
-    segs = []; pos = 0
+    segs = []; pos = 0; full = info.get("full_from")
+    how = "recorded without gaps" if not info["lost"] else f"recorded, {info['lost']} samples lost" + \
+        (f", nearly all of them after the first {full / fs:.3f} s, when the receiver's memory was full" if full is not None else "")
     with open(base + ".sigmf-data", "wb") as f:
         for at, iq in stretches:
             f.write(iq.tobytes()); ts = meta["ts"] + at / fs
@@ -132,10 +138,10 @@ def write_sigmf(base, stretches, fs, fc, meta, info):
             pos += len(iq)
     m = {"global": {"core:datatype": "ci8", "core:sample_rate": fs, "core:version": "1.0.0", "core:hw": meta.get("hw", "ESP-SDR"),
                     "core:recorder": "ESP Air Scanner",
-                    "core:description": f"{meta.get('lo')}-{meta.get('hi')} MHz, {info['samples'] / fs:.3f} s recorded without gaps; silence left out "
+                    "core:description": f"{meta.get('lo')}-{meta.get('hi')} MHz, {info['samples'] / fs:.3f} s {how}; silence left out "
                                         f"({len(stretches)} stretches at least {info['squelch_db']:g} dB over the noise; core:global_index is a stretch's "
                                         f"first sample in the recording)" if info["squelch_db"] else
-                                        f"{meta.get('lo')}-{meta.get('hi')} MHz, {info['samples'] / fs:.3f} s recorded",
+                                        f"{meta.get('lo')}-{meta.get('hi')} MHz, {info['samples'] / fs:.3f} s {how}",
                     "airscan:gain": meta.get("gain"), "airscan:analog_bw_mhz": meta.get("bw"), "airscan:samples_lost": info["lost"]},
          "captures": segs, "annotations": []}
     with open(base + ".sigmf-meta", "w") as f: json.dump(m, f)

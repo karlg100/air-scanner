@@ -12,12 +12,12 @@ FS = 8e6
 
 class Port:
     """The serial port of a board that answers REC with `frames` [(index, int8 pairs as sent: I, -Q)]."""
-    def __init__(self, frames, status="ok", junk=b"", drop=()):
+    def __init__(self, frames, status="ok", junk=b"", drop=(), lost=lambda q: 0):
         self.sent = b""; words = lambda b: int(np.frombuffer(b, "<u4").sum(dtype=np.uint64)) & 0xffffffff
         s = b'REC {"mhz":5731,"hz":8000000,"ms":50,"squelch_db":6.0,"floor_dbfs":-43.0,"dc":[0,0],"fifo":100}\n' + junk
         for q, (at, iq) in enumerate(frames):
             b = iq.tobytes()
-            if q not in drop: s += struct.pack("<4sIQHBBIII", b"IQR1", q, at, len(iq), 65, 0, words(b), 0, 0) + b
+            if q not in drop: s += struct.pack("<4sIQHBBIII", b"IQR1", q, at, len(iq), 65, 0, words(b), lost(q), 0) + b
         self.data = s + b"RECEND " + json.dumps(dict(status=status, detail=0, samples=400000, us=50000, kept=sum(len(q) for _, q in frames), lost=64, unfinished=0)).encode() + b"\n"
     in_waiting = property(lambda self: min(len(self.data), 777))
     def write(self, b): self.sent += b
@@ -42,6 +42,8 @@ def test_the_receiver_stops_at_the_size_limit_and_reports_what_was_lost():
     assert info["ended"] == "size limit" and rx.d.s.sent.endswith(b"\n\n") and info["lost"] == 64 and info["fs"] == 8e6 and fr[0][1].dtype == np.int8
     rx.d.s = Port([(k * 128, np.zeros((128, 2), np.int8)) for k in range(9)], drop={4})
     assert esp_sdr.EspSdrReceiver.record(rx, 4, 0.05)[1]["lost"] == 64 + 128             # a frame that never arrived counts too
+    rx.d.s = Port([(k * 1000, np.zeros((128, 2), np.int8)) for k in range(9)], lost=lambda q: 30000 * (q >= 5) + 64 * (q == 2))
+    assert info["full_from"] is None and esp_sdr.EspSdrReceiver.record(rx, 4, 0.05)[1]["full_from"] == 4128
     with pytest.raises(ValueError): esp_sdr.EspSdrReceiver.record(rx, 0, 1)
 
 
@@ -73,8 +75,10 @@ def test_a_link_is_taken_apart_into_its_kinds_of_burst():
     assert all(abs(k["every_ms"] - 9.04) < 0.002 and k["on_time_pct"] == 100 for k in K)
     assert max(ex["cap"] for g in r["groups"] for ex in g["examples"]) > iqrec.MAX_LOOKED_AT      # numbered as in the file
     json.dumps(r, default=str)
+    half = iqrec.analyse(S, ref, FS, 5731.0, 5728.2, 5734.3, dict(ts=1e9), dict(info, lost=len(S) * 960, full_from=int(0.25 * FS)))["recording"]
+    assert half["complete_s"] == 0.25 and sum(k["count"] for k in half["kinds"]) == sum(at + len(x) < 0.25 * FS + 200 for at, x in S) and half["bursts"] == len(S) and 45 < half["signal_kept_pct"] < 55
     none = iqrec.analyse([], ref, FS, 5731.0, 5728.2, 5734.3, dict(ts=1e9), info)
-    assert none["recording"]["bursts"] == 0 and none["verdict"] is None
+    assert none["recording"]["bursts"] == 0 and none["recording"]["signal_kept_pct"] == 100 and none["verdict"] is None
 
 
 def test_a_burst_late_in_a_long_stretch_is_looked_at():

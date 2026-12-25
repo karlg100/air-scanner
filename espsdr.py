@@ -147,7 +147,8 @@ REC_HEADER = struct.Struct("<4sIQHBBIII")          # magic, seq, index, samples,
 def rec_run(dev, ms, rate_code, squelch_db=0, on_frame=None, stall=8, raw=False):
     """Record `ms` milliseconds (0 = until on_frame returns False) without gaps. squelch_db: keep only what is that far above
     the noise floor, with a few microseconds either side; 0 keeps everything, which fills the board's 8 MB in about 4.2
-    million samples. Returns (start info, frames, end info); a frame is (first sample number, complex64 samples, flags).
+    million samples. Returns (start info, frames, end info); a frame is (first sample number, complex64 samples,
+    flags, samples lost before it).
     With on_frame, frames are passed to it as they arrive and not collected. raw: samples as int8 I, Q pairs (n x 2)."""
     import json
     dev.s.write(f"REC {ms} {rate_code} {int(round(squelch_db * 10))}\n".encode())
@@ -172,7 +173,7 @@ def rec_run(dev, ms, rate_code, squelch_db=0, on_frame=None, stall=8, raw=False)
                 a = _np.frombuffer(data, _np.int8)
                 if raw: a = a.reshape(-1, 2).copy(); a[:, 1] = -_np.maximum(a[:, 1], -127)          # the board sends I, -Q
                 else: a = a.astype(_np.float32); a = (a[0::2] - 1j * a[1::2]).astype(_np.complex64)
-                fr = (idx, a, flags)
+                fr = (idx, a, flags, lost)
                 if on_frame is None: frames.append(fr)
                 elif on_frame(fr) is False and not stopped: dev.s.write(b"\n"); stopped = True
             elif buf[at:at + 6] == b"RECEND":
@@ -190,7 +191,7 @@ def rec_run(dev, ms, rate_code, squelch_db=0, on_frame=None, stall=8, raw=False)
 def rec_join(frames):
     """Merge frames that touch into (first sample number, samples) stretches."""
     out = []
-    for idx, x, _ in frames:
+    for idx, x, *_ in frames:
         if out and out[-1][0] + out[-1][2] == idx: out[-1][1].append(x); out[-1][2] += len(x)
         else: out.append([idx, [x], len(x)])
     return [(i, _np.concatenate(xs)) for i, xs, _ in out]

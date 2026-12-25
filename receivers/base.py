@@ -190,7 +190,8 @@ class Receiver:
         """Only with the feature "gapfree": listen without a break for `seconds` at rate code `rate`, where it's tuned, and keep what
         is squelch_db over the noise (0 keeps everything, as long as the receiver's memory lasts). keep_going() is asked now and
         then; False ends it. Returns (stretches, info): a stretch is (first sample number, int8 array n x 2 of I and Q), info has
-        fs, ts (unix time of sample 0), samples (recorded, silence included), lost (of those) and ended ("" or why it ended early)."""
+        fs, ts (unix time of sample 0), samples (recorded, silence included), lost (of those), ended ("" or why it ended early) and
+        full_from (the sample from which much was lost, because there was more signal than the receiver can pass on; else None)."""
         raise NotImplementedError
 
     def stream(self, fc, rate, seconds, chunk=65536):
