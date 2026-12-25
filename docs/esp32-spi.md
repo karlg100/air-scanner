@@ -28,17 +28,28 @@ SPI0 isn't used because Adafruit's PiTFT screens need it. Those screens bring pi
 ## Setting up the Pi
 
 1. Add `dtoverlay=spi1-1cs,cs0_pin=16` to `/boot/firmware/config.txt`, under `[all]`.
-2. Allow whole blocks: `echo 'options spidev bufsiz=16384' | sudo tee /etc/modprobe.d/airscan-spi.conf`.
-3. Restart the Pi. `/dev/spidev1.0` appears. The scanner's user needs the groups `spi` and `gpio`.
+2. Restart the Pi. `/dev/spidev1.0` appears. The scanner's user needs the groups `spi` and `gpio`.
 
 The board needs a firmware whose `CAPS` lists `SPI`. When the scanner opens the board it sends itself known data and picks the fastest
 clock without errors, 33 MHz at most (50 MHz passed short tests, but damaged recordings). The receiver's details then show it behind "Link". Errors in a recording lower the clock by
 one step. Below the lowest one, or when a recording over SPI breaks off, recordings go back to USB until the board is opened again. `tools/record_test.py PORT --steps spi` measures every clock.
 
+Measured on a Pi 5 with a XIAO ESP32-C5:
+
+| | USB | SPI at 33 MHz |
+| --- | --- | --- |
+| Data | about 1 MB/s | 3.9 MB/s, 16 MiB without an error |
+| Everything, 4 MS/s, 4-bit samples | not kept up with | 10 seconds complete, with half of the board's memory used |
+| Everything, 4 MS/s, 8-bit samples | not kept up with | about 80% of 3 seconds |
+| Only signals, 8 MS/s, 8-bit samples | fills the memory in about 2 seconds on a busy link | 10 seconds of a wireless speaker link complete, almost no memory used |
+
+The fetching needs a processor core that isn't busy. With the whole program tied to one core, the 4-bit recording lost 5%.
+
 ## How it works
 
 The board can't start a transfer, so it changes the level of its ready line for every block that waits. The Pi counts edges and clocks
-16,384 bytes for each, in SPI mode 0:
+16,384 bytes for each. The board works in SPI mode 0. The Pi reads in mode 1, half a clock later, because the board's answer comes too late
+for mode 0 above 25 MHz:
 
 | Offset | Bytes | Field (little-endian) |
 | --- | --- | --- |
