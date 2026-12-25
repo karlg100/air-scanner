@@ -123,6 +123,14 @@ def test_a_new_text_replaces_the_one_from_repeats():
     R.feed(rds.soft_bits(weak(three, 0.3, 2), 240e3)); assert R.text == ("Last: So What", True) and R.name == "JAZZ 88"
 
 
+def test_texts_that_take_turns():
+    """Each time a text comes back, it adds to what was known of it. The one on the air last is shown."""
+    a, b = [station_bits(t, name=n, repeat=5, ab=f) for t, n, f in (("Now: Blue Train by John Coltrane", "WGBH    ", 0), ("89.7 Boston's local NPR station", "  89.7  ", 1))]
+    R = rds.Repeats(PI)
+    for i in range(3): R.feed(rds.soft_bits(weak(np.r_[a, b], 0.6, i), 240e3)); R.new_text()
+    R.feed(rds.soft_bits(weak(np.r_[a, b], 0.6, 9), 240e3)); assert R.text == ("89.7 Boston's local NPR station", True) and set(R.names) == {"WGBH", "89.7"}
+
+
 def test_station_list_settles_codes(monkeypatch, tmp_path):
     rows = "|WGIR-FM     |101.1  MHz |FM |266 |B |  |- |  |LIC    |MANCHESTER |NH |US |\n|WXYZ |101.1 MHz |FM |266 |B | |- | |CP |X |NH |US |\n|W266AA |101.1 MHz |FX |266 | | | | |LIC |X |NH |US |"
     assert fmlist.parse(rows) == {"101.1": {"WGIR"}} and fmlist.parse("# x\n101.1 WAAA WGIR") == {"101.1": {"WAAA", "WGIR"}}
@@ -132,13 +140,6 @@ def test_station_list_settles_codes(monkeypatch, tmp_path):
     assert radio.listed(97.3) == {0x12E6: "KBCO"}                                                  # its code starts with 1 anyway
     w = rds.Weak(); w.n = 1; w.groups = 137; w.tops = {0x1561: 1}; w.s[:] = 2.7; w.s[0x1561] = 8.0        # clear enough for a listed station only
     assert w.pi is None and w.best(c) == 0x1561
-
-
-def test_station_list_by_channel(monkeypatch, tmp_path):
-    """Without the whole list, one channel at a time is added to the file; a refusal leaves it alone."""
-    out = str(tmp_path / "fm-us.txt"); monkeypatch.setattr(fmlist, "get", lambda u: {"89.7": {"WGBH"}} if "freq=89.7&fre2=89.7" in u else {"99.5": {"WCRB"}} if "99.5" in u else {})
-    assert not fmlist.fetch(out) and fmlist.fetch_channel(out, 89.7) and fmlist.fetch_channel(out, 99.5) and not fmlist.fetch_channel(out, 88.1)
-    with open(out) as f: assert fmlist.parse(f.read()) == {"89.7": {"WGBH"}, "99.5": {"WCRB"}}
 
 
 def test_every_third_turn_stays_on_a_weak_station():

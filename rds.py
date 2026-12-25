@@ -305,26 +305,44 @@ class Repeats:
     STEP = 0.94                                            # how often the next piece is the one after the last
     FLIP = 6                                               # this many groups must speak for a new text
     LOOK = 17                                              # groups (1.5 s) that are taken to show one name; many stations change it all the time
+    NAME, TEXT = (("D", True),), (("C", False), ("D", True))       # where two characters are, and whether the block is known by how it ends
     SAME = 5.0                                             # head start (as a log likelihood) of "the same name again" over "another one"
 
     def __init__(self, pi):
-        self.pi = pi; self.prior = np.full(1024, 1 / 1024.0); self.pty = None; self.shown = []; self.new_text()
+        self.pi = pi; self.prior = np.full(1024, 1 / 1024.0); self.pty = None; self.shown = []; self.texts = []; self.new_text()
 
     def new_text(self):
-        """Forget the text (a later recording may find another one), and names that were only shown in passing."""
-        self.shown = self.shown[:1]
-        self.ab = None; self.texts = np.zeros((16, 2, 27)); self.text_w = np.zeros((16, 2, 2))        # A/B flag; piece, half of it
+        """Some time went by: the next recording may find another text. (One seen before is recognised.)"""
+        self.ab = None; self.now = None
 
     def _flag(self, a, b):
-        """Stations flip the A/B flag with a new text. From how likely each group is text under A and under B: the first group
-        of the text now on the air (0 when it didn't change). A new text starts from nothing, so the old one can't outlive it."""
-        s = np.r_[0, np.cumsum(b - a)]; d = 2 * s - s[-1]                      # d[g]: A before group g and B from there on; -d[g] the other way round
-        g = int(np.argmax(np.abs(d))); now = int(s[-1] > 0)
-        if abs(d[g]) - abs(s[-1]) > self.FLIP: now, first = int(d[g] < 0), g
-        else: first = 0
-        if not first and self.ab is not None and now != self.ab and abs(s[-1]) < self.FLIP: now = self.ab        # too little to tell
-        if first or self.ab not in (None, now): self.new_text()
-        self.ab = now; return first
+        """Stations flip the A/B flag with a new text. From how likely each group is text under A and under B: [(flag, from
+        group, to group)], two of them when it flipped, else one."""
+        s = np.r_[0, np.cumsum(b - a)]; d = 2 * s - s[-1]; G = len(a)            # d[g]: A before group g and B from there on; -d[g] the other way round
+        g = int(np.argmax(np.abs(d)))
+        if abs(d[g]) - abs(s[-1]) > self.FLIP: return [(int(d[g] > 0), 0, g), (int(d[g] < 0), g, G)]
+        return [(self.ab if self.ab is not None and abs(s[-1]) < self.FLIP else int(s[-1] > 0), 0, G)]                 # too little to tell: as before
+
+    def _text(self, ab, e):
+        """Add what one stretch without a flip says of the text to the same text's earlier ones."""
+        e["l"] = self._said(e["v"], self.TEXT); o = self.now if ab == self.ab else None; self.ab = ab
+        if o is None or not self._join(e, [o], -self.SAME, self.TEXT): self.texts.append(e); self.now = e
+        if self._join(self.now, others := [o for o in self.texts if o is not self.now], self.SAME, self.TEXT): self.texts = others; self.now = self.last
+        self.texts = [o for o in self.texts if o is not self.now][-7:] + [self.now]
+
+    @staticmethod
+    def _said(v, how):
+        """How much better the best two characters per piece explain these sums than chance does (log likelihood)."""
+        out = 0.0
+        for i, (off, end) in enumerate(how):
+            C = _codes(off)[_PAIRS]; C = C * C[:, -1:] if end else C; out += float((_lse(v[i::len(how)] @ C.T) - np.log(len(C))).sum())
+        return out
+
+    def _join(self, e, among, least, how):
+        """Add e to the one of `among` that shows the same, if one explanation for both is better than two by `least`."""
+        g = [self._said(e["v"] + o["v"], how) - e["l"] - o["l"] for o in among]; i = int(np.argmax(g)) if g else 0
+        if not g or g[i] < least: return False
+        o = self.last = among[i]; o["v"] += e["v"]; o["w"] += e["w"]; o["n"] += e["n"]; o["l"] = self._said(o["v"], how); return True
 
     def feed(self, soft):
         r = _even(soft); a = _codes()[self.pi]; n = (len(r) - 130) // 104
@@ -340,23 +358,19 @@ class Repeats:
         L = xb @ _codes("B")[W].T; L -= L.max(1, keepdims=True)
         P = self._pieces(L); ty, low = _TYPE[W], _LOW[W]; u = P * _codes("B")[W, -1] * up_b[:, None]
         w = np.stack([P[:, (ty >> 1 == 0) & (low & 3 == j)].sum(1) for j in range(4)]) * up_end; self._shown(k * w, X[:, 78:105])
-        g = self._flag(*(P[:, (ty == 4) & (low >> 4 == ab)].sum(1) for ab in (0, 1))); c = [(ty == 4) & (low == (self.ab << 4 | j)) for j in range(16)]
-        self._add(self.texts[:, 0], self.text_w[:, 0], slice(None), k * np.stack([u[g:, q].sum(1) for q in c]), X[g:, 52:79])
-        self._add(self.texts[:, 1], self.text_w[:, 1], slice(None), k * np.stack([P[g:, q].sum(1) for q in c]) * up_end[g:], X[g:, 78:105])
+        for ab, g, h in self._flag(*(P[:, (ty == 4) & (low >> 4 == ab)].sum(1) for ab in (0, 1))):
+            c = [(ty == 4) & (low == (ab << 4 | j)) for j in range(16)]; e = dict(v=np.zeros((32, 27)), w=np.zeros((32, 2)), n=1)       # C and D of piece 0, of piece 1, ...
+            self._add(e["v"], e["w"], slice(0, 32, 2), k * np.stack([u[g:h, q].sum(1) for q in c]), X[g:h, 52:79])
+            self._add(e["v"], e["w"], slice(1, 32, 2), k * np.stack([P[g:h, q].sum(1) for q in c]) * up_end[g:h], X[g:h, 78:105]); self._text(ab, e)
         self.k = k; return self
 
     def _shown(self, w, x):
         """Sort short looks at the name by what they show: two belong together when one name explains both better than two do."""
-        C = _codes("D")[_PAIRS]; C = C * C[:, -1:]; said = lambda v: float((_lse(v @ C.T) - np.log(len(C))).sum())
-        def join(e, among):
-            g = [said(e["v"] + o["v"]) - e["l"] - o["l"] for o in among]; i = int(np.argmax(g)) if g else 0
-            if not g or g[i] < -self.SAME: return False
-            o = among[i]; o["v"] += e["v"]; o["w"] += e["w"]; o["n"] += e["n"]; o["l"] = said(o["v"]); return True
         for a in range(0, w.shape[1] - self.LOOK // 2, self.LOOK):
-            e = dict(v=np.zeros((4, 27)), w=np.zeros((4, 2)), n=1); self._add(e["v"], e["w"], slice(None), w[:, a:a + self.LOOK], x[a:a + self.LOOK]); e["l"] = said(e["v"])
-            if not join(e, self.shown): self.shown.append(e)
+            e = dict(v=np.zeros((4, 27)), w=np.zeros((4, 2)), n=1); self._add(e["v"], e["w"], slice(None), w[:, a:a + self.LOOK], x[a:a + self.LOOK]); e["l"] = self._said(e["v"], self.NAME)
+            if not self._join(e, self.shown, -self.SAME, self.NAME): self.shown.append(e)
         for e in sorted(self.shown, key=lambda e: e["n"]):
-            if join(e, [o for o in self.shown if o is not e]): self.shown = [o for o in self.shown if o is not e]
+            if self._join(e, [o for o in self.shown if o is not e], -self.SAME, self.NAME): self.shown = [o for o in self.shown if o is not e]
         self.shown = sorted(self.shown, key=lambda e: -e["n"])[:16]
 
     def _add(self, v, s, at, w, x):
@@ -404,7 +418,8 @@ class Repeats:
     @property
     def text(self):
         """(text, whole?) with an ellipsis for what's missing, or None while less than half of it is known."""
-        p = [self._two(self.texts[j, h], self.text_w[j, h], "CD"[h], bool(h)) for j in range(16) for h in (0, 1)]
+        if self.now is None: return None
+        p = [self._two(self.now["v"][j], self.now["w"][j], *self.TEXT[j % 2]) for j in range(32)]
         end = next((i for i, x in enumerate(p) if x and "\r" in x), 31); p = p[:end + 1]; n = sum(x is not None for x in p)
         if n < max(2, 0.5 * len(p)): return None
         t = "".join(x if x is not None else "\0" for x in p).split("\r")[0].rstrip(); out = "".join("\0" if x == "\0" else x for x in t)
