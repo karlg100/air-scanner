@@ -85,12 +85,19 @@ def test_a_link_is_taken_apart_into_its_kinds_of_burst():
     want = sorted((ch, us) for ch in (5730.35, 5732.35) for us in (88, 99)); got = sorted((round(k["center_mhz"] - 0.35) + 0.35, k["dur_us"]) for k in K)
     assert len(got) == 4 and all(abs(g[0] - w[0]) < 0.01 and abs(g[1] - w[1]) < 1.5 for g, w in zip(got, want)), K
     assert all(abs(k["every_ms"] - 9.04) < 0.002 and k["on_time_pct"] == 100 for k in K)
-    assert max(ex["cap"] for g in r["groups"] for ex in g["examples"]) > iqrec.MAX_LOOKED_AT      # numbered as in the file
+    assert max(p["i"] for p in r["per_capture"]) > iqrec.MAX_LOOKED_AT      # numbered as in the file
     json.dumps(r, default=str)
     half = iqrec.analyse(S, ref, FS, 5731.0, 5728.2, 5734.3, dict(ts=1e9), dict(info, lost=len(S) * 960, full_from=int(0.25 * FS)))["recording"]
     assert half["complete_s"] == 0.25 and sum(k["count"] for k in half["kinds"]) == sum(at + len(x) < 0.25 * FS + 200 for at, x in S) and half["bursts"] == len(S) and 45 < half["signal_kept_pct"] < 55
     none = iqrec.analyse([], ref, FS, 5731.0, 5728.2, 5734.3, dict(ts=1e9), info)
     assert none["recording"]["bursts"] == 0 and none["recording"]["signal_kept_pct"] == 100 and none["verdict"] is None
+
+
+def test_a_drifting_dc_offset_makes_no_bursts():
+    S, ref = link(); n = len(S)
+    S = [(at, np.clip(x + np.round([12 * i / n, -8 * i / n]).astype(int), -127, 127).astype(np.int8)) for i, (at, x) in enumerate(S)]       # noise: 2 a component
+    r = iqrec.analyse(S, ref, FS, 5731.0, 5728.2, 5734.3, dict(ts=1e9), dict(samples=int(0.5 * FS), lost=0, squelch_db=6, ended=""))["recording"]
+    assert r["bursts"] == n and len(r["kinds"]) == 4, r["kinds"]
 
 
 def test_a_burst_late_in_a_long_stretch_is_looked_at():

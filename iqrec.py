@@ -30,6 +30,17 @@ def cplx(iq):
     return iq[:, 0].astype(np.float32) + 1j * iq[:, 1].astype(np.float32)
 
 
+def dc_of(stretches, first):
+    """The DC offset (the LO's leakage) in each stretch. It wanders by about as much as the noise all the time, so `first`,
+    from before the recording, isn't enough: what isn't removed looks like weak bursts at the tuned frequency. A stretch begins with 128
+    samples of quiet that the board keeps before a burst; the median over neighbours skips the ones that don't."""
+    if len(stretches) < 9: return np.full(len(stretches), first, np.complex64)
+    head = np.array([cplx(iq[:112]).mean() for _, iq in stretches]); n = 15
+    p = np.concatenate([head[n:0:-1] if len(head) > n else np.repeat(head[:1], n), head, head[-2:-n - 2:-1] if len(head) > n + 1 else np.repeat(head[-1:], n)])
+    w = np.lib.stride_tricks.sliding_window_view(p, 2 * n + 1)
+    return (np.median(w.real, 1) + 1j * np.median(w.imag, 1)).astype(np.complex64)
+
+
 def bursts_in(x, fs, fc, lo, hi, noise):
     """Bursts of the selection in one stretch: (first sample, length, level over the noise in dB, centre MHz). A strong burst's
     edges are taken at a quarter of its power, and the filter's ringing beside it isn't a burst."""
@@ -92,9 +103,10 @@ def analyse(stretches, ref, fs, fc, lo, hi, meta, info):
     """The result for the page and MCP: iqanalyse's, for a sample of the stretches, plus `recording`."""
     t0 = time.time()
     dc = complex(cplx(ref).mean()); _, ps, _ = iqanalyse.select(cplx(ref) - dc, fs, fc, lo, hi); noise = float(np.percentile(ps, 20))
+    D = dc_of(stretches, dc)
     B, where = [], []             # where: (stretch, first sample of the piece to look at)
     for i, (at, iq) in enumerate(stretches):
-        for a, n, db, mhz in bursts_in(cplx(iq) - dc, fs, fc, lo, hi, noise): B.append((at + a, n, db, mhz)); where.append((i, a // (MAX_PIECE // 2) * (MAX_PIECE // 2)))
+        for a, n, db, mhz in bursts_in(cplx(iq) - D[i], fs, fc, lo, hi, noise): B.append((at + a, n, db, mhz)); where.append((i, a // (MAX_PIECE // 2) * (MAX_PIECE // 2)))
     full = info.get("full_from")                 # from here on bursts are cut up and missing: they'd pass for kinds of their own
     good = B if full is None else [b for b in B if b[0] + b[1] < full]
     K = kinds(good, fs)
@@ -103,7 +115,7 @@ def analyse(stretches, ref, fs, fc, lo, hi, meta, info):
     rest = sorted(set(where) - pick)
     pick |= {rest[int(j)] for j in np.linspace(0, len(rest) - 1, min(len(rest), MAX_LOOKED_AT - len(pick)))} if rest else set()
     real = sorted(pick)
-    caps = [dict(x=cplx(stretches[i][1][o:o + MAX_PIECE]), ts=meta["ts"] + (stretches[i][0] + o) / fs, noise=noise, dc=dc) for i, o in real]
+    caps = [dict(x=cplx(stretches[i][1][o:o + MAX_PIECE]), ts=meta["ts"] + (stretches[i][0] + o) / fs, noise=noise, dc=complex(D[i])) for i, o in real]
     res = iqanalyse.analyse(caps, fs, fc, lo, hi, meta)
     # the analysis numbered what it was given; the files hold every stretch
     for g in res["groups"]:
