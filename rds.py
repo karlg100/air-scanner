@@ -237,8 +237,8 @@ class Carrier:
         n = np.arange(self.n, self.n + len(m)); self.n += len(m); w = lambda hz: np.exp(-2j * np.pi * ((hz / self.fs * n) % 1.0))
         k = len(m) // self.D; self.p.append((m[:k * self.D] * w(19000.0)[:k * self.D]).reshape(k, self.D).mean(1)); self.y.append(self.lp((m * w(57000.0)).astype(np.complex64)).astype(np.complex64))
 
-    def bits(self):
-        """None without a steady pilot."""
+    def bits(self, listed=()):
+        """None without a steady pilot. `listed`: the PI codes this channel's stations have, to find a very weak one's offset with."""
         if len(self.rest): self._block(self.rest); self.rest = self.rest[:0]
         fs, D, D2 = self.fs, self.D, self.D2; p = np.concatenate(self.p) if self.p else np.zeros(0); k = len(p); f1 = fs / D
         if k < 2000: return None
@@ -251,23 +251,39 @@ class Carrier:
             q = ph + 2 * np.pi * df / 3 * ty; z = y * np.exp(-3j * q); cyc = 19000.0 * ty + q / (2 * np.pi); c = np.arange(np.ceil(cyc[0]), cyc[-1])
             u = FIR(Bits(fs).h)((np.interp(c, cyc, z.real) + 1j * np.interp(c, cyc, z.imag)).astype(np.complex64))
             d = u[:-SPB // 2] - u[SPB // 2:]; return d[:len(d) - len(d) % SPB].reshape(-1, SPB)
-        d = halves(0.0); self.off = _offset(d)
+        d = halves(0.0); self.off = _offset(d, listed)
         if self.off: d = halves(self.off)
         s2 = (d ** 2).sum(0); o = int(np.argmax(np.abs(s2))); return (d[:, o] * np.exp(-0.5j * np.angle(s2[o]))).real
 
 
-def _offset(d, span=6.0, floor=9.0):
+def _offset(d, listed=(), span=6.0, clear=9.0, lines=12):
     """How far the data's carrier is from three times the pilot, in Hz: some stations' encoders run on a clock of their own (WBGB +2.5 Hz,
     WCRB -0.8 Hz), and the bit clock is off with it. Squared, the data leaves a line at twice the offset, and what the bit clock adds
-    lies k/48 of the offset beside it. 0 when no line stands out."""
-    n = len(d); N = 1 << int(np.ceil(np.log2(8 * n))); df = np.arange(-span, span, BITRATE / N / 2); lines = []
+    lies k/48 of the offset beside it. Where no line stands out, the strongest ones are tried with the codes of the `listed` stations.
+    0 when that shows nothing either."""
+    n = len(d); N = 1 << int(np.ceil(np.log2(8 * n))); df = np.arange(-span, span, BITRATE / N / 2); F = []
     e = np.fft.fft(d ** 2, axis=1)
-    for k in (0, 1, -1): F = np.fft.fft(e[:, k], N); lines.append(F[np.round((2 + k / 48) * df * N / BITRATE).astype(int) % N])
-    turn = np.exp(2j * np.pi * np.arange(SPB) / SPB)[:, None]; p = (np.abs(lines[0] + lines[1] * turn + lines[2] / turn) ** 2).max(0)
-    i = int(np.argmax(p)); return float(df[i]) if p[i] > floor * np.median(p) else 0.0
+    for k in (0, 1, -1): F.append(np.fft.fft(e[:, k], N)[np.round((2 + k / 48) * df * N / BITRATE).astype(int) % N])
+    turn = np.exp(2j * np.pi * np.arange(SPB) / SPB)[:, None]; p = (np.abs(F[0] + F[1] * turn + F[2] / turn) ** 2).max(0)
+    i = int(np.argmax(p))
+    if p[i] > clear * np.median(p): return float(df[i])
+    if not len(listed) or n < 104 * 20: return 0.0
+    tried = [(_listed_score(d, 0.0, listed), 0.0)]
+    for _ in range(lines): i = int(np.argmax(p)); f = float(df[i]); tried.append((_listed_score(d, f, listed), f)); p[np.abs(df - f) < BITRATE / n] = 0
+    s, f = max(tried); return f if s > 8.5 else 0.0                     # (noise reaches about 6)
 
 
-def soft_bits(mpx, fs): return Carrier(fs).feed(mpx).bits()
+def _listed_score(d, df, listed):
+    """What the best of these codes would score (see Weak) with the data at this offset. Takes the nearest of the 16 values per bit, so
+    it's quick and only a little worse than resampling."""
+    t = np.arange(len(d) - 2) + 1; z = d.ravel(); shift = np.round(-SPB * df / 48 / BITRATE * t).astype(int); turn = np.exp(-2j * np.pi * df / BITRATE * t)
+    v = [z[np.clip(t * SPB + o + shift, 0, len(z) - 1)] * turn for o in range(SPB)]; s2 = [np.sum(x ** 2) for x in v]; o = int(np.argmax(np.abs(s2)))
+    r = _even((v[o] * np.exp(-0.5j * np.angle(s2[o]))).real); n = (len(r) - 130) // 104; i = np.arange(n)[:, None] * 104 + np.arange(27); C = _codes()[list(listed)]; best = -np.inf
+    for o in range(104): X = r[o + i]; best = max(best, float(np.einsum("ij,ij->i", C @ (X.T @ X), C).max()))
+    return (best / 27 - n) / np.sqrt(2 * n)
+
+
+def soft_bits(mpx, fs, listed=()): return Carrier(fs).feed(mpx).bits(listed)
 
 
 def _even(r):

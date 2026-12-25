@@ -82,6 +82,10 @@ def test_weak_station_with_a_clock_of_its_own():
     for off in (2.5, -0.76, 0.0):
         z = rds.Channelizer(240e3, {0: (0, 240e3, radio.WEAK_HALF, 15e3)}).feed(fm_station(bits, ppm=30, noise=0.8, off=off))[0]
         c = rds.Carrier(240e3).feed(rds.Discriminator(240e3)(z)); w = rds.Weak().add(c.bits()); assert abs(c.off - off) < 0.01 and w.pi == PI
+    z = rds.Channelizer(240e3, {0: (0, 240e3, radio.WEAK_HALF, 15e3)}).feed(fm_station(bits, ppm=30, noise=1.05, seed=106, off=2.5))[0]
+    m = rds.Discriminator(240e3)(z); calls = {PI: "WABC", 0x1234: "KXYZ"}                                  # too weak for that: with the channel's codes
+    assert rds.Weak().add(rds.soft_bits(m, 240e3, calls)).best(calls) == PI
+    n = np.random.default_rng(7).standard_normal((40000, 16, 2)); assert rds._offset(n[..., 0] + 1j * n[..., 1], calls) == 0
 
 
 def test_weak_reader_stays_silent_on_noise():

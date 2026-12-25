@@ -121,7 +121,7 @@ def listen(rx, band, seconds, state=None):
         fs, code = near[0]; fc = rx.tune(round(c + LONG_OFF / 1e6, 3)); rx.capture_iq(None, code, 4096); L = state["long"][f"{c:.1f}"]; L["gain"] = set_level(rx, code, L.get("gain", 30))
         if hush := getattr(rx, "hush", None): hush(LONG_S + 5)                   # the scanner had the screen stand still for `seconds` only
         t0 = time.time(); one = record(rx, code, LONG_S, MIN_S, Narrow(fs, (c - fc) * 1e6))
-        return one and dict(one=c, soft=one.car.bits(), db=rds.pilot_db(one.first, FS_RDS), secs=one.n / FS_RDS, ts=t0)
+        return one and dict(one=c, soft=one.car.bits(listed(c)), db=rds.pilot_db(one.first, FS_RDS), secs=one.n / FS_RDS, ts=t0)
     fs, code = rates[0]; fc_want, chans = next_window(state)
     e = state["windows"].setdefault(f"{fc_want:g}", {}); e["ts"] = time.time()
     fc = rx.tune(fc_want); rx.capture_iq(None, code, 4096)                      # (sets the rate, so the level is measured as recorded)
@@ -243,7 +243,7 @@ def decode(cap, state):
                 if c in H: H[c].append(y[("hd", c)])
         for c in on:
             f = R[c].station.fields() if c in R else {}; m = np.concatenate(M.pop(c)) if M[c] else np.zeros(0, np.float32); weak = False
-            if not f.get("pi"): f = weak_fields(c, rds.soft_bits(m, FS_RDS), cap["ts"], len(m) / FS_RDS); weak = bool(f)
+            if not f.get("pi"): f = weak_fields(c, rds.soft_bits(m, FS_RDS, listed(c)), cap["ts"], len(m) / FS_RDS); weak = bool(f)
             hd = hd_decode(np.concatenate(H.pop(c))) if c in H else None
             if f.get("pi") or hd: out.append(item(c, f, hd, on[c], cap["ts"], weak))
         out = [o for o in out if not any(o is not q and o["fields"].get("PI code") and o["fields"]["PI code"] == q["fields"].get("PI code")      # a strong station also
