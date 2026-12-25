@@ -116,7 +116,7 @@ def analyse(stretches, ref, fs, fc, lo, hi, meta, info):
     total = info["samples"]
     kept = int(sum(len(q) for _, q in stretches))
     res["recording"] = dict(
-        seconds=round(total / fs, 3), heard_pct=round(100 * (1 - info["lost"] / max(total, 1)), 2), signal_kept_pct=round(100 * kept / max(kept + info["lost"], 1), 1),
+        seconds=round(total / fs, 3), heard_pct=round(100 * (1 - info["lost"] / max(total, 1)), 2), signal_kept_pct=min(99.9, round(100 * kept / (kept + info["lost"]), 1)) if info["lost"] else 100.0,
         complete_s=round((total if full is None else full) / fs, 3), squelch_db=info["squelch_db"],
         stretches=len(stretches), looked_at=len(real), kept_samples=kept, ended=info["ended"],
         bursts=len(B), kinds=K[:12],

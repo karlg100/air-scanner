@@ -78,7 +78,7 @@ def test_a_link_is_taken_apart_into_its_kinds_of_burst():
     half = iqrec.analyse(S, ref, FS, 5731.0, 5728.2, 5734.3, dict(ts=1e9), dict(info, lost=len(S) * 960, full_from=int(0.25 * FS)))["recording"]
     assert half["complete_s"] == 0.25 and sum(k["count"] for k in half["kinds"]) == sum(at + len(x) < 0.25 * FS + 200 for at, x in S) and half["bursts"] == len(S) and 45 < half["signal_kept_pct"] < 55
     none = iqrec.analyse([], ref, FS, 5731.0, 5728.2, 5734.3, dict(ts=1e9), info)
-    assert none["recording"]["bursts"] == 0 and none["verdict"] is None
+    assert none["recording"]["bursts"] == 0 and none["recording"]["signal_kept_pct"] == 100 and none["verdict"] is None
 
 
 def test_a_burst_late_in_a_long_stretch_is_looked_at():
