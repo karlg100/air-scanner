@@ -305,6 +305,10 @@ class Ctx:
     @property
     def settings(self): return self.w.settings
 
+    def wanted(self):
+        """Is someone waiting for this receiver?"""
+        return self.w.wanted()
+
     def pending(self):
         pool(); return len(_POOL["pending"])
 

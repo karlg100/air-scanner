@@ -267,7 +267,7 @@ def t_ble(a):
 
 
 @tool("list_decoded", "What signals said", "Decoded data from every band, one entry per thing: aircraft (call sign, altitude, speed, position), radio stations "
-      "(call sign, what's playing), lightning, sensors and meters. fields are for reading, data holds raw numbers, line_ts and at say how old a value is.",
+      "(call sign, what's playing), lightning, sensors and meters, and with kind nearby one merged list of Bluetooth and Zigbee devices, connections and networks (data.heard: chip, raw, radio). fields are for reading, data holds raw numbers, line_ts and at say how old a value is.",
       dict(seconds=dict(type="number", description="Window (default 3600)"), kind=dict(type="string", enum=list(decoded.KINDS)), band=BAND,
            id=dict(type="string", description="With kind: how this one thing changed (the songs a station played), newest first"),
            model=dict(type="string", description="With id, for a sensor: its model")))

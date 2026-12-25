@@ -1,12 +1,14 @@
 // Decoded data: what signals said, whatever decoder read them (decoded.py). One kind of card for all of it, on the Decoded
 // page for every band and in the side panel for the band on show. A kind can add its own view above its cards:
+// or lay its cards out its own way: DEC_LIST.nearby = items => html
 //   DEC_VIEW.aircraft = (el, items) => { ... };  DEC_VIEW.aircraft.trail = true;   // trail: ask for where each has been
-const DEC_VIEW = {}, DOPEN = new Set(), DHIST = {};
+const DEC_VIEW = {}, DEC_LIST = {}, DOPEN = new Set(), DHIST = {};
 const DEC_STALE_S = 600;                                     // a song or a reading older than this isn't "now"
 const DEC_NEED = {                                           // what a kind is read from, for when there's nothing of it
   aircraft: {bands: ["adsb"], from: "Aircraft report who and where they are on 1090 MHz."},
   station: {bands: ["fm", "am"], from: "Stations send their name and what's playing along with the sound."},
   sensor: {bands: ["ism433", "ism915", "ism315", "sec345", "ism868"], from: "Weather stations, tyre sensors, doorbells and utility meters talk every minute or so."},
+  nearby: {bands: [], from: "Bluetooth devices advertise themselves about every second; Zigbee and Thread devices talk now and then."},
   lightning: {bands: [], from: "A strike is heard as a click across many frequencies at once."},
 };
 let DEC = null, DQ = {k: store.get("deckind", ""), q: ""}, DSPAN = +store.get("decspan", 3600) || 3600;
@@ -18,11 +20,11 @@ function decCard(e){
   return `<div class="dcard ${e.kind}${open ? " open" : ""}${now - e.last > DEC_STALE_S ? " old" : ""}" data-k="${esc(k)}">
     <button class="dhead" aria-expanded="${open}"><b>${esc(e.title)}${e.confidence !== "decoded" ? ` ${confTag(e.confidence)}` : ""}</b><span class="dago">${agoT(e.last)}</span>
       <span class="dline">${e.line ? (old && e.kind === "station" ? `<i>earlier</i> ` : "") + esc(e.line) : `<span class="mutedc">no details yet</span>`}</span>
-      <span class="dmeta">${fmtMHz(e.freq)}${/^\d/.test(bandOf(e.band)?.short || "") ? "" : " · " + esc(bandOf(e.band)?.short || e.band)} · ${e.n} ${e.kind === "lightning" ? "strike" : "message"}${e.n === 1 ? "" : "s"}</span></button>
+      <span class="dmeta">${fmtMHz(e.freq)}${/^\d/.test(bandOf(e.band)?.short || "") ? "" : " · " + esc(bandOf(e.band)?.short || e.band)} · ${e.data && e.data.heard ? `${esc(e.source)} · ` : ""}${e.n.toLocaleString()} ${e.kind === "lightning" ? "strike" : "message"}${e.n === 1 ? "" : "s"}</span></button>
     ${open ? `<div class="dmore">${F.length ? `<dl>${F.map(([a, v]) => `<dt>${esc(a)}</dt><dd>${esc(decVal(v))}${now - e.at[a] > DEC_STALE_S && now - e.last < DEC_STALE_S ? ` <small>${agoT(e.at[a])}</small>` : ""}</dd>`).join("")}</dl>` : ""}
       ${H && H.length > 1 ? `<h3>${what}</h3><ol class="dhist">${H.slice(0, 12).map(h => `<li><time>${fmtD(h.ts)}</time>${esc(h.line)}</li>`).join("")}</ol>` : ""}
       <div class="dact">${e.kind === "station" ? `<button class="playb" data-play="${e.freq}" data-mode="auto">▶ Listen</button>` : ""}<button class="playb" data-dgo="${esc(e.band)}" data-f="${e.freq}">Show on the waterfall</button></div>
-      <p class="sub">Read by ${esc(e.source)}${e.rssi != null ? `, best ${(+e.rssi).toFixed(1)} dB` : ""}. First ${tstr(e.first)}.</p></div>` : ""}</div>`;
+      <p class="sub">${e.data && e.data.heard ? "" : `Read by ${esc(e.source)}${e.rssi != null ? `, best ${(+e.rssi).toFixed(1)} dB` : ""}. `}First ${tstr(e.first)}.</p></div>` : ""}</div>`;
 }
 // what's there now first, then in an order that stays put from one refresh to the next
 const decSort = L => [...L].sort((a, b) => (nowS() - b.last < DEC_STALE_S) - (nowS() - a.last < DEC_STALE_S) || (nowS() - a.last >= DEC_STALE_S ? b.last - a.last : 0) || (a.kind === "station" ? a.freq - b.freq : a.title.localeCompare(b.title)));
@@ -72,7 +74,7 @@ function renderDecoded(){
     if (k.id === "station" && assignOf("fm") && !S.querySelector("h2 button")) S.querySelector("h2").insertAdjacentHTML("beforeend", ` <button class="playb" data-dread title="Go over the whole FM band now: about 3 minutes, sweeps on that receiver pause">Read all stations now</button>`);
     if (k.id === "sensor") decLive(S);
     S.querySelector("small").textContent = k.n ? `${k.n} ${k.n === 1 ? k.one : k.many}` : "";
-    put(S.querySelector(".dlist"), L.length ? decCards(L) : decNone(k));
+    put(S.querySelector(".dlist"), L.length ? (DEC_LIST[k.id] || decCards)(L) : decNone(k));
     const V = DEC_VIEW[k.id], el = S.querySelector(".dview"); if (V) { el.hidden = !all.length; try { V(el, all); } catch(e) { console.error(e); } }
   }
 }

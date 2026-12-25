@@ -54,7 +54,7 @@ The worker knows nothing about the hardware; everything goes through the `Receiv
    - Stored in `sweeps` (2.4 GHz) or `band_sweeps` (other bands), with per-region `metrics`.
    - If the sweep shows an unknown signal that's due a capture, it's captured there and then ([unknown-signals.md](unknown-signals.md)).
 6. **On-device extras** (`receiver.jobs()`): for the ESP32-C5 with the modem-layer firmware, a Wi-Fi survey every
-   `survey_every_s`, an 802.15.4 survey every `zsurvey_every_s` while 2.4 GHz is assigned, otherwise a labelled
+   `survey_every_s`, an 802.15.4 survey every `zsurvey_every_s`, a short 2.4 GHz recording for Bluetooth and Zigbee every `near_every_s`, otherwise a labelled
    CAPSNIFF run every `label_every` cycles (which replaces that cycle's plain raw captures).
 7. **Raw I/Q captures** for the decoders (`rawjobs.py`):
    - A slow link (the CH340 ESP32, ~1.5 s per capture) takes one every `raw_every` cycles; fast ones take `raw_every`
@@ -88,6 +88,7 @@ The worker knows nothing about the hardware; everything goes through the `Receiv
 | `espsdr.py` | (used by the esp_sdr plugin) ESP-SDR serial client: SYNC/INFO/CAPS, `cmd`, `cap16` (raw I/Q with CRC), `spec_run` (on-chip FFT, mirror-corrected). |
 | `bands.py` | The single definition of bands (built in, and those plugins add), the receiver table (`load_receivers` from what the supervisor found), support, default assignment, plans and the focus-mode owner. |
 | `modem.py` | Host side of the C5 modem layer: `survey`, `zsurvey`, `capsniff`; parsing; `label_bursts` (matches I/Q bursts to decoded frames); `z_networks` (802.15.4 PANs). |
+| `air24.py`, `nearby.py` | Bluetooth and 802.15.4 from raw samples, and the one list of devices nearby made from that, the Bluetooth chip and the 802.15.4 radio ([decoded.md](decoded.md)). |
 | `iqrec.py` | Recordings without gaps: joins the stretches of signal, finds the kinds of burst and their periods, hands samples of them to `iqanalyse.py`, writes the SigMF file. |
 | `iqanalyse.py` | "Capture I/Q" analysis: burst measurement, modulation features, guesses, decoders, spectrogram images, SigMF writer. |
 | `soundlink.py` | An LG soundbar's wireless speaker link as sound ([soundbar-link.md](soundbar-link.md)) |

@@ -67,6 +67,30 @@ def lowpass(x, fs, bw):
 
 FT = {0: "beacon", 1: "data", 2: "ack", 3: "MAC command"}
 
+MAC_CMD = {1: "association request", 2: "association response", 3: "disassociation", 4: "data request", 5: "PAN ID conflict", 6: "orphan", 7: "beacon request", 8: "coordinator realignment"}
+
+def _nwk(p):
+    """What a Zigbee network header says in the clear: who sent the message first, and the sender's own 64-bit address where
+    the message is secured (the address is part of the header, the contents stay encrypted)."""
+    r = {}
+    if len(p) < 8: return r
+    fc = p[0] | p[1] << 8; r["nwk_src"] = f"0x{p[4] | p[5] << 8:04x}"; r["nwk_dst"] = f"0x{p[2] | p[3] << 8:04x}"; r["radius"] = p[6]
+    i = 8 + (8 if fc >> 11 & 1 else 0) + (8 if fc >> 12 & 1 else 0) + (1 if fc >> 8 & 1 else 0)
+    if fc >> 10 & 1:                                           # source route: count, index, relays
+        if len(p) <= i: return r
+        i += 2 + 2 * p[i]
+    if fc >> 9 & 1 and len(p) >= i + 14 and p[i] >> 5 & 1:     # security header with the "extended nonce" bit
+        r["ieee"] = ":".join(f"{b:02x}" for b in p[i + 5:i + 13][::-1])
+    return r
+
+def _beacon(p):
+    """A Zigbee beacon: is the network open to new devices, and its 64-bit name."""
+    if len(p) < 4: return {}
+    r = dict(coordinator=bool(p[1] >> 6 & 1), permit_join=bool(p[1] >> 7 & 1)); q = p[4:]
+    if p[2] & 7 == 0 and p[3] == 0 and len(q) >= 11 and q[0] == 0 and (q[1] >> 4) == 2:
+        r.update(stack="Zigbee", ext_pan=":".join(f"{b:02x}" for b in q[3:11][::-1]))
+    return r
+
 def parse_mac(psdu):
     if len(psdu) < 5: return {}
     fc = psdu[0] | (psdu[1] << 8)
@@ -90,28 +114,29 @@ def parse_mac(psdu):
         if ft == 1 and pay and not sec:
             b0 = pay[0]
             if (b0 & 0xE0) == 0x60 or (b0 & 0xC0) == 0x80 or b0 in (0x41,): r["stack"] = "Thread / 6LoWPAN"
-            elif (b0 & 0x3C) == 0x08: r["stack"] = "Zigbee"
+            elif (b0 & 0x3C) == 0x08: r["stack"] = "Zigbee"; r.update(_nwk(pay))
         elif ft == 1 and sec and ver >= 2: r["stack"] = "Thread (MAC-secured, 2015 frame)"
-        elif ft == 0: r["stack"] = "beacon"
+        elif ft == 0: r["stack"] = "beacon"; r.update(_beacon(pay))
+        elif ft == 3 and pay and not sec: r["command"] = MAC_CMD.get(pay[0], f"command {pay[0]}")
     except IndexError:
         pass
     r["pan"] = r.get("dst_pan") or r.get("src_pan")
     return r
 
-def decode(x, fs, lo_mhz, channels=None):
-    """Find and decode 802.15.4 frames on every channel inside the capture."""
+def decode(x, fs, lo_mhz, channels=None, floor=None):
+    """Find and decode 802.15.4 frames on every channel inside the capture. floor: noise power in a channel, else the capture's own quiet part."""
     if fs not in _TCACHE: _TCACHE[fs] = _templates(fs)
     T = _TCACHE[fs]
     spc = fs / CHIP_RATE; L = int(round(32 * spc))
-    span = fs / 2e6 - 1.5
+    span = fs / 2e6 - 1.0                      # the channel is 2 MHz wide
     chans = channels or [k for k in range(11, 27) if abs(2405 + 5 * (k - 11) - lo_mhz) <= span]
     out = []
     n = np.arange(len(x))
     for ch in chans:
         fc = 2405 + 5 * (ch - 11)
-        y = lowpass(x * np.exp(-2j * np.pi * (fc - lo_mhz) * 1e6 * n / fs), fs, 2.6e6)
+        y = x if channels and fc == lo_mhz and floor else lowpass(x * np.exp(-2j * np.pi * (fc - lo_mhz) * 1e6 * n / fs), fs, 2.6e6)
         p = np.abs(y) ** 2
-        floor = np.percentile(p, 10) + 1e-9
+        base = floor or np.percentile(p, 10) + 1e-9
         f = fm(y)
         # symbol-0 correlation stream (preamble) — sliding normalised correlation at every sample
         t0 = T[0]
@@ -139,9 +164,9 @@ def decode(x, fs, lo_mhz, channels=None):
             complete = len(data) == length
             next_ok = k + need * L
             ok = complete and length >= 5 and crc16_kermit(data[:-2]) == (data[-2] | (data[-1] << 8))
-            snr = 10 * np.log10(np.mean(p[i:k]) / floor)
+            snr = 10 * np.log10(np.mean(p[i:k]) / base)
             pk = dict(kind="802.15.4", channel=ch, freq_mhz=fc, length=length, fcs_ok=bool(ok), complete=complete,
-                      at_us=round(i / fs * 1e6, 1), snr_db=round(float(snr), 1), preamble_syms=npre)
+                      at_us=round(i / fs * 1e6, 1), offset_khz=round(float(np.mean(f[i:j])) * fs / (2 * np.pi) / 1e3, 1), snr_db=round(float(snr), 1), preamble_syms=npre)
             if ok or (not complete and len(data) >= 9): pk.update(parse_mac(data if ok else data + b"\0\0"))
             out.append(pk)
     return out
