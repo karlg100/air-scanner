@@ -203,8 +203,8 @@ def now_line(d):
 def station_name(names, mhz, call, share=1.0):
     """Which of the names a station sends is its own. Many use the name as a ticker, and then a piece of a song ("The Man") may be the only
     one read so far: one with the call sign or the frequency in it is right, any other has to be there much of the time (`share`)."""
-    for n in names:
-        if call and call in n.upper() or any(str(k) in re.sub(r"[^0-9A-Z]", "", n.upper()) for k in {int(mhz), round(mhz)}): return n
+    own = re.compile(r"(?<!\d)(?:%d|%d|%d)(?!\d)" % (int(mhz), round(mhz), round(mhz * 10)))                # as "101", "104-5", "Kiss 108" or "1045"
+    for n in [n for n in names if call and call in n.upper()] + [n for n in names if own.search(n)]: return n
     return names[0] if names and len(names) <= 2 and share >= NAME_SHARE else None
 
 

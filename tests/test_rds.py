@@ -186,6 +186,7 @@ def test_a_restart_keeps_what_was_collected(monkeypatch):
 def test_which_name_is_the_stations_own():
     f = radio.station_name
     assert f(["The Man", "Rock 101"], 101.1, "WGIR") == "Rock 101" and f(["104-5", "Hello", "Adele"], 104.5, "WXLO") == "104-5" and f(["KISS 108"], 107.9, "WXKS", 0.1) == "KISS 108"
+    assert f(["1999", "99.5 FM", "WXYZ"], 99.5, "WXYZ") == "WXYZ" and f(["1999", "99.5 FM"], 99.5, "WXYZ", 0.1) == "99.5 FM" and f(["1999"], 99.5, "WXYZ", 0.1) is None
     assert f(["The Man"], 101.1, "WGIR", 0.2) is None and f(["MAGIC"], 106.7, "WMJX", 0.9) == "MAGIC" and f(["a", "b", "c"], 101.1, None) is None and f([], 101.1, None) is None
 
 
