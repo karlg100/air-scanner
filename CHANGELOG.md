@@ -3,6 +3,7 @@
 The full narrative, with measurements and dead ends, is in [docs/history.md](docs/history.md).
 
 ## Unreleased
+- **The touchscreen no longer crashes on the whole 5 GHz band.** That view is wider than any tick step it knew, so the screen program restarted over and over.
 - **An original ESP32 can use SPI too.** Its captures take 1.4 seconds over the serial chip. With five wires to a second SPI bus of the Pi and new
   firmware on the board, they come over SPI instead. Both ESP32s can be wired at the same time. Not measured on real wires yet ([docs/esp32-spi.md](docs/esp32-spi.md)).
 - **Weak tire pressure sensors are read.** rtl_433 needs a signal well above the noise. The scanner now has its own decoder for the
