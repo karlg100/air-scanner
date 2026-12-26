@@ -84,6 +84,9 @@ def readings(data):
             try: s = f.format(v)
             except (ValueError, TypeError): s = f"{k} {v}"
         line.append(s); out[label] = s.split(" ", 1)[1] if s.split(" ", 1)[0] in ("battery", "wind", "rain", "button", "cmd", "code") else s
+    if data.get("type") == "TPMS":                           # a tire: its pressure first, both ways
+        kpa = data.get("pressure_kPa") or (data.get("pressure_PSI") or 0) * 6.894757
+        if kpa: line = [f"tire {kpa / 6.894757:.0f} psi ({kpa:.0f} kPa)"] + [s for s in line if "kPa" not in s and "psi" not in s]
     if data.get("summary"): line = [str(data["summary"])]    # the scanner's own decoders (datamodes/) write the line themselves
     known = {k for k, _, _ in _READINGS} | {"summary", "lat", "lon", "model", "id", "text"} | {"mic", "protocol", "subtype", "sequence_num"}
     for k, v in data.items():

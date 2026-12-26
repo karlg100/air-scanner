@@ -3,6 +3,9 @@
 The full narrative, with measurements and dead ends, is in [docs/history.md](docs/history.md).
 
 ## Unreleased
+- **Weak tire pressure sensors are read.** rtl_433 needs a signal well above the noise. The scanner now has its own decoder for the
+  Toyota, Lexus and Scion sensor PMV-107J at 315 MHz, which reads much weaker ones. It was built from a recording of a real car, where rtl_433 found
+  nothing. It works in the normal turns and in **Listen live**, on a Pi 5. Tires show their pressure in psi and kPa.
 - **Listen has sound on iPhone and iPad.** iPhones and iPads mute a web page's sound in silent mode, and may refuse sound
   that starts too long after the tap. Listen now plays in silent mode and starts its sound with the tap. If the browser blocks or interrupts it, the player bar shows **Turn sound on**.
 - **Bluetooth and Zigbee in one list.** The Decoded page has a new heading, **Bluetooth and Zigbee**, that puts together what the Pi's own

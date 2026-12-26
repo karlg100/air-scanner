@@ -8,15 +8,16 @@
   lora.py    LoRa: Meshtastic nodes and LoRaWAN sensors, without their encrypted contents
   acars.py   text messages between airliners and the ground
   ais.py     ships and coast stations (AIS)
+  tpms.py    tire pressure sensors too weak for rtl_433 (Toyota's PMV-107J)
 
 Every decoder is a function decode(x, fs, fc_mhz) -> [dict], one dict per message whose checksum is right: `model`, `id`,
 `freq` (MHz), `t` (seconds into the capture), `summary` (one line for people) and its own fields. They run in two places:
-receivers/datarx.py listens on their channels, and an unknown signal at
+receivers/datarx.py listens on their channels (tpms.py runs next to rtl_433, in receivers/rtl433.py), and an unknown signal at
 their frequencies is tried on all of them.
 """
-from . import aprs, same, sonde, pager, lora, ais, acars
+from . import aprs, same, sonde, pager, lora, ais, acars, tpms
 
-ALL = (aprs, same, sonde, pager, lora, ais, acars)
+ALL = (aprs, same, sonde, pager, lora, ais, acars, tpms)
 
 
 def covers(mhz):

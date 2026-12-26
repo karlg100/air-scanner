@@ -14,6 +14,7 @@ import os, json, time, shutil, threading, subprocess, logging
 from collections import Counter
 import numpy as np
 import decoded
+from datamodes import tpms
 from receivers import usbutil
 
 log = logging.getLogger("airscan.rtl433")
@@ -110,8 +111,21 @@ def plain(decodes):
     return out
 
 
+def weak(chunks, fs, fc, known):
+    """Sensors rtl_433 missed because they're too weak for it (datamodes/tpms.py), as dicts like its own."""
+    n = sum(len(x) for x, _ in chunks); t0 = time.time() - n / fs; out = []; had = {(d.get("model"), str(d.get("id"))) for d in known}
+    try: found = tpms.decode(np.concatenate([np.asarray(x, np.complex64) for x, _ in chunks]), fs, fc) if n else []
+    except Exception: log.exception("weak sensors at %g MHz", fc); return []
+    for d in found:
+        if (d["model"], d["id"]) not in had:
+            d.pop("summary"); f = d.pop("freq"); out.append(dict(d, ts=t0 + d.pop("t"), freq_mhz=f))
+    return out
+
+
 def decode_stream(chunks, fs, fc, timeout=15, flex=()):
-    """Feed I/Q chunks [(x, raw)] to rtl_433; returns its decodes (dicts, with ts and absolute freq in MHz)."""
+    """Feed I/Q chunks [(x, raw)] to rtl_433; returns its decodes (dicts, with ts and absolute freq in MHz). Where the scanner has a
+    decoder of its own for weak sensors, that gets the same samples, on a computer that keeps up with it."""
+    also = fast() and tpms.covers(fs, fc); kept = []
     p = subprocess.Popen([binary(), "-r", "cu8:-", "-s", str(int(fs)), "-f", str(int(round(fc * 1e6))), "-F", "json",
                           "-M", "level", "-M", "protocol", *(a for s in [*flex, *LEARNED["flex"]] for a in ("-X", s))], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     out = []
@@ -125,6 +139,7 @@ def decode_stream(chunks, fs, fc, timeout=15, flex=()):
     g = None
     try:
         for x, raw in chunks:
+            if also: kept.append((x, raw))
             if g is None: g = scale_for(x)            # one factor for the whole stream: a changing one would look like keying
             p.stdin.write(to_cu8(x, raw) if g == 1.0 else to_cu8(x * g))
     except BrokenPipeError:
@@ -139,7 +154,7 @@ def decode_stream(chunks, fs, fc, timeout=15, flex=()):
     for d in out:
         f = d.get("freq") or d.get("freq1")
         d["freq_mhz"] = float(f) if f else float(fc)
-    return out
+    return out + (weak(kept, fs, fc, out) if also else [])
 
 
 def learn(rules):
