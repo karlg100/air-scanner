@@ -33,7 +33,7 @@ SPI0 isn't used because Adafruit's PiTFT screens need it. Those screens bring pi
 ## A second board: the original ESP32
 
 An original ESP32 (ESP32-WROOM-32) sends everything through a serial chip, and a CH340 loses bytes above 230,400 baud on a Pi: one capture of
-16,380 samples takes 1.4 seconds. SPI is meant to bring that down to a few hundredths of a second. The board has its own pins on the Pi,
+16,380 samples takes 1.4 seconds. Over SPI it takes 32 milliseconds. The board has its own pins on the Pi,
 so it doesn't slow the ESP32-C5 down. It has no memory for recordings without gaps; it only delivers its captures faster.
 
 | Wire | 30-pin ESP32 board | Pi header pin | Pi |
@@ -55,12 +55,21 @@ The board needs a firmware whose `CAPS` lists `CAPSPI`. When the scanner opens t
 fastest clock without errors. Without the wires, or after errors at the slowest clock, captures go over the serial port as before.
 `tools/spi_capture_test.py PORT` tries every clock and times captures both ways.
 
-Nothing has been measured over real wires yet. On a Pi 5 without wires, with a second state machine playing the board, 100 blocks at each clock
-from 2.5 to 14.3 MHz arrived without an error; one block takes 18.6 ms at 14.3 MHz. The kernel log shows "requested source burst length 8 exceeds supported
-burst length 7 - data may be lost" while blocks arrive. No test data was lost.
+Measured on a Pi 5 with wires as above and the ground wrapped around them:
+
+| | Serial port, 230,400 baud | SPI at 12.5 MHz |
+| --- | --- | --- |
+| One capture of 16,380 samples | 1,431 ms | 32 ms |
+| Failed captures | 0 of 5 | 0 of more than 1,300 |
+
+2.5 to 12.5 MHz carried all test data without an error; 14.3 and 20 MHz failed at once. The scanner chose 12.5 MHz, a little above the 10 MHz
+that Espressif names. Both boards can send at the same time: the ESP32-C5 kept its 33 MHz without a damaged block, and the noise level at 5.7 GHz
+stayed within 0.2 dB.
+
+The kernel log shows "requested source burst length 8 exceeds supported burst length 7 - data may be lost" for each capture. No data was lost.
 
 **Pins for one more board:** header pins 11, 13, 15 and 16 (GPIO17, 27, 22 and 23), with ground on 14, are free too, and the programmable I/O can use them. They lie under an
-Adafruit PiTFT, whose display and touch panel use only GPIO7 to 11, 24 and 25. The scanner has no support for a third board on the wires yet.
+Adafruit PiTFT, whose display and touch panel use only GPIO7 to 11, 24 and 25. Pin 12 (GPIO18) can switch its backlight. The scanner has no support for a third board on the wires yet.
 
 ## Setting up the Pi for the ESP32-C5
 
