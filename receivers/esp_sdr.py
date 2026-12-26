@@ -392,11 +392,19 @@ class EspSdrReceiver(Receiver):
         except Exception: self.transport = ""
         if "SPI" in self.fw_caps:                              # wired for recordings? (docs/esp32-spi.md)
             import spilink
-            try: self.d.spi = spilink.find(self.d, lambda m: print(f"{cand.address}: {m}", flush=True))
+            try: self.d.spi = spilink.find(self.d, lambda m: print(f"{cand.address}: recordings use {m}", flush=True))
             except Exception as e:
                 print(f"{cand.address}: SPI not used: {e}", flush=True)
                 try: self.d.sync()
                 except Exception: pass
+        elif "CAPSPI" in self.fw_caps:                         # an original ESP32: captures, which take 1.4 s over its serial chip
+            import spilink
+            try: self.d.spi = spilink.find(self.d, lambda m: print(f"{cand.address}: captures use {m}", flush=True), spilink.Snapshots, spilink.DEV_ESP32, (256, 1024))
+            except Exception as e:
+                print(f"{cand.address}: SPI not used: {e}", flush=True)
+                try: self.d.sync()
+                except Exception: pass
+            if self.d.spi: self.caps.iq_seconds = 0.08
         self.modem = EspModem(self) if "wifi_survey" in feats else None
 
     # -- control --
@@ -468,6 +476,7 @@ class EspSdrReceiver(Receiver):
                 return x.astype(np.complex64), self.P["rates"][rate], raw
             except Exception:
                 if not os.path.exists(self.cand.address): raise DeviceGone("gone during capture")
+                if not self.d.spi: self.caps.iq_seconds = self.P["iq_seconds"]      # back on the serial port, if it was SPI
                 time.sleep(0.2)
                 try: self.d.sync()
                 except Exception: pass

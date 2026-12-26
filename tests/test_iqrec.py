@@ -141,7 +141,7 @@ class FakeSpi:
     """The board's end of the SPI link: `stream` in blocks, some of them damaged on the way."""
     def __init__(self, stream, size, damage=()):
         import spilink
-        self.hz = spilink.SPEEDS[0]; self.bad = []; self.closed = False; self.slower = lambda: spilink.Link.slower(self); self.damaged = lambda n: spilink.Link.damaged(self, n); self.close = lambda: setattr(self, "closed", True)
+        self.hz, self.speeds = spilink.SPEEDS[0], spilink.SPEEDS; self.bad = []; self.closed = False; self.slower = lambda: spilink.Link.slower(self); self.damaged = lambda n: spilink.Link.damaged(self, n); self.close = lambda: setattr(self, "closed", True)
         self.blocks = []
         for q, at in enumerate(range(0, len(stream), size)):
             b = stream[at:at + size]; raw = struct.pack("<4sIII16x", b"SPB1", q, len(b), 0x31425053 ^ q ^ len(b) ^ 0x5A5AA5A5) + b
@@ -215,3 +215,43 @@ def test_a_helper_process_lets_go_of_the_ready_line(monkeypatch):
     link.close(); import select
     assert select.select([r], [], [], 1)[0] and os.read(r, 1) == b""      # nobody holds the other end any more, though the helper still runs
     os.close(r); os.waitpid(pid, 0)
+
+
+class FakeEsp32:
+    """An original ESP32 behind its SPI wires: Snapshots clocks `damage[k]` for the k-th block, or what the board really offers."""
+    def __init__(self, late, damage=(), taken=True):
+        import spilink, zlib
+        self.link = link = spilink.Snapshots.__new__(spilink.Snapshots); self.damage = list(damage); self.sent = []; self.data = bytes(range(256)) * 4
+        link.late, link.hz, link.bad, link.expect, link.spi, link.gpio = late, spilink.Snapshots.speeds[0], [], 0, None, None
+        link.start = lambda: setattr(link, "expect", 0)
+        def block(timeout):
+            if not taken: return None
+            raw = struct.pack("<4sIII16x", b"SPB1", 0, 1024, 0x31425053 ^ 1024 ^ 0x5A5AA5A5) + self.data + bytes(link.size - 32 - 1024)
+            if self.damage and self.damage.pop(0): raw = b"\x55" * link.size
+            if late: raw = (int.from_bytes(raw, "big") >> 1 | 1 << 8 * link.size - 1).to_bytes(link.size, "big")       # a stray first bit
+            link.buf = SimpleNamespace(raw=raw); got = spilink.parse(link.raw())
+            return got[1] if got else b""
+        link.block = block; self.spi = link; self.crc = zlib.crc32(self.data)
+    def cmd(self, line): self.sent.append(line); return f"DATA 512 {self.crc:08x} 7"
+    cap16 = espsdr.ESPSDR.cap16
+
+
+@pytest.mark.parametrize("late", (False, True))
+def test_an_original_esp32_captures_over_spi(late):
+    b = FakeEsp32(late); x, us = b.cap16(512, 0)
+    assert us == 7 and len(x) == 512 and x[1] == 2 - 3j and b.sent == ["CAPSPI 512 0"]
+    b = FakeEsp32(late, damage=[1]); assert len(b.cap16(512, 0)[0]) == 512 and b.sent == ["CAPSPI 512 0", "CAPSPI?"]
+
+
+def test_a_bad_link_to_an_original_esp32_slows_down_and_ends_on_the_serial_port():
+    b = FakeEsp32(False, damage=[1] * 100)
+    for hz in b.link.speeds[1:]:
+        with pytest.raises(RuntimeError): b.cap16(512, 0)
+        assert b.spi.hz == hz
+    with pytest.raises(RuntimeError): b.cap16(512, 0)
+    assert b.spi is None
+    b.cmd = lambda line: b.sent.append(line) or f"DATA 512 {b.crc:08x} 7"; b.read_exact = lambda n: b.data[:n]
+    assert len(b.cap16(512, 0)[0]) == 512 and b.sent[-1] == "CAP16 512 0"
+    b = FakeEsp32(False, taken=False)
+    with pytest.raises(RuntimeError, match="no capture"): b.cap16(512, 0)
+    assert b.sent == ["CAPSPI 512 0"]

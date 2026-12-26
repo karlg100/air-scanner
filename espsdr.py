@@ -83,11 +83,16 @@ class ESPSDR:
         return bytes(out)
 
     def cap16(self, samples, rate_code=0):
-        r = self.cmd(f"CAP16 {samples} {rate_code}")
-        _, n, crc, us = r.split()
-        data = self.read_exact(int(n) * 2)
-        if zlib.crc32(data) != int(crc, 16):
-            raise RuntimeError("CRC mismatch")
+        if hasattr(self.spi, "capture"):
+            try: data, us = self.spi.capture(self, samples, rate_code)
+            except Exception:           # the next one goes slower, and after the lowest clock over the serial port again
+                if not self.spi.slower(): self.spi.close(); self.spi = None
+                raise
+        else:
+            _, n, crc, us = self.cmd(f"CAP16 {samples} {rate_code}").split()
+            data = self.read_exact(int(n) * 2)
+            if zlib.crc32(data) != int(crc, 16):
+                raise RuntimeError("CRC mismatch")
         import numpy as np
         a = np.frombuffer(data, dtype=np.int8).astype(np.float32).reshape(-1, 2)
         return (a[:, 0] - 1j * a[:, 1]), int(us)   # undo the negated Q
