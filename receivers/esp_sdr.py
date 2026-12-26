@@ -43,7 +43,7 @@ INFO_PROFILE = {"C5SDR": "esp32c5", "ESP32SDR": "esp32"}     # ESP-SDR's INFO re
 # USB-serial bridge could be anything (a 3D printer, an Arduino), so only these or boards seen running ESP-SDR before.
 AUTO_PROBE = [p for p in os.environ.get("AIRSCAN_ESP_PORTS", "/dev/ttyUSB0").split(",") if p]
 REC_RATES = (2, 3, 4, 5)                        # rate codes the C5's REC takes: 20 to 4 MS/s
-SPI_FROM_MHZ = 3000             # recordings below this go over USB, even where SPI is wired
+SPI_FROM_MHZ = 3000             # recordings below this go over USB, even where SPI is wired, unless the setting spi_24 is on
 FLASH_LOCK = "/tmp/airscan-flash.lock"          # tools/chunk_flash.sh and manual flashing: leave native-USB boards alone
 
 
@@ -73,6 +73,8 @@ def _settings_schema(profile, gain_max=None):
               dict(key="near_every_s", label="Bluetooth and Zigbee listen every (s)", type="number", default=60, min=0, max=3600,
                    help="A short recording of 8 MHz of the 2.4 GHz band without gaps, read for what the Pi's Bluetooth chip can't tell: connections, classic Bluetooth, who asks whom, exact timing, Zigbee and Thread frames. Its sweeps wait meanwhile. 0 turns it off."),
               dict(key="near_s", label="Length of each such listen (s)", type="number", default=2, min=1, max=5, help="Longer catches more, and gives the Pi more to work through."),
+              dict(key="spi_24", label="SPI for 2.4 GHz recordings too", type="toggle", default=False,
+                   help="Only matters where the board is wired to the Pi's SPI bus. Sending over unshielded wires adds noise at 2.4 GHz, so recordings there normally use USB. Turn it on if a ground wire is wrapped around the four signal wires: they then come over SPI, several times as fast."),
               dict(key="raw_every", label="Raw I/Q captures per sweep", type="number", default=3, min=0, max=10,
                    help="Packet-decoder captures (~70 ms each over native USB). 5 GHz busy channels first, plus 2.4 GHz BLE / Wi-Fi / 802.15.4 when 2.4 GHz is here. Skipped while the Pi's decoder is still busy. 0 turns them off.")]
     else:
@@ -489,8 +491,8 @@ class EspSdrReceiver(Receiver):
                 st["asked"] = now
                 if not keep_going(): st["ended"] = "stopped"
             return not st["ended"]
-        # sending over SPI raises the board's own noise at 2.4 GHz by 4-6 dB: the squelch stays open, and its memory fills with silence
-        usb = (getattr(self, "_freq", None) or 5000) < SPI_FROM_MHZ
+        # sending over SPI on unshielded wires raises the noise at 2.4 GHz by 4-6 dB: the squelch stays open, and the board's memory fills with silence
+        usb = (getattr(self, "_freq", None) or 5000) < SPI_FROM_MHZ and not getattr(self, "settings", {}).get("spi_24")
         t0 = time.time(); spi = None if usb else getattr(self.d, "spi", None)
         def usb_only():
             if spi: spi.close(); self.d.spi = None
