@@ -3,7 +3,7 @@
 The classifier finds signals from the sweeps (peaks, widths, duty cycle) and names them from each band's table. This
 module adds what a person can do with one: tag(det) gives it a `media` field when it sits where stations carry audio
 (FM and AM broadcast, airband, marine, NOAA weather, walkie-talkies, ham), pictures (weather fax, SSTV, weather
-satellites) or video (TV, which is digital here and can't be shown). The tag says which demodulator to use and the
+satellites) or video (TV, which is digital here and can't be shown, and analog cameras, which videostill.py takes a still picture of). The tag says which demodulator to use and the
 frequency to tune, snapped to the service's channel grid (the sweep only knows a signal's centre to a bin or two).
 
 It's identification by frequency plan and signal shape, not by listening: a ▶ on a detection means "this is where
@@ -27,7 +27,7 @@ RANGES = [
     (174.0, 216.0, "video", "", "TV channel {tvch} (ATSC digital)", 0, "Digital TV: needs an ATSC tuner, not playable here"),
     (470.0, 608.0, "video", "", "TV channel {tvch} (ATSC digital)", 0, "Digital TV: needs an ATSC tuner, not playable here"),
     (5729.5, 5733.5, "audio", "soundlink", "Soundbar's wireless speaker link", 0, "Plays only if it's an LG soundbar's link and its music is on; takes an ESP32-C5"),
-    (5645.0, 5945.0, "video", "", "5.8 GHz analog video (FPV drone or camera)?", 0, "Analog video; the ESP boards can't stream it"),
+    (5645.0, 5945.0, "video", "", "5.8 GHz analog video (FPV drone or camera)?", 0, "Analog video: no live view, but an ESP32-C5 can try for a still picture"),
     # audio
     (87.5, 108.0, "audio", "wfm", "FM station {f:.1f}", 0.1, "FM broadcast"),
     (118.0, 137.0, "audio", "am", "Airband {f:.3f}", 0.025, "Aircraft and towers (AM voice)"),

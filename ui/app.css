@@ -339,3 +339,4 @@ h2 .playb{margin-left:8px;font-weight:550}
 .accard dl{display:grid;grid-template-columns:auto 1fr;gap:2px 12px;margin:2px 0 0;font-size:12.5px}.accard dt{color:var(--muted)}.accard dd{margin:0;text-align:right}
 .ackey{position:absolute;left:10px;bottom:10px;display:flex;align-items:center;gap:7px;font-size:11px;color:var(--muted);background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:2px 8px;pointer-events:none}.ackey i{width:90px;height:6px;border-radius:3px}
 @media (max-width:560px){.accard{top:auto;bottom:10px;left:10px;width:auto;max-height:52%}.ackey{bottom:auto;top:10px}}
+.still img{display:block;width:100%;margin-top:8px;border-radius:6px;background:#111}

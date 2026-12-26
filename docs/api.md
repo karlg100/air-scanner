@@ -35,7 +35,7 @@ Each endpoint clamps the window to its own limits.
 | `GET /api/channels/near` | – | Agencies near the location with their channels, nearest first |
 | `POST /api/channels/<what>` | JSON | `data` downloads the US list; `location` {`q` or `station`, `miles`, `clear`}; `pick` {`agency`, `state`, `mhz`?, `on`}; `add` {`mhz`, `agency`, `cat`, `modes`, `tone`}; `import` {`csv`}; `remove` {`ids` or `all`}; `set` {`id`, `mute`} or {`id`, `tone`, `gate`} |
 | `POST /api/audio/start` {`mode`: `follow`} | JSON | Follow the picked channels: `pi` plays on the Pi, `quiet` only logs, both for `minutes`; otherwise stream it like any session. `POST /api/audio/skip` leaves the current channel for a minute. State and `calls` are in `GET /api/channels` |
-| `GET /api/pictures` | – | Decoded pictures, newest first: id, kind (`wefax`, `sstv`, `satellite`), mode, mhz, started, lines, state (`receiving`, `done`, `partial`), file |
+| `GET /api/pictures` | – | Decoded pictures, newest first: id, kind (`wefax`, `sstv`, `satellite`, `video`), mode, mhz, started, lines, state (`receiving`, `done`, `partial`), file |
 | `GET /api/picture` | `file` | One picture (PNG) |
 | `GET /api/recordings` | – | The schedule (with each one's next start), presets, station settings, upcoming satellite passes, orbit ages |
 | `GET /api/baseband` | – | Raw I/Q recordings: file, mhz, fs, seconds, bytes, state (`recording`, `recorded`, `decoding`, `decoded`, `failed`), whether the file is still kept; `satdump` installed or not |
@@ -63,6 +63,7 @@ Each endpoint clamps the window to its own limits.
 | --- | --- | --- |
 | `POST /api/scan` | `mode=full`, or `mode=focus&lo=&hi=` (0.5–300 MHz wide, within a receiver's range) | Focus mode on or off |
 | `POST /api/iq` | `lo`, `hi` (MHz), optional `n` (2–60 active captures, default 24), `seconds` (3–120, default 20), `msps` (million samples a second: a lower rate records longer at a time on an ESP32), `gapfree=1` (record `seconds`, 0.1–60, default 5, without a break and leave the silence out; needs an ESP32-C5 with the `REC` firmware), `squelch_db` (with `gapfree`: keep what is this far over the noise, default 6; 0 keeps everything), `by=page` (sent by the web page: counts among the 40 captures kept for it, not the 20 kept for programs) | Queue an I/Q dwell on the receiver that sweeps that band. 400 if one is already running or the range is too wide (about 0.85 × the receiver's filter). |
+| `POST /api/video/still` | JSON `{mhz}` | Record a quarter second around `mhz` on an ESP32-C5 and try to make a still picture of analog video. Returns the request, followed like any capture with `GET /api/iq`; the result (`/api/iq/result`) has `still`: `found`, and either `file` (for `/api/picture`), `standard`, `fields`, `snr_db`, `moving`, `covered_pct`, or `why` not |
 | `POST /api/quiet` | `minutes` (1–240) | Turn the Pi's Wi-Fi and Bluetooth off for N minutes |
 | `POST /api/quiet/end` | – | Turn them back on now |
 | `POST /api/events` | JSON `{text, ts}` adds; `{id, text?, ts?}` edits | Event tags |

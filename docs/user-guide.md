@@ -236,8 +236,20 @@ shortwave broadcast bands, the amateur bands (160–10 m) and 13.56 MHz.
 | **Zoom** | Zooms the band to the range. A blue chip shows the zoom; click it to reset. |
 | **Capture I/Q** | Dwells on the range and analyses raw I/Q. See [I/Q capture](#iq-capture). |
 | **Record without gaps** | Records 5 seconds of the range without a break. Shown for ranges up to 9 MHz that an ESP32-C5 with the current firmware covers. See [I/Q capture](#iq-capture). |
+| **Try for a picture** | Records a quarter second around the middle of the range and looks for an analog video picture in it. Shown at 2.4 and 5 GHz with an ESP32-C5. See [Stills from analog video](#stills-from-analog-video). |
 | **Listen here** | Opens Listen at the middle of the range, if a receiver here can play it. |
 | **Scan only this** | Focus scan (click twice). The receiver sweeps only that range, more finely, and other bands pause. A bar at the top offers **Back to all bands**. |
+
+### Stills from analog video
+Analog FPV drones, wireless cameras and video senders at 2.4 and 5.8 GHz send plain TV video. The ESP32-C5 is too slow to show it live, but
+one picture can work. Click the signal on the chart, or drag across it, and choose **Try for a picture**. About 10 seconds later the picture
+is in the side panel under **I/Q captures**, and on the **Media** and **Recordings** pages.
+
+- It is black and white, NTSC or PAL, and made of up to a quarter second of video. If the scene moves, fewer fields are used, which gives a coarser picture.
+- **Aim at the middle of the signal.** A few MHz to the side still works if the signal is strong.
+- If there is no picture, it says what was missing and what the signal looks like instead.
+- **Digital video can't be shown:** Wi-Fi cameras and most drones sold today (DJI, for example) encrypt theirs.
+- Only try it on cameras that are yours, or whose owner agrees.
 
 ### I/Q capture
 1. Drag across the signal, then **Capture I/Q**.

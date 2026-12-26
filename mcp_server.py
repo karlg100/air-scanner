@@ -365,6 +365,20 @@ def _wait_iq(req, wait, result):
     return dict(request=req, note="still running; call get_iq_capture later")
 
 
+@tool("get_video_still", "Still picture from analog video", "Try to make one black-and-white picture of an analog video signal at 2.4 or 5 GHz (FPV drone, wireless "
+      "camera, video sender): records a quarter second, about 16 MHz wide, and looks for NTSC or PAL lines. Returns the picture, or why there is "
+      "none and what the signal looks like instead. Digital video (Wi-Fi cameras, most drones sold today) can't be shown. Needs an ESP32-C5 with the current firmware.",
+      dict(mhz=dict(type="number", description="Middle of the signal, within 2 MHz or so, e.g. 5865 (a drone video channel)")), ["mhz"], read_only=False, idempotent=False)
+def t_video_still(a):
+    import base64
+    r = _wait_iq(api("POST", "/api/video/still", dict(mhz=a["mhz"])), True, lambda i: api("GET", "/api/iq/result", dict(id=i)))
+    if "still" not in r: return dict(error=r.get("error"), id=r.get("id")) if r.get("error") else r
+    out = dict(id=r["id"], mhz=a["mhz"], still=r["still"], verdict=r.get("verdict"), note="more about the signal: get_iq_capture with this id")
+    if r["still"].get("file"):
+        with urllib.request.urlopen(BASE + "/api/picture?" + urllib.parse.urlencode(dict(file=r["still"]["file"])), timeout=60) as f: out["_image"] = dict(data=base64.b64encode(f.read()).decode(), mimeType="image/png")
+    return out
+
+
 @tool("list_iq_captures", "I/Q captures", "Saved I/Q capture sessions (newest first) and the state of the one in progress.")
 def t_iq_list(a):
     r = api("GET", "/api/iq")
@@ -652,7 +666,7 @@ def t_watch_safety(a):
 
 
 @tool("list_media", "Sound, pictures and video on the air", "Where audio (FM/AM broadcast, airband, marine, NOAA weather, "
-      "walkie-talkies, ham), pictures (weather fax, SSTV, weather satellites) and video (TV, not playable) have been heard, with "
+      "walkie-talkies, ham), pictures (weather fax, SSTV, weather satellites) and video (digital TV, not playable; analog cameras, see get_video_still) have been heard, with "
       "the frequency and mode to play each (use play_on_pi_speaker, or schedule_recording for pictures), plus every place they "
       "can be and whether a receiver here tunes or sweeps it.",
       dict(type=dict(type="string", enum=["audio", "pictures", "video"]), heard_only=dict(type="boolean")), [])
@@ -668,7 +682,7 @@ def t_list_media(a):
 
 
 @tool("list_pictures", "List decoded pictures", "Pictures the scanner has decoded from the air: HF weather fax charts (wefax), "
-      "slow-scan TV (sstv, e.g. from the ISS) and weather-satellite images (satellite, via SatDump). Newest first, with mode, "
+      "slow-scan TV (sstv, e.g. from the ISS) and weather-satellite images (satellite, via SatDump) and stills from analog video (video, see get_video_still). Newest first, with mode, "
       "frequency, time, size in lines and state (receiving / done / partial). Use get_picture to look at one.",
       dict(limit=dict(type="integer", description="default 20")), [])
 def t_list_pictures(a):
