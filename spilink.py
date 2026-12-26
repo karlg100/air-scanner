@@ -170,7 +170,7 @@ class Snapshots(Link):
         self._do(30, "<HHIIII", self.sm, at, div << 16, (at + 4) << 7 | (at + 11) << 12,
                  1 << 16 | 1 << 19, select << 5 | clock << 10 | data << 15 | 1 << 26 | 1 << 29)      # words of 32 bits, the first bit on top
         self._do(33, "<H", self.sm)
-        self._do(0, "<HHHH", self.sm, 1, 4096, 4)                                            # four buffers of 4 KiB
+        self._do(0, "<HHHH", self.sm, 1, self.size - 8, 1)       # one buffer for the block: the kernel logs a needless warning for each one
         self._do(37, "<HBB", 1 << self.sm, 1, 0); self._mode, self.broken = self.hz, False
 
     def fetch(self):
