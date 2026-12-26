@@ -340,7 +340,7 @@ class App:
 
     def draw_freq_axis(self, B, win, rect):
         span = win[1] - win[0]
-        tick = next(t for t in (0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100) if span / t <= 7)
+        tick = next(t for t in (0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000) if span / t <= 7)
         f = math.ceil(win[0] / tick) * tick
         while f <= win[1] + 1e-9:
             x = self.fx(f, win, rect)

@@ -60,7 +60,7 @@ This link is new: nothing has been measured over the wires yet.
 2. Restart the Pi. `/dev/spidev1.0` appears. The scanner's user needs the groups `spi` and `gpio`.
 
 The board needs a firmware whose `CAPS` lists `SPI`. When the scanner opens the board it sends itself known data and picks the fastest
-clock without errors, 33 MHz at most (50 MHz passed short tests, but damaged recordings). The receiver's details then show it behind "Link". Errors in a recording lower the clock by
+clock without errors, 33 MHz at most ([why not more](#why-not-faster-than-33-mhz)). The receiver's details then show it behind "Link". Errors in a recording lower the clock by
 one step. Below the lowest one, or when a recording over SPI breaks off, recordings go back to USB until the board is opened again. `tools/record_test.py PORT --steps spi` measures every clock.
 
 Measured on a Pi 5 with a XIAO ESP32-C5:
@@ -87,6 +87,15 @@ The kernel log shows "requested source burst length 4 exceeds supported burst le
 data came through intact all the same.
 
 The fetching needs a processor core that isn't busy. With the whole program tied to one core, the 4-bit recording lost 5%.
+
+### Why not faster than 33 MHz
+
+The Pi divides 200 MHz by an even number, so the next steps are 50 and 100 MHz. The ESP32-C5's datasheet allows 40. Tested with the ground wire wrapped:
+
+- **50 MHz** carries 5.7 MB/s and passes short tests, but 0.6 to 2% of the blocks arrive damaged, and about a third in a recording. The board sends one old byte
+  for the whole block when more than about 0.3 ms pass between the end of one block and loading the next. Loading early avoids that, but then
+  a transfer sometimes ends too soon. Fifteen ways of loading a block were tried, and none was clean with pauses. All but one of them were at 33 MHz.
+- **100 MHz** fails on the Pi's side: its receive buffer overflows.
 
 ## How it works
 

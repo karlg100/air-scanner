@@ -99,3 +99,15 @@ def test_touchscreen_app_keeps_quiet(tmp_path, monkeypatch):
     now[0] += 20; assert quiet()
     held[0] = False; dark[0] = True; assert quiet()
     dark[0] = False; assert not quiet()
+
+
+def test_every_width_of_view_gets_its_frequency_ticks():
+    """The whole 5 GHz band is 745 MHz wide, which once had no tick step: the screen program crashed on every start."""
+    import types, pytest
+    pytest.importorskip("pygame")
+    import tft
+    for span in (0.5, 20, 110, 690, 745, 1700, 6000):
+        labels = []
+        a = types.SimpleNamespace(fx=lambda f, win, rect: f, text=lambda lab, *rest: labels.append(lab), f_s=None)
+        tft.App.draw_freq_axis(a, {}, (5150, 5150 + span), types.SimpleNamespace(bottom=0))
+        assert 2 <= len(labels) <= 8, span
