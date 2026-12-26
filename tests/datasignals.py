@@ -139,3 +139,20 @@ def tire(fs, sensor=0x0123456, pressure=126, temp=41, flags=0x10, chip=100.9e-6,
     for b in format(v, "066b"): c.append(-c[-1]); c.append(c[-1] if b == "1" else -c[-1])
     c += [-c[-1]] * 2                                               # a tone after the last bit, without which rtl_433 drops it
     return fm(nrz([k > 0 for k in c], 1 / chip, fs) * dev, fs)
+
+
+def toyota(fs, sensor=0xF1234567, psi=31.25, temp=12, state=0, chip=49.63e-6, dev=23.8e3, first=-1):
+    """One packet of a PMV-C210 tire pressure sensor. Checked against rtl_433."""
+    p = int((psi + 7) * 4); v = (sensor << 32 | (state >> 7) << 31 | p << 23 | (temp + 40) << 15 | (state & 127) << 8 | p ^ 255).to_bytes(8, "big")
+    c = [first if k == "0" else -first for k in "01010101001111"]
+    for b in v + bytes([tpms.crc8(v, 0x07, 0x80)]):
+        for k in dsp.bits_of(b, 8): c.append(-c[-1]); c.append(c[-1] if k == "1" else -c[-1])
+    c += [-c[-1]] * 2
+    return fm(nrz([k > 0 for k in c], 1 / chip, fs) * dev, fs)
+
+
+def ford(fs, sensor=0x89ABCDEF, psi=31.5, temp=None, flags=0x46, chip=52.0e-6, dev=33.4e3):
+    """One packet of a Ford tire pressure sensor. Checked against rtl_433."""
+    v = sensor.to_bytes(4, "big") + bytes([int(psi * 4) & 255, 0x85 if temp is None else temp + 56, flags]); v += bytes([sum(v) & 255])
+    c = "01" * 15 + "10" + "".join("10" if k == "1" else "01" for b in v for k in dsp.bits_of(b, 8)) + "11"
+    return fm(nrz([k == "1" for k in c], 1 / chip, fs) * dev, fs)

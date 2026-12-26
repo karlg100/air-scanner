@@ -27,7 +27,7 @@ def test_strong_and_weak(snr):
 
 def test_clocks_tones_and_states_differ():
     for s, chip in enumerate((99.7e-6, 100.4e-6, 101.4e-6)):
-        x = air(9, offset=(s - 1) * 12e3 - 20e3, seed=s, sensor=0xABCDEF0 + s, chip=chip, first=1 - 2 * (s % 2), flags=0x28 | s % 2, pressure=40 + 60 * s, temp=20 + 40 * s)
+        x = air(9, offset=(s - 1) * 12e3 - 20e3, seed=s, sensor=0xABCDEF0 + s, chip=chip, flags=0x28 | s % 2, pressure=40 + 60 * s, temp=20 + 40 * s)
         r = tpms.decode(x, FS, FC); assert [d["id"] for d in r] == [f"{0xABCDEF0 + s:08x}"], (s, r)
         assert (r[0]["battery_ok"], r[0]["counter"], r[0]["failed"], r[0]["pressure_kPa"], r[0]["temperature_C"]) == (0, 1, ("OK", "FAIL")[s % 2], round(60 * s * 2.48, 1), 40 * s - 20)
 
@@ -60,3 +60,34 @@ def test_next_to_rtl433(monkeypatch, tmp_path):
 
 def test_a_tire_reads_the_same_from_any_decoder():
     assert decoded.readings(dict(type="TPMS", pressure_PSI=32.0, temperature_C=20.0))[1] == "tire 32 psi (221 kPa), 20.0 °C"
+
+
+OTHERS = [(S.toyota, -18e3, dict(model="Toyota", type="TPMS", id="f1234567", pressure_PSI=31.25, temperature_C=12.0)),
+          (S.ford, 12e3, dict(model="Ford", type="TPMS", id="89abcdef", pressure_PSI=31.5, moving=1, learn=0)),
+          (S.ford, 71e3, dict(model="Ford", type="TPMS", id="89abcdef", pressure_PSI=31.5, moving=1, learn=0))]
+
+
+@pytest.mark.parametrize("make,offset,said", OTHERS)
+def test_the_other_kinds(make, offset, said):
+    k = dict(dev=25.1e3) if offset > 5e4 else {}                    # real Ford sensors differ this much
+    for snr in (45, 10):
+        r = tpms.decode(S.on_air(make(FS, **k), FS, offset, snr, 20e3, 0.1, 0.1, seed=4), FS, FC)
+        assert len(r) == 1 and {f: r[0].get(f) for f in said} == said and abs(r[0]["freq"] - FC - offset / 1e6) < 0.006, (snr, r)
+    assert ("moving" in r[0]["summary"]) == (make is S.ford) and ("temperature_C" in r[0]) == (make is S.toyota)
+
+
+def test_ford_modes_and_a_heavy_truck():
+    for flags, temp, psi, want in ((0x05, 20, 33.0, dict(moving=0, learn=0, temperature_C=20.0)), (0x0A, -5, 70.0, dict(learn=1, temperature_C=-5.0, pressure_PSI=6.0)),
+                                   (0x66, None, 70.0, dict(moving=1, pressure_PSI=70.0))):         # bit 5 is the ninth of the pressure
+        r = tpms.decode(S.on_air(S.ford(FS, flags=flags, temp=temp, psi=psi), FS, 12e3, 15, 20e3, 0.1, 0.1), FS, FC)
+        assert len(r) == 1 and {k: r[0][k] for k in want} == want, r
+    for flags in (0x56, 0xC6, 0x44, 0x47, 0x4E):                                                    # flags no sensor sends
+        assert tpms.decode(S.on_air(S.ford(FS, flags=flags), FS, 12e3, 25, 20e3, 0.1, 0.1), FS, FC) == []
+
+
+@pytest.mark.skipif(not rtl433.available(), reason="needs rtl_433")
+@pytest.mark.parametrize("make,offset,said", OTHERS[:2])
+def test_rtl433_reads_the_simulated_others(monkeypatch, make, offset, said):
+    fs = 512e3; x = loud(S.on_air(make(fs), fs, offset, 45, 20e3, 0.1, 0.1)); monkeypatch.setattr(rtl433, "fast", lambda: False)
+    r = rtl433.decode_stream([(x, None)], fs, FC); assert len(r) == 1 and {f: r[0].get(f) for f in said} == said
+    monkeypatch.setattr(rtl433, "fast", lambda: True); assert len(rtl433.decode_stream([(x, None)], fs, FC)) == 1

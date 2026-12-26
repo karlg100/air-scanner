@@ -8,7 +8,7 @@
   lora.py    LoRa: Meshtastic nodes and LoRaWAN sensors, without their encrypted contents
   acars.py   text messages between airliners and the ground
   ais.py     ships and coast stations (AIS)
-  tpms.py    tire pressure sensors too weak for rtl_433 (Toyota's PMV-107J)
+  tpms.py    tire pressure sensors too weak for rtl_433 (two Toyota types and Ford's)
 
 Every decoder is a function decode(x, fs, fc_mhz) -> [dict], one dict per message whose checksum is right: `model`, `id`,
 `freq` (MHz), `t` (seconds into the capture), `summary` (one line for people) and its own fields. They run in two places:

@@ -6,9 +6,10 @@ The full narrative, with measurements and dead ends, is in [docs/history.md](doc
 - **The touchscreen no longer crashes on the whole 5 GHz band.** That view is wider than any tick step it knew, so the screen program restarted over and over.
 - **An original ESP32 can use SPI too.** Its captures take 1.4 seconds over the serial chip. With five wires to a second SPI bus of the Pi and new
   firmware on the board, they come over SPI instead. Both ESP32s can be wired at the same time. Not measured on real wires yet ([docs/esp32-spi.md](docs/esp32-spi.md)).
-- **Weak tire pressure sensors are read.** rtl_433 needs a signal well above the noise. The scanner now has its own decoder for the
-  Toyota, Lexus and Scion sensor PMV-107J at 315 MHz, which reads much weaker ones. It was built from a recording of a real car, where rtl_433 found
-  nothing. It works in the normal turns and in **Listen live**, on a Pi 5. Tires show their pressure in psi and kPa.
+- **Weak tire pressure sensors are read.** rtl_433 needs a signal well above the noise. The scanner now has its own decoder for three common
+  kinds at 315 MHz, which reads much weaker ones: PMV-107J and PMV-C210 (Toyota, Lexus, Scion) and Ford's. It was built from recordings of real
+  cars, parked and passing, where rtl_433 found nothing. It works in the normal turns and in **Listen live**, on a Pi 5. Tires show their
+  pressure in psi and kPa.
 - **Listen has sound on iPhone and iPad.** iPhones and iPads mute a web page's sound in silent mode, and may refuse sound
   that starts too long after the tap. Listen now plays in silent mode and starts its sound with the tap. If the browser blocks or interrupts it, the player bar shows **Turn sound on**.
 - **Bluetooth and Zigbee in one list.** The Decoded page has a new heading, **Bluetooth and Zigbee**, that puts together what the Pi's own
