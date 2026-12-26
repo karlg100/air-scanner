@@ -197,11 +197,11 @@ def test_spi_blocks_are_checked():
     assert spilink.parse(raw) == (7, b"abc") and spilink.parse(b"\x01" + raw[1:]) is None and spilink.parse(raw[:4] + b"\x08" + raw[5:]) is None and spilink.parse(bytes(64)) is None
 
 
-def test_recordings_at_2_4_ghz_go_over_usb():
-    for mhz, spi_used in ((2428, False), (5731, True)):
+def test_recordings_at_2_4_ghz_go_over_usb_unless_the_wires_are_shielded():
+    for mhz, on, spi_used in ((2428, False, False), (2428, True, True), (5731, False, True)):
         p, spi = split_port(20)
         if not spi_used: p = Port([(k * 128, np.zeros((128, 2), np.int8)) for k in range(9)])
-        rx = SimpleNamespace(d=SimpleNamespace(s=p, spi=spi), P=esp_sdr.PROFILES["esp32c5"], cand=SimpleNamespace(address="/"), _freq=mhz)
+        rx = SimpleNamespace(d=SimpleNamespace(s=p, spi=spi), P=esp_sdr.PROFILES["esp32c5"], cand=SimpleNamespace(address="/"), _freq=mhz, settings=dict(spi_24=on))
         fr, info = esp_sdr.EspSdrReceiver.record(rx, 4, 0.05)
         assert fr and p.sent.endswith(b" 8 0 1\n") == spi_used and rx.d.spi is spi and not spi.closed
 
