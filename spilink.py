@@ -12,7 +12,7 @@ DEV_ESP32 = os.environ.get("AIRSCAN_SPI_ESP32", "/dev/spidev5.0")
 READY_ESP32 = int(os.environ.get("AIRSCAN_SPI_ESP32_READY", "6"))   # header pin 31
 BLOCK = 16384
 HEAD = struct.Struct("<4sIII16x")
-# 50 MHz is left out: on a real board it passed short tests, and then damaged a third of a recording's blocks.
+# 50 MHz is left out: it passes short tests, and then damages a third of a recording's blocks (docs/esp32-spi.md).
 SPEEDS = (33_400_000, 25_000_000, 20_000_000, 12_500_000, 5_000_000)   # a Pi 5 divides 200 MHz by an even number
 
 _SPI_MESSAGE, _SPI_MODE = 0x40206B00, 0x40016B01
