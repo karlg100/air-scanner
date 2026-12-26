@@ -6,7 +6,7 @@ and carries the commands. Without the wires everything works as before, over USB
 
 ## Wiring
 
-For a Seeed XIAO ESP32-C5 and a Raspberry Pi 5. Switch the Pi off first, and keep the wires under about 10 cm.
+For a Seeed XIAO ESP32-C5 and a Raspberry Pi 5. Switch the Pi off first, and keep the wires under about 10 cm, and wrap a ground wire around the four signal wires.
 
 | Wire | XIAO | ESP32-C5 | Pi header pin | Pi |
 | --- | --- | --- | --- | --- |
@@ -47,9 +47,12 @@ These come from `tools/record_test.py`. In the scanner itself, a range up to 3.8
 everything ends at the size limit, after about 4.4 seconds. A range of 4 MHz already takes 8 MS/s, which the link can't carry nonstop: about
 70% was kept.
 
-**Only 5 GHz recordings use SPI.** While the board sends over SPI, its noise level at 2.4 GHz rises by 4 to 6 dB, at every clock from 12.5 to
-33 MHz. That is enough to keep a squelch open, so the memory fills with silence. At 5.2 to 5.8 GHz nothing changes. The noise is broad;
-whether it comes from the wires or from inside the board isn't known. Recordings at 2.4 GHz therefore still go over USB.
+**Wrap a ground wire around the four signal wires.** Without that, the noise level at 2.4 GHz rose by 4 to 6 dB while the board was sending over
+SPI, at every clock from 12.5 to 33 MHz. That is enough to keep a squelch open, so the memory fills with silence. With the ground wire wrapped
+around them the rise was 0.1 to 0.9 dB (measured once, with more traffic in the band). At 5.2 to 5.8 GHz there is no difference either way.
+
+Recordings at 2.4 GHz therefore go over USB until you turn on **SPI for 2.4 GHz recordings too** in the receiver's settings. With wrapped wires
+and that setting, 2-second recordings with a squelch took about 2.5 seconds instead of 5 to 7.5, and lost no more samples than over USB.
 
 The kernel log shows "requested source burst length 4 exceeds supported burst length 3 - data may be lost" while blocks arrive. All test
 data came through intact all the same.
