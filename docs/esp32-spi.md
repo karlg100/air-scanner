@@ -1,12 +1,12 @@
-# Recordings over SPI (ESP32-C5)
+# ESP32 boards over SPI
 
 The ESP32-C5's USB port runs at 12 Mbit/s, which carries about 1 MB/s. A recording without gaps can fill the board's 8 MB of memory
 faster than that. Four wires to the Pi's second SPI bus give the samples a faster way out. USB stays connected: it powers the board
 and carries the commands. Without the wires everything works as before, over USB.
 
-## Wiring
+## Wiring the ESP32-C5
 
-For a Seeed XIAO ESP32-C5 and a Raspberry Pi 5. Switch the Pi off first, and keep the wires under about 10 cm, and wrap a ground wire around the four signal wires.
+For a Seeed XIAO ESP32-C5 and a Raspberry Pi 5. Switch the Pi off first, and keep the wires under about 10 cm.
 
 | Wire | XIAO | ESP32-C5 | Pi header pin | Pi |
 | --- | --- | --- | --- | --- |
@@ -17,7 +17,12 @@ For a Seeed XIAO ESP32-C5 and a Raspberry Pi 5. Switch the Pi off first, and kee
 | Ground | GND | | 39 | |
 | Ground | GND | | 34 | |
 
-![Pinouts of the XIAO ESP32-C5 and the Raspberry Pi's 40-pin header, with the six wires between them](images/esp32-spi-wiring.svg)
+![Pinouts of the XIAO ESP32-C5, the Raspberry Pi's 40-pin header and a 30-pin ESP32-WROOM-32 board, with the wires between them](images/esp32-spi-wiring.svg)
+
+The picture also shows a second board, an original ESP32 ([below](#a-second-board-the-original-esp32)). Each works without the other.
+
+**Wrap the ground wire around the four signal wires** (clock, data, select and data ready), over their whole length. It shields them: without it
+they add noise at 2.4 GHz while the board sends (measurements below).
 
 Seen from below, the XIAO's two rows of pins swap sides. On a touchscreen board the solder pads can be in another order than on the
 Pi, so go by the GPIO numbers printed there.
@@ -25,7 +30,28 @@ Pi, so go by the GPIO numbers printed there.
 Don't connect 5V or 3V3: the board gets its power from USB. Pin 38 (MOSI) stays empty, nothing is sent that way.
 SPI0 isn't used because Adafruit's PiTFT screens need it. Those screens bring pins 27 to 40 out as solder pads.
 
-## Setting up the Pi
+## A second board: the original ESP32
+
+An original ESP32 (ESP32-WROOM-32) sends everything through a serial chip, and a CH340 loses bytes above 230,400 baud on a Pi: one capture of
+16,380 samples takes 1.4 seconds. SPI is meant to bring that down to a few hundredths of a second. The board has its own SPI bus on the Pi,
+so it doesn't slow the ESP32-C5 down. It has no memory for recordings without gaps; it only delivers its captures faster.
+
+| Wire | 30-pin ESP32 board | Pi header pin | Pi |
+| --- | --- | --- | --- |
+| Clock | D18 | 10 | GPIO15, SPI5 SCLK |
+| Data to the Pi | D19 | 33 | GPIO13, SPI5 MISO |
+| Select | D5 | 32 | GPIO12 |
+| Data ready | D4 | 31 | GPIO6 |
+| Ground | GND, next to D15 | 30 | |
+
+The same rules apply: Pi off, wires under about 10 cm, the ground wire wrapped around the other four, no 3V3 or VIN. Pin 10 lies under an
+Adafruit PiTFT, so it has to be reached at the screen's own 40-pin connection. Add `dtoverlay=spi5-1cs` to `/boot/firmware/config.txt`; after a restart
+`/dev/spidev5.0` appears.
+
+This link is new. The wiring and the firmware command (`CAPSPI`) are ready, but nothing has been measured over the wires yet, and the scanner still
+reads this board over USB.
+
+## Setting up the Pi for the ESP32-C5
 
 1. Add `dtoverlay=spi1-1cs,cs0_pin=16` to `/boot/firmware/config.txt`, under `[all]`.
 2. Restart the Pi. `/dev/spidev1.0` appears. The scanner's user needs the groups `spi` and `gpio`.
