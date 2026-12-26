@@ -201,10 +201,14 @@ def _counts(T, now):
     return out
 
 
-def listened(db, now):
-    """-> (since when it's counted, {"today": hours of listening, ...})"""
-    since = db.execute("SELECT MIN(hour) FROM tire_listen").fetchone()[0] * 3600
-    return since, {k: db.execute("SELECT COALESCE(SUM(secs), 0) FROM tire_listen WHERE band = 'ism315' AND hour >= ?", (int(t0 // 3600),)).fetchone()[0] / 3600 for _, k, t0 in _windows(now)}
+def listened(db, band, now):
+    """How long the scanner listened on a band -> {"since": when the count began, "today": hours, "week": ...}"""
+    since = db.execute("SELECT MIN(hour) FROM tire_listen WHERE band IN (?, ?)", (band, "" if band == "ism315" else band)).fetchone()[0]
+    return dict({k: round(db.execute("SELECT COALESCE(SUM(secs), 0) FROM tire_listen WHERE band = ? AND hour >= ?", (band, int(t0 // 3600))).fetchone()[0] / 3600, 2) for _, k, t0 in _windows(now)},
+                since=(since if since is not None else int(now // 3600)) * 3600)
+
+
+def _bands(C): return sorted({s[1][9] for c in C.values() for s in c["sensors"]})
 
 
 def _item(c, now, L):
@@ -224,15 +228,15 @@ def items(db, t0=0, t1=None, band=None):
     """Every car heard in a window, as decoded.items() gives every other kind."""
     now = time.time(); C = _load(db); t1 = t1 or now
     if not C: return []
-    since, L = listened(db, now); L = {k: round(v, 1) for k, v in L.items()}
-    return sorted((_item(c, now, L) for c in C.values() if any(v["last"] >= t0 and v["first"] <= t1 for v in c["visits"]) and (band is None or any(s[1][9] == band for s in c["sensors"]))), key=lambda e: -e["last"])
+    L = {b: listened(db, b, now) for b in _bands(C)}
+    return sorted((_item(c, now, L[c["sensors"][-1][1][9]]) for c in C.values() if any(v["last"] >= t0 and v["first"] <= t1 for v in c["visits"]) and (band is None or any(s[1][9] == band for s in c["sensors"]))), key=lambda e: -e["last"])
 
 
 def summary(db):
-    """For the head of the list: how many cars, and how long the scanner listened for them."""
+    """For the head of the list: how many cars, and how long the scanner listened on each band they were heard on."""
     C = _load(db)
     if not C: return dict(cars=0)
-    since, L = listened(db, time.time()); return dict(cars=len(C), since=since, listened_h={k: round(v, 2) for k, v in L.items()})
+    now = time.time(); return dict(cars=len(C), listened_h={b: listened(db, b, now) for b in _bands(C)})
 
 
 def log(db, car, limit=200):

@@ -71,7 +71,7 @@ function renderDecoded(){
   const show = K.filter(k => !DQ.k || k.id === DQ.k), body = $("#d-body"), sig = show.map(k => k.id).join();
   if (body.dataset.sig !== sig) { body.dataset.sig = sig; body._html = null; body.innerHTML = show.map(k => `<section data-k="${k.id}"><h2>${esc(k.label)} <small></small></h2><div class="dview" hidden></div><div class="dlist"></div></section>`).join(""); }
   for (const k of show) {
-    const S = body.querySelector(`section[data-k="${k.id}"]`), all = DEC.items.filter(e => e.kind === k.id), L = all.filter(hit); S.hidden = !!q && !L.length;
+    const S = body.querySelector(`section[data-k="${k.id}"]`), all = DEC.items.filter(e => e.kind === k.id), L = all.filter(hit); S.hidden = !!q && !(k.id === "car" ? carList(L) : L).length;
     if (k.id === "station" && assignOf("fm") && !S.querySelector("h2 button")) S.querySelector("h2").insertAdjacentHTML("beforeend", ` <button class="playb" data-dread title="Go over the whole FM band now: about 3 minutes, sweeps on that receiver pause">Read all stations now</button>`);
     if (k.id === "sensor") decLive(S, DLIVE_BANDS); if (k.id === "car") decLive(S, ["ism315"]);
     S.querySelector("small").textContent = k.n ? `${k.n} ${k.n === 1 ? k.one : k.many}` : "";

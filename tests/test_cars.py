@@ -94,6 +94,13 @@ def test_nothing_heard_yet(tmp_path):
     cars.heard(db, "ism433", [dict(model="Acurite-Tower", id=1, ts=1)], 10); assert db.execute("SELECT COUNT(*) FROM sqlite_master").fetchone()[0] == 0          # nor for other sensors
 
 
+def test_listening_is_counted_for_the_cars_own_band(road):
+    road.listen(3600, [(1, SET[0])]); road.now += 5
+    cars.heard(road.db, "ism433", [dict(type="TPMS", model="Ford", id="abc123", ts=road.now, freq_mhz=433.92, pressure_kPa=220.6)], 1800)
+    assert {c["band"]: c["data"]["listened_h"]["today"] for c in road.cars().values()} == {"ism315": 1.0, "ism433": 0.5}
+    L = cars.summary(road.db)["listened_h"]; assert {b: x["today"] for b, x in L.items()} == {"ism315": 1.0, "ism433": 0.5}
+
+
 def test_on_the_page(road, tmp_path, monkeypatch):
     monkeypatch.setattr(web, "DB_PATH", str(tmp_path / "t.db")); road.db.execute("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT)"); road.now = time.mktime(time.localtime()) - 60; road.listen(30, [(1, SET[0]), (2, SET[1])])
     from receivers import rtl433

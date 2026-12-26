@@ -362,7 +362,10 @@ def finish(c, q, res, iq_dir):
     _set(c, k["id"], result=json.dumps(out, default=str), **kw); c.commit()
     if decs:                                                       # known devices show up as decoded, like the listener's finds
         from receivers import rtl433
-        rtl433.store(c, q.get("device"), k["band"], [dict(d, ts=q["ts"], freq_mhz=k["center"]) for d in decs if solid(d) or d.get("model") in slugs], source="rtl_433")
+        import cars
+        L = [dict(d, ts=q["ts"], freq_mhz=k["center"]) for d in decs if solid(d) or d.get("model") in slugs]
+        cars.heard(c, k["band"], L, 0)                             # first, as in scanner.listen_store; a capture isn't time spent listening
+        rtl433.store(c, q.get("device"), k["band"], L, source="rtl_433")
     evict(c, iq_dir)
 
 
