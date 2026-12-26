@@ -21,6 +21,7 @@ def loud(x): return x * 100 / np.abs(x).max()
 @pytest.mark.parametrize("snr", [50, 20, 8])
 def test_strong_and_weak(snr):
     r = tpms.decode(air(snr), FS, FC); assert len(r) == 1 and {k: r[0][k] for k in SAID} == SAID
+    assert snr > 40 or abs(r[0]["snr"] - snr - 3) < 2.5                  # said for one chip: 10 kHz
     assert abs(r[0]["t"] - 0.1) < 1e-3 and abs(r[0]["freq"] - 314.98) < 0.006 and "213 kPa (31 psi)" in r[0]["summary"]
 
 
@@ -54,7 +55,7 @@ def test_next_to_rtl433(monkeypatch, tmp_path):
     assert len(rtl433.decode_stream(chunks(air(45)), FS, FC)) == 1                                                         # not twice
     r = rtl433.decode_stream(chunks(air(10)), FS, FC); assert len(r) == 1 and {k: r[0][k] for k in SAID} == SAID
     db = sqlite3.connect(tmp_path / "t.db"); rtl433.store(db, "rtl0", "ism315", r); e, = decoded.items(db, 0, 9e9)
-    assert e["kind"] == "sensor" and e["title"] == "PMV-107J #00123456" and e["line"] == "tire 31 psi (213 kPa), 1.0 °C, battery ok" and e["fields"]["Pressure"] == "213.3 kPa"
+    assert e["source"] == "weak signals" and 11 < e["snr"] < 15 and e["kind"] == "sensor" and e["title"] == "PMV-107J #00123456" and e["line"] == "tire 31 psi (213 kPa), 1.0 °C, battery ok" and e["fields"]["Pressure"] == "213.3 kPa"
 
 
 def test_a_tire_reads_the_same_from_any_decoder():

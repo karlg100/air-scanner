@@ -115,6 +115,7 @@ def _piece(x, fs, fc_mhz):
         m = parse(bits[j]); tried.append((i, m is not None))
         if not m: continue
         psi = m["pressure_kPa"] / 6.894757
-        out.append(dict(m, freq=round(float(f0 + (lo + hi) / 2 * df / 1e6), 3), t=float(i * step),
+        snr = 20 * np.log10(0.886 + 0.463 * np.sqrt(2) * whole[j])                 # a tone against the noise's strength, from the noise's own mean and spread
+        out.append(dict(m, snr=round(float(snr), 1), freq=round(float(f0 + (lo + hi) / 2 * df / 1e6), 3), t=float(i * step),
                         summary=f"tire {m['pressure_kPa']:.0f} kPa ({psi:.0f} psi), {m['temperature_C']:.0f} °C, battery {'ok' if m['battery_ok'] else 'LOW'}"))
     return sorted(out, key=lambda m: m["t"])
