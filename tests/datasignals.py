@@ -1,7 +1,7 @@
 """Makes the signals the data decoders are tested on: bits, tones and FM as a transmitter would send them."""
 import struct
 import numpy as np
-from datamodes import dsp, lora, same, sonde, pager
+from datamodes import dsp, lora, same, sonde, pager, tpms
 
 
 def fm(freq_hz, fs, amp=1.0):
@@ -130,3 +130,12 @@ def lora_packet(payload, sf, bw, fs, sync=0x2B, cr=1, ppm=0.0):
     E = np.r_[0, np.cumsum([n] * 12 + [n / 4] + [n] * (len(K) - 13))]; c = np.arange(int(E[-1] * r)) / r; i = np.clip(np.searchsorted(E, c, "right") - 1, 0, len(K) - 1)
     k, up = np.array(K).T[:, i]; f = ((c - E[i] + k) % n / n - 0.5) * up
     return fm(f * bw * (1 + ppm * 1e-6), fs)
+
+
+def tire(fs, sensor=0x0123456, pressure=126, temp=41, flags=0x10, chip=100.9e-6, dev=40e3, first=-1):
+    """One packet of a PMV-107J tire pressure sensor. Checked against rtl_433."""
+    v = (sensor << 30 | flags << 24 | pressure << 16 | (pressure ^ 255) << 8 | temp).to_bytes(8, "big"); v = int.from_bytes(v + bytes([tpms.crc8(v)]), "big")
+    c = [first] * 6 + [-first] * 6 + [first] * 2
+    for b in format(v, "066b"): c.append(-c[-1]); c.append(c[-1] if b == "1" else -c[-1])
+    c += [-c[-1]] * 2                                               # a tone after the last bit, without which rtl_433 drops it
+    return fm(nrz([k > 0 for k in c], 1 / chip, fs) * dev, fs)

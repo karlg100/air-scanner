@@ -211,8 +211,11 @@ and 250+ other protocols, each with a checksum or integrity check. Results go to
 | LoRa: Meshtastic, LoRaWAN | 902-928 MHz | node or device number, who it's for, hops, signal to noise | every 3 minutes, on a Pi 5 |
 | Ships (AIS) | 161.975, 162.025 MHz | MMSI, name, position, speed, destination | every 10 minutes |
 | Airliners' text messages (ACARS) | 129.45-131.725 MHz | tail number, flight, kind of message, its text, position if it has one | 8 s every 2 minutes (`acars_s`, `acars_every_s`), with Airband assigned |
+| Tire pressure sensors (PMV-107J: Toyota, Lexus, Scion) | 315 MHz | sensor number, pressure, temperature, battery | with rtl_433, in the same turns and in Listen live, on a Pi 5 |
 | Weather radio alerts (SAME) | 162.400-162.550 MHz | the kind of alert, county codes, how long it lasts | while a NOAA station is played or recorded |
 
+- rtl_433 reads many makes of tire sensor, this one too, when they're strong. The scanner's own decoder is for weak ones: it compares the two tones over each
+  0.1 ms and takes the likeliest message, and in simulations still reads most packets at 6 dB over the noise in 20 kHz. Sensors send about once a minute, mostly while driving.
 - LoRa is heard far below the noise, so a node can be decoded that no sweep shows. The contents of Meshtastic and LoRaWAN packets are encrypted
   and not opened.
 - A band where 20 minutes of listening brought nothing gets a turn only every 15 minutes, until it does.
