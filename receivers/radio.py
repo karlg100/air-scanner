@@ -252,7 +252,10 @@ def decode(cap, state):
                 if c in H: H[c].append(y[("hd", c)])
         for c in on:
             f = R[c].station.fields() if c in R else {}; m = np.concatenate(M.pop(c)) if M[c] else np.zeros(0, np.float32); weak = False
-            if not f.get("pi"): f = weak_fields(c, rds.soft_bits(m, FS_RDS, listed(c)), cap["ts"], len(m) / FS_RDS); weak = bool(f)
+            if not f.get("pi") or not f.get("names") or not f.get("text"):
+                w = weak_fields(c, rds.soft_bits(m, FS_RDS, listed(c)), cap["ts"], len(m) / FS_RDS); weak = not f.get("pi") and bool(w)
+                if weak: f = w
+                elif w.get("pi") == f.get("pi"): f = {**w, **({"share": 1.0} if f.get("names") else {}), **f}      # strong, but it hadn't said it all yet: what repeats add
             hd = hd_decode(np.concatenate(H.pop(c))) if c in H else None
             if f.get("pi") or hd: out.append(item(c, f, hd, on[c], cap["ts"], weak))
         out = [o for o in out if not any(o is not q and o["fields"].get("PI code") and o["fields"]["PI code"] == q["fields"].get("PI code")      # a strong station also
