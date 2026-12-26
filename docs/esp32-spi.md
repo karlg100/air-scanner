@@ -48,8 +48,11 @@ The same rules apply: Pi off, wires under about 10 cm, the ground wire wrapped a
 Adafruit PiTFT, so it has to be reached at the screen's own 40-pin connection. Add `dtoverlay=spi5-1cs` to `/boot/firmware/config.txt`; after a restart
 `/dev/spidev5.0` appears.
 
-This link is new. The wiring and the firmware command (`CAPSPI`) are ready, but nothing has been measured over the wires yet, and the scanner still
-reads this board over USB.
+The board needs a firmware whose `CAPS` lists `CAPSPI`. When the scanner opens the board, it sends itself known data over the wires and picks the
+fastest clock without errors. Without the wires, or after errors at the slowest clock, captures go over the serial port as before.
+`tools/spi_capture_test.py PORT` tries every clock and times captures both ways.
+
+This link is new: nothing has been measured over the wires yet.
 
 ## Setting up the Pi for the ESP32-C5
 
@@ -99,3 +102,7 @@ for mode 0 above 25 MHz:
 | 12 | 4 | All three words above and `0x5a5aa5a5`, exclusive or |
 | 16 | 16 | Spare |
 | 32 | up to 16,352 | The same frames that USB would carry |
+
+The original ESP32 uses the same header with blocks of 32,808 bytes: one capture each, as signed I and Q bytes, up to 32,768 of them, then filler. Its
+first spare word holds the payload's CRC-32. It works in SPI mode 1. `CAPSPI <samples> <rate>` answers like `CAP16`, but the payload comes over SPI;
+`CAPSPI?` offers the last one again.
