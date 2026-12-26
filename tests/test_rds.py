@@ -176,11 +176,18 @@ def test_stations_without_a_name_get_long_turns_too(monkeypatch):
 def test_a_restart_keeps_what_was_collected(monkeypatch):
     soft = rds.soft_bits(weak(station_bits(repeat=9), 0.8), 240e3); a = radio.weak_fields(88.3, soft, 1e6, 12); assert a["call"] == "WABC"
     radio.weak_fields(88.3, soft, 1e6 + radio.KEEP_EVERY_S, 12); before = radio._weak[88.3]
-    for late, kept in ((3600, True), (radio.WEAK_KEEP_S + 1, False)):
+    for late, kept in ((3600, True), (radio.WEAK_KEEP_S + 1, True), (2 * radio.WEAK_KEEP_S, False)):
         monkeypatch.setattr(radio, "_weak", {}); monkeypatch.setattr(radio, "_kept_at", [None]); radio.weak_fields(88.3, soft, 1e6 + late, 12)
-        assert (radio._weak[88.3]["t0"] == 1e6) is kept and (radio._weak[88.3]["rep"].fed == before["rep"].fed + 1) is kept
+        assert (radio._weak[88.3]["t0"] == 1e6) is (late == 3600) and (radio._weak[88.3]["rep"].fed == before["rep"].fed + 1) is kept
     open(radio._kept(), "wb").write(b"cut off"); monkeypatch.setattr(radio, "_weak", {}); monkeypatch.setattr(radio, "_kept_at", [None])
     assert radio.weak_fields(88.3, soft, 2e6, 12)["call"] == "WABC"
+
+
+def test_which_name_is_the_stations_own():
+    f = radio.station_name
+    assert f(["The Man", "Rock 101"], 101.1, "WGIR") == "Rock 101" and f(["104-5", "Hello", "Adele"], 104.5, "WXLO") == "104-5" and f(["KISS 108"], 107.9, "WXKS", 0.1) == "KISS 108"
+    assert f(["1999", "99.5 FM", "WXYZ"], 99.5, "WXYZ") == "WXYZ" and f(["1999", "99.5 FM"], 99.5, "WXYZ", 0.1) == "99.5 FM" and f(["1999"], 99.5, "WXYZ", 0.1) is None
+    assert f(["The Man"], 101.1, "WGIR", 0.2) is None and f(["MAGIC"], 106.7, "WMJX", 0.9) == "MAGIC" and f(["a", "b", "c"], 101.1, None) is None and f([], 101.1, None) is None
 
 
 def test_programme_type_only_when_certain():

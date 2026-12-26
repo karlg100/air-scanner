@@ -28,6 +28,7 @@ PILOT_HD = 15.0                  # dB: HD Radio needs a stronger signal
 WEAK_HALF = 70e3                 # Hz: half the width a weak station is received with (less noise, a little distortion)
 WEAK_KEEP_S = 12 * 3600          # what recordings of a weak station say is added up for this long
 _weak = {}                       # channel -> dict(w=rds.Weak, rep=rds.Repeats, t0=, t=), in the decoder process
+NAME_SHARE = 0.4                 # of the time: less, and a weak station's name may be a piece of a ticker
 KEEP_EVERY_S = 1800; KEEP_FORMAT = 1; _kept_at = [None]      # saved this often for the next start (2 or 3 MB); the format goes up when Weak or Repeats change
 LONG_S, LONG_TURN = 60.0, 3      # every third turn stays on one weak station this long: a text takes many repeats
 LONG_OFF = 250e3                 # Hz: how far beside the station such a recording is centred
@@ -199,12 +200,19 @@ def now_line(d):
     return ", ".join(x for x in (d.get("artist"), d.get("title")) if x) or None
 
 
+def station_name(names, mhz, call, share=1.0):
+    """Which of the names a station sends is its own. Many use the name as a ticker, and then a piece of a song ("The Man") may be the only
+    one read so far: one with the call sign or the frequency in it is right, any other has to be there much of the time (`share`)."""
+    own = re.compile(r"(?<!\d)(?:%d|%d|%d)(?!\d)" % (int(mhz), round(mhz), round(mhz * 10)))                # as "101", "104-5", "Kiss 108" or "1045"
+    for n in [n for n in names if call and call in n.upper()] + [n for n in names if own.search(n)]: return n
+    return names[0] if names and len(names) <= 2 and share >= NAME_SHARE else None
+
+
 def item(mhz, r, hd=None, snr=None, ts=None, weak=False):
     """One station as a decoded item (see decoded.py): what it is, what's on, and every field it sent."""
     f = f"{mhz:.1f}"; r = r or {}; h1 = (hd or {}).get("programs", {}).get(1, {})
     m = CALL.search((hd or {}).get("name") or ""); call = m.group(1) if m else r.get("call")
-    names = r.get("names") or []
-    name = names[0] if names and (len(names) <= 2 or (call and call in names[0].upper())) else None      # more: the name is used as a ticker
+    name = station_name(r.get("names") or [], mhz, call, r.get("share", 1.0))
     song = dict(h1) if h1.get("title") else dict(title=r.get("title"), artist=r.get("artist"), album=r.get("album"))
     F = {"Call sign": call, "Name": name, "Song": song.get("title"), "Artist": song.get("artist"), "Album": song.get("album"), "Text": r.get("text"),
          "Slogan": (hd or {}).get("slogan"), "Message": (hd or {}).get("message"), "Programme": r.get("pty"), "Host": r.get("host"), "PI code": r.get("pi")}
@@ -278,7 +286,7 @@ def _load(now):
     """What an earlier run of the scanner had collected on weak stations: a restart shouldn't cost hours of it."""
     try:
         with open(_kept(), "rb") as f: d = pickle.load(f)
-        if d["format"] == KEEP_FORMAT: _weak.update({c: e for c, e in d["weak"].items() if c not in _weak and 0 <= now - e["t0"] < WEAK_KEEP_S})
+        if d["format"] == KEEP_FORMAT: _weak.update({c: e for c, e in d["weak"].items() if c not in _weak and 0 <= now - e["t"] < WEAK_KEEP_S})
     except FileNotFoundError: pass
     except Exception as e: log.warning("weak FM stations: starting afresh (%s)", e)              # (cut off, or from another version)
 
@@ -301,7 +309,8 @@ def weak_fields(c, soft, ts, secs):
 
 def _weak_fields(c, soft, ts, secs):
     e = _weak.get(c)
-    if e is None or not 0 <= ts - e["t0"] < WEAK_KEEP_S: e = _weak[c] = dict(w=rds.Weak(), rep=None, t0=ts, t=ts)
+    if e is None or not 0 <= ts - e["t"] < WEAK_KEEP_S: e = _weak[c] = dict(w=rds.Weak(), rep=None, t0=ts, t=ts)
+    elif not 0 <= ts - e["t0"] < WEAK_KEEP_S: e.update(w=rds.Weak(), t0=ts)                       # its name stays while it's still the same station
     calls = listed(c)
     if e["rep"] is None or not rds.Weak.has(soft, e["rep"].pi):
         pi = e["w"].add(soft).best(calls)
@@ -312,7 +321,7 @@ def _weak_fields(c, soft, ts, secs):
     e["t"] = ts + secs
     if rds.Weak.has(soft, rep.pi): rep.feed(soft)
     call = (calls.get(rep.pi) or rds.callsign(rep.pi)) if US else None; names, t = rep.names, rep.text
-    f = dict(pi=f"{rep.pi:04X}", call=call, names=names, text=t and t[0], whole=bool(t and t[1]))
+    f = dict(pi=f"{rep.pi:04X}", call=call, names=names, share=rep.share, text=t and t[0], whole=bool(t and t[1]))
     if rep.pty is not None and names: f["pty"] = (rds.PTY_US if US else rds.PTY_EU)[rep.pty]
     return {k: v for k, v in f.items() if v}
 

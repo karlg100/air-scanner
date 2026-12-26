@@ -464,6 +464,11 @@ class Repeats:
     def name(self): return next(iter(self.names), None)
 
     @property
+    def share(self):
+        """How much of the time the most frequent name is there, 0 to 1."""
+        return self.shown[0]["n"] / sum(e["n"] for e in self.shown) if self.shown else 0.0
+
+    @property
     def text(self):
         """(text, whole?) with an ellipsis for what's missing, or None while less than half of it is known: the last one, or if that
         isn't readable yet, one that was on the air shortly before, in the same recording."""
