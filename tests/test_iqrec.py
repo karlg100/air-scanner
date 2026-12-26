@@ -219,32 +219,30 @@ def test_a_helper_process_lets_go_of_the_ready_line(monkeypatch):
 
 class FakeEsp32:
     """An original ESP32 behind its SPI wires: Snapshots clocks `damage[k]` for the k-th block, or what the board really offers."""
-    def __init__(self, late, damage=(), taken=True):
+    def __init__(self, damage=(), taken=True):
         import spilink, zlib
         self.link = link = spilink.Snapshots.__new__(spilink.Snapshots); self.damage = list(damage); self.sent = []; self.data = bytes(range(256)) * 4
-        link.late, link.hz, link.bad, link.expect, link.spi, link.gpio = late, spilink.Snapshots.speeds[0], [], 0, None, None
+        link.late, link.hz, link.bad, link.expect, link.spi, link.gpio = False, spilink.Snapshots.speeds[0], [], 0, None, None
         link.start = lambda: setattr(link, "expect", 0)
         def block(timeout):
             if not taken: return None
             raw = struct.pack("<4sIII16x", b"SPB1", 0, 1024, 0x31425053 ^ 1024 ^ 0x5A5AA5A5) + self.data + bytes(link.size - 32 - 1024)
             if self.damage and self.damage.pop(0): raw = b"\x55" * link.size
-            if late: raw = (int.from_bytes(raw, "big") >> 1 | 1 << 8 * link.size - 1).to_bytes(link.size, "big")       # a stray first bit
-            link.buf = SimpleNamespace(raw=raw); got = spilink.parse(link.raw())
+            got = spilink.parse(raw)
             return got[1] if got else b""
         link.block = block; self.spi = link; self.crc = zlib.crc32(self.data)
     def cmd(self, line): self.sent.append(line); return f"DATA 512 {self.crc:08x} 7"
     cap16 = espsdr.ESPSDR.cap16
 
 
-@pytest.mark.parametrize("late", (False, True))
-def test_an_original_esp32_captures_over_spi(late):
-    b = FakeEsp32(late); x, us = b.cap16(512, 0)
+def test_an_original_esp32_captures_over_spi():
+    b = FakeEsp32(); x, us = b.cap16(512, 0)
     assert us == 7 and len(x) == 512 and x[1] == 2 - 3j and b.sent == ["CAPSPI 512 0"]
-    b = FakeEsp32(late, damage=[1]); assert len(b.cap16(512, 0)[0]) == 512 and b.sent == ["CAPSPI 512 0", "CAPSPI?"]
+    b = FakeEsp32(damage=[1]); assert len(b.cap16(512, 0)[0]) == 512 and b.sent == ["CAPSPI 512 0", "CAPSPI?"]
 
 
 def test_a_bad_link_to_an_original_esp32_slows_down_and_ends_on_the_serial_port():
-    b = FakeEsp32(False, damage=[1] * 100)
+    b = FakeEsp32(damage=[1] * 100)
     for hz in b.link.speeds[1:]:
         with pytest.raises(RuntimeError): b.cap16(512, 0)
         assert b.spi.hz == hz
@@ -252,6 +250,33 @@ def test_a_bad_link_to_an_original_esp32_slows_down_and_ends_on_the_serial_port(
     assert b.spi is None
     b.cmd = lambda line: b.sent.append(line) or f"DATA 512 {b.crc:08x} 7"; b.read_exact = lambda n: b.data[:n]
     assert len(b.cap16(512, 0)[0]) == 512 and b.sent[-1] == "CAP16 512 0"
-    b = FakeEsp32(False, taken=False)
+    b = FakeEsp32(taken=False)
     with pytest.raises(RuntimeError, match="no capture"): b.cap16(512, 0)
     assert b.sent == ["CAPSPI 512 0"]
+
+
+@pytest.mark.parametrize("half,delay", ((5, 0), (5, 6), (7, 9), (16, 20)))
+def test_the_state_machine_reads_every_bit_of_a_block(half, delay):
+    """The program on a small model of the Pi 5's programmable I/O, against a board that answers `delay` cycles after the rising clock edge."""
+    import spilink
+    prog = spilink.spi_program(half); data = bytes(range(37, 37 + 8)); want = [d >> 7 - k & 1 for d in data for k in range(8)]
+    pc = clock = x = t = 0; select = 1; got = []; edges = []; line = []; selected = []
+    while len(selected) < 2:
+        w = prog[pc]; was = clock; clock = w >> 12 & 1; op = w & 0xE0FF; step = pc + 1
+        if clock and not was:
+            assert not select; edges.append(t); line.append((t + delay, want[len(edges) - 1]))       # one edge too many would fail here
+        if op == 0x6020: x = len(want) - 1
+        elif op >> 8 == 0xE0: select = w & 1; selected.append((t, len(edges)))
+        elif op & 0xE0E0 == 0x40:
+            if x: step = w & 31
+            x -= 1
+        elif op == 0: step = 0
+        elif op == 0x4001: got.append([b for at, b in line if at <= t - 2][-1])                         # inputs are seen two cycles late
+        t += 1 + (w >> 8 & 15); pc = 4 if pc == 11 else step
+    assert len(prog) == 12 and got == want and selected[1][1] == len(want) and {b - a for a, b in zip(edges, edges[1:])} == {2 * half}
+
+
+def test_the_programmable_io_is_called_as_the_kernel_has_it():
+    import spilink
+    assert spilink._pio(1, "<HHHxxQ", 0, 1, 32800, 0)[0] == 0x40106601 and spilink._pio(42, "<HBxI", 0, 1, 0)[0] == 0xC008662A
+    assert spilink._pio(11, "<HH32H", 12, 0xFFFF, *spilink.spi_program(5), *[0] * 20)[0] == 0x4044660B

@@ -2,14 +2,15 @@
 format: docs/esp32-spi.md).
 
 The Pi is the SPI master. The board offers blocks of 16 KiB and changes the level of its "ready" line for each one, so every
-edge stands for exactly one block. Commands and replies stay on USB. (An original ESP32 offers one block of 32 KiB for each capture.) Only the standard library is needed: spidev and the GPIO
-character device are plain ioctls."""
-import ctypes, fcntl, glob, json, os, queue, select, struct, threading, time, weakref, zlib
+edge stands for exactly one block. Commands and replies stay on USB. (An original ESP32 offers one block of 32 KiB for each capture, and
+its clock comes from a Pi 5's programmable I/O, which can use any pin.) Only the standard library is needed: spidev, the programmable I/O and
+the GPIO character device are plain ioctls."""
+import array, ctypes, fcntl, glob, json, os, queue, select, struct, threading, time, weakref, zlib
 
 DEV = os.environ.get("AIRSCAN_SPI", "/dev/spidev1.0")
 READY = int(os.environ.get("AIRSCAN_SPI_READY", "26"))   # GPIO number, header pin 37
-DEV_ESP32 = os.environ.get("AIRSCAN_SPI_ESP32", "/dev/spidev5.0")
-READY_ESP32 = int(os.environ.get("AIRSCAN_SPI_ESP32_READY", "6"))   # header pin 31
+PIO = "/dev/pio0"
+PINS_ESP32 = tuple(map(int, os.environ.get("AIRSCAN_ESP32_PINS", "5,13,12,6").split(",")))   # GPIO of clock, data, select, ready: header pins 29, 33, 32, 31
 BLOCK = 16384
 HEAD = struct.Struct("<4sIII16x")
 # 50 MHz is left out: it passes short tests, and then damages a third of a recording's blocks (docs/esp32-spi.md).
@@ -53,7 +54,7 @@ os.register_at_fork(after_in_child=_forked)
 class Link:
     """late: take each bit at the clock edge on which the board already moves to the next one, half a clock later than SPI mode 0
     has it. The board's answer is a few nanoseconds behind the clock, so that bit is still there, and fast clocks get twice the time."""
-    size, speeds = BLOCK, SPEEDS
+    size, speeds, ways = BLOCK, SPEEDS, (True, False)          # ways: the values of late worth trying
     def __init__(self, dev=None, line=None, hz=None, late=True):
         dev, line, hz = dev or DEV, READY if line is None else line, hz or self.speeds[-1]
         self.hz, self.late, self.bad, self.expect, self._mode = hz, late, [], 0, None
@@ -67,6 +68,10 @@ class Link:
             finally: os.close(chip)
         except BaseException: self.close(); raise
         self.buf = ctypes.create_string_buffer(self.size)
+        try: self.setup()
+        except BaseException: self.close(); raise
+
+    def setup(self):
         try: self.piece = min(self.size, int(open("/sys/module/spidev/parameters/bufsiz").read()))      # what the driver takes at once
         except (OSError, ValueError): self.piece = 4096
 
@@ -79,11 +84,18 @@ class Link:
         """Before a command that uses the link: forget edges left over from the last one."""
         while select.select([self.gpio], [], [], 0)[0]: os.read(self.gpio, 48 * 64)
         self.expect = self.pending = 0; self.bad = []
-        if self._mode != self.late: fcntl.ioctl(self.spi, _SPI_MODE, struct.pack("B", self.mode())); self._mode = self.late
+        self.ready()
 
-    def mode(self): return int(self.late)
+    def ready(self):
+        """Set the bus to the clock and mode of the next blocks."""
+        if self._mode != self.late: fcntl.ioctl(self.spi, _SPI_MODE, struct.pack("B", self.late)); self._mode = self.late
 
-    def raw(self): return self.buf.raw
+    def fetch(self):
+        """Clock one block out of the board."""
+        for at in range(0, self.size, self.piece):             # one after the other, with the board selected all along
+            n = min(self.piece, self.size - at)
+            fcntl.ioctl(self.spi, _SPI_MESSAGE, struct.pack("<QQIIHBBBBBB", 0, ctypes.addressof(self.buf) + at, n, int(self.hz), 0, 8, at + n < self.size, 0, 0, 0, 0))
+        return self.buf.raw
 
     def block(self, timeout):
         """The next block's payload, or None if none is ready in time. b"" for a damaged one."""
@@ -91,10 +103,7 @@ class Link:
             if not select.select([self.gpio], [], [], timeout)[0]: return None
             self.pending = len(os.read(self.gpio, 48 * 64)) // 48
         self.pending -= 1
-        for at in range(0, self.size, self.piece):             # one after the other, with the board selected all along
-            n = min(self.piece, self.size - at)
-            fcntl.ioctl(self.spi, _SPI_MESSAGE, struct.pack("<QQIIHBBBBBB", 0, ctypes.addressof(self.buf) + at, n, int(self.hz), 0, 8, at + n < self.size, 0, 0, 0, 0))
-        got = parse(self.raw())
+        got = parse(self.fetch())
         if got is None or got[0] != self.expect: self.bad.append(self.expect); self.expect += 1; return b""
         self.expect += 1
         return got[1]
@@ -112,21 +121,67 @@ class Link:
     def __str__(self): return f"SPI {self.hz / 1e6:.0f} MHz"
 
 
+def _pio(nr, layout, *values):
+    """(ioctl number, argument) of the rp1-pio driver."""
+    b = bytearray(struct.pack(layout, *values)); return (3 if nr == 42 else 1) << 30 | len(b) << 16 | 102 << 8 | nr, b
+
+
+def spi_program(half):
+    """A state machine that reads as an SPI master: it takes the number of bits less one, selects the board, and clocks them in with `half` cycles
+    (3 to 16) for each half of the clock. The board brings a bit on the rising edge; it is taken in the last cycle before the next one, which
+    leaves the board's answer nearly a whole clock to arrive. The side-set pin is the clock, the set pin the select line."""
+    nop, take, high, wait = 0xA042, 0x4001, 1 << 12, lambda n: n << 8
+    bit = [nop | wait(half - 2), take]
+    return [0x80A0, 0x6020, 0xE000 | wait(15), nop | wait(15),             # pull; out x, 32; select
+            0x0040 | 10 | high | wait(half - 1), *bit,                     # 4: jmp x-- to 10, or go on with the last bit
+            nop | wait(15), 0xE001 | wait(15), 0x0000,                     # let go of the board; from the top
+            *bit]                                                          # 10: wraps to 4
+
+
 class Snapshots(Link):
-    """An original ESP32's captures, one block each. That chip works in SPI mode 1: the first bit appears with the first clock edge.
-    late: take each bit half a clock later than usual, on the edge that brings the next one. The Pi's first bit is then nothing yet, and
-    everything comes one bit late, which raw() undoes. The block ends in filler, so nothing is missing at its end."""
-    size = 32 + 32768 + 8
-    speeds = (20_000_000, 14_300_000, 12_500_000, 10_000_000, 8_400_000, 5_000_000, 2_500_000)       # Espressif names 10 MHz as the most
+    """An original ESP32's captures, one block each. That chip works in SPI mode 1: the first bit appears with the first clock edge."""
+    size, ways = 32 + 32768 + 8, (False,)
+    speeds = (20_000_000, 14_300_000, 12_500_000, 10_000_000, 8_300_000, 5_000_000, 2_500_000)       # Espressif names 10 MHz as the most
 
-    def __init__(self, dev=None, line=None, hz=None, late=False):
-        super().__init__(dev or DEV_ESP32, READY_ESP32 if line is None else line, hz, late)
+    def __init__(self, dev=None, pins=None, hz=None):
+        *self.pins, line = pins or PINS_ESP32
+        super().__init__(dev or PIO, line, hz, False)
 
-    def mode(self): return 0 if self.late else 1
+    def _do(self, nr, layout, *values): return fcntl.ioctl(self.spi, *_pio(nr, layout, *values))
 
-    def raw(self):
-        b = self.buf.raw
-        return (int.from_bytes(b, "big") << 1 & (1 << 8 * len(b)) - 1).to_bytes(len(b), "big") if self.late else b
+    def setup(self):
+        self.sm = self._do(20, "<H", 0); self.at = None; clock, data, select = self.pins
+        self.broken = True                                  # nothing set up for the samples yet
+        self._idle()
+        self._do(36, "<HxxII", self.sm, 1 << select | 1 << clock, 1 << select | 1 << clock | 1 << data)
+        for pin in (select, clock, data): self._do(51, "<HH", pin, 7)
+        self._do(52, "<HBB", data, 0, 1)
+
+    def _idle(self):
+        """Let go of the board, clock low."""
+        clock, _, select = self.pins; self._do(35, "<HxxII", self.sm, 1 << select, 1 << select | 1 << clock)
+
+    def ready(self):
+        if self._mode == self.hz and not self.broken: return
+        half = round(100e6 / self.hz); div = -(-half // 16); half //= div                   # the state machines run at 200 MHz
+        self._do(37, "<HBB", 1 << self.sm, 0, 0); self._idle()
+        if self.at is not None: self._do(12, "<HH", 12, self.at); self.at = None
+        self.at = at = self._do(11, "<HH32H", 12, 0xFFFF, *spi_program(half), *[0] * 20); clock, data, select = self.pins
+        self._do(30, "<HHIIII", self.sm, at, div << 16, (at + 4) << 7 | (at + 11) << 12,
+                 1 << 16 | 1 << 19, select << 5 | clock << 10 | data << 15 | 1 << 26 | 1 << 29)      # words of 32 bits, the first bit on top
+        self._do(33, "<H", self.sm)
+        self._do(0, "<HHHH", self.sm, 1, 4096, 4)                                            # four buffers of 4 KiB
+        self._do(37, "<HBB", 1 << self.sm, 1, 0); self._mode, self.broken = self.hz, False
+
+    def fetch(self):
+        """The driver hands the samples over four words at a time, so the block's last two, which are filler, are read by hand."""
+        n = self.size - 8; self.broken = True
+        self._do(41, "<HBxI", self.sm, 1, 8 * self.size - 1)
+        self._do(1, "<HHHxxQ", self.sm, 1, n, ctypes.addressof(self.buf))
+        for _ in range(2): self._do(42, "<HBxI", self.sm, 1, 0)
+        self.broken = False
+        words = array.array("I", self.buf.raw[:n]); words.byteswap()
+        return words.tobytes() + bytes(8)
 
     def capture(self, dev, samples, rate):
         """(I and Q as signed bytes, microseconds it took). A damaged block is asked for once more: the board still has it."""
@@ -190,9 +245,9 @@ def test(dev, link, kib):
     return dict(hz=link.hz, late=link.late, mb_s=round(got / dt / 1e6, 2), wrong=wrong, ok=not wrong and got == kib * 1024 and not end["cut"], board=end)
 
 
-def find(dev, say=None, kind=Link, path=None, sizes=(1024, 4096)):
+def find(dev, say=None, kind=Link, path=DEV, sizes=(1024, 4096)):
     """The link to this board at the fastest clock that carries `sizes` KiB without an error, or None if it isn't wired."""
-    if not os.path.exists(path or DEV): return None
+    if not os.path.exists(path): return None
     link = kind()
     try:
         first = test(dev, link, 64)                       # slowly: is this board on the other end at all?
@@ -200,7 +255,7 @@ def find(dev, say=None, kind=Link, path=None, sizes=(1024, 4096)):
             if say and first: say(f"SPI is wired but not readable: {first}")
             link.close(); return None
         for link.hz in link.speeds:
-            for link.late in (True, False):
+            for link.late in link.ways:
                 for kib in sizes:
                     r = test(dev, link, kib)
                     if not r or not r["ok"]: break
