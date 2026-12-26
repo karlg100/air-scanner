@@ -4,8 +4,8 @@ The full narrative, with measurements and dead ends, is in [docs/history.md](doc
 
 ## Unreleased
 - **The touchscreen no longer crashes on the whole 5 GHz band.** That view is wider than any tick step it knew, so the screen program restarted over and over.
-- **An original ESP32 can use SPI too.** Its captures take 1.4 seconds over the serial chip. With five wires to a second SPI bus of the Pi and new
-  firmware on the board, they come over SPI instead. Both ESP32s can be wired at the same time. Not measured on real wires yet ([docs/esp32-spi.md](docs/esp32-spi.md)).
+- **An original ESP32 can use SPI too.** Its captures take 1.4 seconds over the serial chip. With five wires to a Pi 5 and new firmware on the
+  board, they come over SPI instead. Both ESP32s can be wired at the same time. Not measured on real wires yet ([docs/esp32-spi.md](docs/esp32-spi.md)).
 - **Weak tire pressure sensors are read.** rtl_433 needs a signal well above the noise. The scanner now has its own decoder for three common
   kinds at 315 MHz, which reads much weaker ones: PMV-107J and PMV-C210 (Toyota, Lexus, Scion) and Ford's. It was built from recordings of real
   cars, parked and passing, where rtl_433 found nothing. It works in the normal turns and in **Listen live**, on a Pi 5. Tires show their

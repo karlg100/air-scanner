@@ -33,26 +33,34 @@ SPI0 isn't used because Adafruit's PiTFT screens need it. Those screens bring pi
 ## A second board: the original ESP32
 
 An original ESP32 (ESP32-WROOM-32) sends everything through a serial chip, and a CH340 loses bytes above 230,400 baud on a Pi: one capture of
-16,380 samples takes 1.4 seconds. SPI is meant to bring that down to a few hundredths of a second. The board has its own SPI bus on the Pi,
+16,380 samples takes 1.4 seconds. SPI is meant to bring that down to a few hundredths of a second. The board has its own pins on the Pi,
 so it doesn't slow the ESP32-C5 down. It has no memory for recordings without gaps; it only delivers its captures faster.
 
 | Wire | 30-pin ESP32 board | Pi header pin | Pi |
 | --- | --- | --- | --- |
-| Clock | D18 | 10 | GPIO15, SPI5 SCLK |
-| Data to the Pi | D19 | 33 | GPIO13, SPI5 MISO |
+| Clock | D18 | 29 | GPIO5 |
+| Data to the Pi | D19 | 33 | GPIO13 |
 | Select | D5 | 32 | GPIO12 |
 | Data ready | D4 | 31 | GPIO6 |
 | Ground | GND, next to D15 | 30 | |
 
-The same rules apply: Pi off, wires under about 10 cm, the ground wire wrapped around the other four, no 3V3 or VIN. Pin 10 lies under an
-Adafruit PiTFT, so it has to be reached at the screen's own 40-pin connection. Add `dtoverlay=spi5-1cs` to `/boot/firmware/config.txt`; after a restart
-`/dev/spidev5.0` appears.
+The same rules apply: Pi off, wires under about 10 cm, the ground wire wrapped around the other four, no 3V3 or VIN.
+
+These pins aren't one of the Pi's own SPI buses. The matching one, SPI5, has its clock on pin 10, which an Adafruit PiTFT covers. The scanner
+makes the clock with the Pi 5's programmable I/O (PIO) instead, which works on any pin, so this needs a Pi 5. There is nothing to set up: `/dev/pio0` is there
+on a current Raspberry Pi OS, and the scanner's user needs the group `gpio`. `AIRSCAN_ESP32_PINS` names other GPIOs for clock, data, select
+and ready (`5,13,12,6`).
 
 The board needs a firmware whose `CAPS` lists `CAPSPI`. When the scanner opens the board, it sends itself known data over the wires and picks the
 fastest clock without errors. Without the wires, or after errors at the slowest clock, captures go over the serial port as before.
 `tools/spi_capture_test.py PORT` tries every clock and times captures both ways.
 
-This link is new: nothing has been measured over the wires yet.
+Nothing has been measured over real wires yet. On a Pi 5 without wires, with a second state machine playing the board, 100 blocks at each clock
+from 2.5 to 14.3 MHz arrived without an error; one block takes 18.6 ms at 14.3 MHz. The kernel log shows "requested source burst length 8 exceeds supported
+burst length 7 - data may be lost" while blocks arrive. No test data was lost.
+
+**Pins for one more board:** header pins 11, 13, 15 and 16 (GPIO17, 27, 22 and 23), with ground on 14, are free too, and the programmable I/O can use them. They lie under an
+Adafruit PiTFT, whose display and touch panel use only GPIO7 to 11, 24 and 25. The scanner has no support for a third board on the wires yet.
 
 ## Setting up the Pi for the ESP32-C5
 

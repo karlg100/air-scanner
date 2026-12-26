@@ -9,9 +9,9 @@ try:
     if "CAPSPI" not in d.cmd("CAPS").split(): sys.exit("this board's firmware has no CAPSPI")
     link = spilink.Snapshots()
     for link.hz in link.speeds:
-        for link.late in (False, True): print(link, "late" if link.late else "    ", spilink.test(d, link, 1024) or "nothing came: not wired?", flush=True)
+        print(link, spilink.test(d, link, 1024) or "nothing came: not wired?", flush=True)
     link.close()
-    d.spi = spilink.find(d, print, spilink.Snapshots, spilink.DEV_ESP32, (256, 1024))
+    d.spi = spilink.find(d, print, spilink.Snapshots, spilink.PIO, (256, 1024))
     d.cmd("FREQ 2441"); link = d.spi
     for way in ("SPI", "serial port") if link else ("serial port",):
         d.spi = link if way == "SPI" else None; n = 50 if d.spi else 5; bad = 0; t = time.time()

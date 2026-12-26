@@ -399,7 +399,7 @@ class EspSdrReceiver(Receiver):
                 except Exception: pass
         elif "CAPSPI" in self.fw_caps:                         # an original ESP32: captures, which take 1.4 s over its serial chip
             import spilink
-            try: self.d.spi = spilink.find(self.d, lambda m: print(f"{cand.address}: captures use {m}", flush=True), spilink.Snapshots, spilink.DEV_ESP32, (256, 1024))
+            try: self.d.spi = spilink.find(self.d, lambda m: print(f"{cand.address}: captures use {m}", flush=True), spilink.Snapshots, spilink.PIO, (256, 1024))
             except Exception as e:
                 print(f"{cand.address}: SPI not used: {e}", flush=True)
                 try: self.d.sync()
