@@ -292,7 +292,7 @@ the signal, it compares the repeated packets itself to find the fixed ID and the
 ### From an unknown signal to a new detector
 
 Signals nothing recognises are recorded by themselves, and an assistant can take it from there
-([docs/unknown-signals.md](docs/unknown-signals.md)). Two that really happened on the reference build:
+([docs/unknown-signals.md](docs/unknown-signals.md)). Three that really happened on the reference build:
 
 **The "pagers" that were the scanner's own screen** (solved, now a built-in detector)
 
@@ -317,6 +317,16 @@ Signals nothing recognises are recorded by themselves, and an assistant can take
 4. **Built:** with the new captures the assistant tried a rule for those 22 bits, and saved it as a
    [learned classifier](docs/unknown-signals.md#learned-classifiers), without any new code. Signals it has checked carry the name
    *Hopping FSK network, unidentified (meters?)*. Look-alikes in the band get it with a question mark until a capture has checked them.
+
+**Tire sensors too weak to decode** (solved, now a built-in decoder)
+
+1. **Noticed:** an hour of listening at 315 MHz decoded nothing, but a raw recording showed two faint tones that came back about once a minute for 15 ms.
+2. **Worked out, from the I/Q:** the length and the two tones fit a Toyota-type tire pressure sensor, the PMV-107J. rtl_433 knows it, but the signal was too weak
+   for it. The assistant compared the two tones bit by bit instead, and found four sensors at about 31 psi. Their messages passed the sensor's own checksum.
+3. **Built:** a decoder that does the same on the scanner, next to rtl_433.
+4. **Tested, and kept strict:** it read 15 of the 21 messages in the recording and nothing false. Repairing damaged messages would have read more, but it produced a wrong
+   sensor number that passed every check, so it was left out.
+5. **Confirmed on the air:** 41 messages from three of the four sensors in 15 minutes. The fourth is still too weak.
 
 The full tool reference, transport details and security notes are in [docs/mcp.md](docs/mcp.md).
 
