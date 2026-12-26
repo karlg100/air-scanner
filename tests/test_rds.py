@@ -112,6 +112,13 @@ def test_weak_station_is_shown(monkeypatch):
     assert out["88.3"]["title"] == "WABC JAZZ 88" and "Weak" in out["88.3"]["fields"]["Reception"]
 
 
+def test_a_strong_station_gets_what_repeats_know(monkeypatch):
+    """Twelve seconds don't always hold a name and a text twice."""
+    full = rds.Station.fields; monkeypatch.setattr(radio, "nrsc5", lambda: None)
+    monkeypatch.setattr(rds.Station, "fields", lambda self: {k: v for k, v in full(self).items() if k in ("pi", "call")})
+    o = {o["id"]: o for o in radio.decode(recording(), {})}["88.3"]; assert o["title"] == "WABC JAZZ 88" and "Reception" not in o["fields"]
+
+
 def weak(bits, noise, seed=0):
     z = rds.Channelizer(240e3, {0: (0, 240e3, radio.WEAK_HALF, 15e3)}).feed(fm_station(bits, noise=noise, seed=seed))[0]
     return rds.Discriminator(240e3)(z)

@@ -17,6 +17,7 @@ The full narrative, with measurements and dead ends, is in [docs/history.md](doc
   The scanner now finds that offset, so they can be read too, and others come in clearer. A station that never answers gets fewer long turns.
   What was collected on weak stations now survives a restart, and their programme type shows only once it's certain.
   A piece of a song that scrolls through the name ("The Man") no longer passes for the station's name.
+  A strong station keeps its name and text when one short look didn't catch them.
 - **Hear a soundbar's wireless speaker link.** An unknown 5.8 GHz signal turned out to be an LG soundbar sending music to its wireless
   speakers, unencrypted. With an ESP32-C5 on the current firmware, **Listen** on that detection plays it in the browser. The higher notes
   are still missing ([docs/soundbar-link.md](docs/soundbar-link.md)).
