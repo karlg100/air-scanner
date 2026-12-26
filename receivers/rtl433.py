@@ -118,7 +118,7 @@ def weak(chunks, fs, fc, known):
     except Exception: log.exception("weak sensors at %g MHz", fc); return []
     for d in found:
         if (d["model"], d["id"]) not in had:
-            d.pop("summary"); f = d.pop("freq"); out.append(dict(d, ts=t0 + d.pop("t"), freq_mhz=f))
+            d.pop("summary"); f = d.pop("freq"); out.append(dict(d, ts=t0 + d.pop("t"), freq_mhz=f, source="weak signals"))
     return out
 
 
@@ -200,12 +200,12 @@ def quiet_end(p, ms=100):
 
 
 def store(db, device, band, decodes, source="rtl_433"):
-    """What a listener returned -> rows. Dicts with a `kind` (aircraft, station...) are decoded.py items."""
+    """What a listener returned -> rows. Dicts with a `kind` (aircraft, station...) are decoded.py items; one may name its own `source`."""
     decoded.table(db)
     db.executemany("INSERT INTO decodes VALUES (?,?,?,?,?,?,?,?,?,?)",
                    [decoded.row(device, band, d["kind"], d, source) if d.get("kind") in decoded.KINDS and d["kind"] != "sensor" else
-                    (d["ts"], device, band, source, d["freq_mhz"], d.get("model"), str(d.get("id", d.get("channel", ""))),
-                     d.get("rssi"), d.get("snr"), json.dumps({k: v for k, v in d.items() if k not in STD and k not in ("ts", "freq_mhz")}))
+                    (d["ts"], device, band, d.get("source") or source, d["freq_mhz"], d.get("model"), str(d.get("id", d.get("channel", ""))),
+                     d.get("rssi"), d.get("snr"), json.dumps({k: v for k, v in d.items() if k not in STD and k not in ("ts", "freq_mhz", "source")}))
                     for d in decodes])
     db.commit()
 
