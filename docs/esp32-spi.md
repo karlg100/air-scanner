@@ -6,7 +6,7 @@ and carries the commands. Without the wires everything works as before, over USB
 
 ## Wiring
 
-For a Seeed XIAO ESP32-C5 and a Raspberry Pi 5. Switch the Pi off first, and keep the wires under about 10 cm, and wrap a ground wire around the four signal wires.
+For a Seeed XIAO ESP32-C5 and a Raspberry Pi 5. Switch the Pi off first, and keep the wires under about 10 cm.
 
 | Wire | XIAO | ESP32-C5 | Pi header pin | Pi |
 | --- | --- | --- | --- | --- |
@@ -18,6 +18,9 @@ For a Seeed XIAO ESP32-C5 and a Raspberry Pi 5. Switch the Pi off first, and kee
 | Ground | GND | | 34 | |
 
 ![Pinouts of the XIAO ESP32-C5 and the Raspberry Pi's 40-pin header, with the six wires between them](images/esp32-spi-wiring.svg)
+
+**Wrap the ground wire around the four signal wires** (clock, data, select and data ready), over their whole length. It shields them: without it
+they add noise at 2.4 GHz while the board sends (measurements below).
 
 Seen from below, the XIAO's two rows of pins swap sides. On a touchscreen board the solder pads can be in another order than on the
 Pi, so go by the GPIO numbers printed there.
