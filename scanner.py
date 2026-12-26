@@ -23,6 +23,7 @@ if HERE not in sys.path: sys.path.insert(0, HERE)
 
 import aircraft
 import bands as BD
+import cars
 import datamodes
 import rawjobs
 import receivers
@@ -243,6 +244,9 @@ def pi_speaker():
 def listen_store(db, dev, band, name, decs, secs):
     """Keep what a listener decoded, and per band how long it has been listened to and what came of it (the hardware card shows this)."""
     fn = dict(receivers.LISTENERS.get(band, [])).get(name)
+    if name == "rtl_433":
+        try: cars.heard(db, band, decs, secs)                      # first: the messages below would count twice when its log begins
+        except Exception: db.rollback(); log.exception("the log of cars")
     getattr(fn, "store", rtl433.store)(db, dev, band, decs, source=name)
     st = meta_get(db, "listen_stats", {}) or {}
     k = f"{dev}:{band}"; e = st.get(k) or dict(secs=0.0, turns=0, decodes=0, since=time.time())

@@ -9,7 +9,7 @@ import aircraft
 import antennas
 import channels
 import unknowns
-import decoded, nearby
+import decoded, nearby, cars
 
 DB_PATH = os.environ.get("AIRSCAN_DB", os.path.expanduser("~/air-scanner/data/airscan.db"))
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -247,6 +247,8 @@ def decoded_page(t0, t1, band=None, kind=None, trail=False):
             T = decoded.trails(c, k, max(t0, t1 - 1800), t1)
             for e in L:
                 if e["kind"] == k: e["trail"] = T.get(e["id"], [])
+        if kind in (None, "sensor") and band is None: L = [e for e in L if e["fields"].get("Type") != "TPMS"]          # they're under Cars
+        if kind in (None, cars.KIND): L += cars.items(c, t0, t1, band)
         if kind in (None, nearby.KIND) and band in (None, nearby.BAND): L += nearby.items(c, t0, t1)
         strikes = decoded.times(c, "lightning", t0, t1) if kind in (None, "lightning") else []
     finally: c.close()
@@ -256,7 +258,18 @@ def decoded_page(t0, t1, band=None, kind=None, trail=False):
 def decoded_history(kind, ident, model, t0, t1):
     if kind not in decoded.KINDS: raise ValueError("kind: " + ", ".join(decoded.KINDS))
     c = db()
-    try: return dict(rows=decoded.history(c, kind, ident, t0, t1, model))
+    try: return dict(rows=cars.log(c, ident) if kind == cars.KIND else decoded.history(c, kind, ident, t0, t1, model))
+    finally: c.close()
+
+def cars_page():
+    """/api/cars: every car ever heard, whenever that was."""
+    c = db()
+    try: return dict(cars.summary(c), items=cars.items(c))
+    finally: c.close()
+
+def cars_set(body):
+    c = db_rw()
+    try: return cars.forget(c, body.get("id")) if body.get("forget") is True else cars.rename(c, body.get("id"), body.get("name"))
     finally: c.close()
 
 def cross_check_decoded(dets, band, t0, t1):
@@ -2922,6 +2935,7 @@ class H(BaseHTTPRequestHandler):
                     res = rawcap_summary(*win_of(q, 900, 60, 86400))
                 elif u.path == "/api/decoded":
                     res = decoded_page(*win_of(q, 3600, 60, 14 * 86400), band=q.get("band"), kind=q.get("kind"), trail=q.get("trail") == "1")
+                elif u.path == "/api/cars": res = cars_page()
                 elif u.path == "/api/decoded/history":
                     res = decoded_history(q.get("kind"), q.get("id", ""), q.get("model"), *win_of(q, 86400, 60, 14 * 86400))
                 elif u.path == "/api/scan":
@@ -3047,6 +3061,7 @@ class H(BaseHTTPRequestHandler):
             if u.path in ("/api/tokens", "/api/tokens/revoke"):
                 body = self._json_body()
                 return self.send(200, json.dumps(token_create(body) if u.path == "/api/tokens" else token_revoke(body)), "application/json")
+            if u.path == "/api/cars": return self.send(200, json.dumps(cars_set(self._json_body())), "application/json")
             if u.path == "/api/netlabel":
                 body = self._json_body()
                 return self.send(200, json.dumps(netlabel_set(body)), "application/json")

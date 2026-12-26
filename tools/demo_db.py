@@ -5,7 +5,7 @@
   AIRSCAN_DB=/tmp/demo/airscan.db AIRSCAN_HTTP_PORT=8099 python3 web.py
 
 Three receivers (two ESP32s and an RTL-SDR) with plausible sweeps of nine bands, networks with invented names, Bluetooth
-devices, sensors, aircraft, station names with songs, a thunderstorm, event tags and an I/Q capture. --live keeps adding sweeps so the page behaves as it does on a running scanner.
+devices, sensors, cars, aircraft, station names with songs, a thunderstorm, event tags and an I/Q capture. --live keeps adding sweeps so the page behaves as it does on a running scanner.
 """
 import argparse, json, os, sys, time
 import numpy as np
@@ -23,6 +23,22 @@ RECEIVERS = {"sdr24": ("wifi", "dect", "n41"), "sdr5": ("wifi5",), "rtl": ("fm",
 def bump(f, fc, half, level, edge=1.0):
     """A flat-topped channel: `level` dB inside fc +- half MHz, falling off over `edge` MHz."""
     return level * np.clip((half + edge - np.abs(f - fc)) / edge, 0, 1)
+
+
+def road(db, now):
+    """Made-up cars: one parked here since this morning, a commuter, and some that came by."""
+    import cars
+    cars.table(db); add = lambda ts, i, psi, c, model="PMV-107J": cars._add(db, "ism315", dict(type="TPMS", model=model, id=i, ts=ts, freq_mhz=314.98, pressure_PSI=psi, temperature_C=c, snr=13.0), 3600)
+    for d in range(24, -1, -1):
+        day = now - d * 86400
+        if time.localtime(day).tm_wday < 5 and d:
+            for h in (0, 9.2): add(day - 3600 * (11 - h) + 97 * (d % 7), "0c4e1a7", 33.5, 11.0); add(day - 3600 * (11 - h) + 97 * (d % 7) + 4, "0f8b26d", 34.0, 12.0)
+        if d % 3 == 1: add(day - 5000 * (d % 4) - 900, f"{0x81a2b3c4 + 0x01234567 * d & 0xffffffff:08x}", 30.0 + d % 5, 9.0, ("Toyota", "Ford")[d % 2])
+        if d in (9, 5, 0):
+            for k in range(200 if d else 170):
+                for n, i in enumerate(("01a11842", "02b22842", "03c33842", "04d44842")): add(day - 10800 + 61 * k + 7 * n, i, 31.0 + 0.25 * n, 6.0)
+    for h in range(24 * 25): db.execute("INSERT OR REPLACE INTO tire_listen VALUES ('ism315', ?, ?)", (int(now // 3600) - h, 300 if h % 24 else 3000))
+    db.commit()
 
 
 def ofdm(f, fc, level):
@@ -193,7 +209,7 @@ def main():
     for k in range(30): db.execute("INSERT OR REPLACE INTO ble_stats VALUES (?,?,?)", (now - 60 * k, 420, 6))
     for ago, text in ((24, "turned off the flood lights"), (51, "moved the RTL-SDR antenna to the window"), (150, "microwave on")):
         db.execute("INSERT INTO events (ts, text, created, source) VALUES (?,?,?,?)", (now - ago * 60, text, now, "web"))
-    status(now); db.commit(); iq_capture(os.path.dirname(path), now - 240)
+    road(db, now); status(now); db.commit(); iq_capture(os.path.dirname(path), now - 240)
     print(f"{path}: {a.hours:g} h of made-up sweeps")
     while a.live:
         time.sleep(3); prev, now = now, time.time(); step(now, prev); status(now); db.commit()

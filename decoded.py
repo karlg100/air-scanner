@@ -16,6 +16,7 @@ KINDS = {                         # what a kind is called on the page, in the or
     "station": dict(label="Radio stations", one="station", many="stations"),
     "lightning": dict(label="Lightning", one="storm", many="storms"),
     "nearby": dict(label="Bluetooth and Zigbee", one="device", many="devices"),       # made by nearby.py, not from rows of `decodes`
+    "car": dict(label="Cars", one="car", many="cars"),                                # made by cars.py, from what tire sensors said
     "sensor": dict(label="Sensors and meters", one="device", many="devices"),
     "lora": dict(label="LoRa and Meshtastic", one="radio", many="radios"),
     "ship": dict(label="Ships", one="ship", many="ships"),
@@ -54,7 +55,7 @@ def table(db):
 
 def row(device, band, kind, d, source=None):
     """One item as a row of `decodes`. The kind goes in the model column, so items group on indexed columns alone."""
-    if kind not in KINDS or kind in ("sensor", "nearby"): raise ValueError("kind: " + ", ".join(k for k in KINDS if k not in ("sensor", "nearby")))
+    if kind not in KINDS or kind in ("sensor", "nearby", "car"): raise ValueError("kind: " + ", ".join(k for k in KINDS if k not in ("sensor", "nearby", "car")))
     if d.get("id") in (None, "") or d.get("freq_mhz") is None: raise ValueError("an item needs id and freq_mhz")
     data = {k: d[k] for k in ("title", "line", "confidence", "lat", "lon") if d.get(k) not in (None, "")}
     data["fields"] = {str(k): v for k, v in (d.get("fields") or {}).items() if v not in (None, "")}

@@ -95,6 +95,7 @@ The worker knows nothing about the hardware; everything goes through the `Receiv
 | `pskdemod.py` | DQPSK bursts in a capture: symbol rate, exact carrier and bits. `iqdemod.py` uses it. |
 | `classify.py` | Spectral classifier for stored sweeps (2.4 GHz, 5 GHz, DECT, n41, focus). |
 | `classifiers/` | One file per kind of signal, run by `classify.py`: spurs, combs, cell carriers, sparse networks, everything else. |
+| `cars.py` | Cars by their tire sensors, and the log of when each was heard ([decoded.md](decoded.md#cars)). |
 | `decoded.py` | Decoded data of every kind: how decoders store it and how the page, the API and MCP read it. See [decoded.md](decoded.md). |
 | `digital/` | Digital voice, one file per system (P25, DMR): calls, who is talking, speech. See [digital-voice.md](digital-voice.md). |
 | `unknowns.py` | Signals nothing could name: cases, automatic captures, decoding attempts, learned classifiers. See [unknown-signals.md](unknown-signals.md). |
@@ -137,6 +138,7 @@ The worker knows nothing about the hardware; everything goes through the `Receiv
 | `modem_label(ts, channel, result, device)` | decoder worker | Labelled CAPSNIFF results |
 | `pi_link(ts, state, freq, channel, …)` | supervisor | Changes in the Pi's own Wi-Fi link |
 | `net_labels(kind, key, owner, name, updated)` | web | Your labels: kind `bssid` or `ssid`; owner `mine` / `neighbour` / NULL (automatic); a name |
+| `tire_sensor`, `tire_visit`, `tire_listen` | scanner | Tire sensors, when each was heard, and how long the scanner listened; kept until deleted |
 | `decodes(ts, device, band, source, freq, model, dev_id, rssi, snr, data)` | scanner | Devices a listener decoded (rtl_433: sensors, remotes, meters) with their readings |
 | `unknown_signals`, `unknown_caps` | web, scanner, decoder worker | Unknown signals with their state and result; their captures and what each segment demodulated to |
 | `learned_classifiers(id, name, rule, case_id, created)` | web | Classifiers added for unknown signals (JSON rules) |
