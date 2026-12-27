@@ -287,3 +287,12 @@ def test_a_recording_that_breaks_off_says_what_the_board_said_last():
     with pytest.raises(TimeoutError, match="nothing for 0 s, 26 bytes so far, the last ones 'rst:0xc.*doesn't answer"): espsdr.rec_run(SimpleNamespace(s=p, spi=None), 50, 4, stall=0)
     p = Port([]); p.data = p.data[:p.data.index(b"\n") + 1]
     with pytest.raises(TimeoutError, match="nothing for 0 s, 0 bytes so far; the board still answers"): espsdr.rec_run(SimpleNamespace(s=p, spi=None, sync=lambda: None), 50, 4, stall=0)
+
+
+def test_a_recording_on_two_frequencies():
+    p = Port([]); p.data = p.data.replace(b'"dc":[0,0]', b'"dc":[0,0],"dc2":[40,0]'); d = SimpleNamespace(s=p, spi=None)
+    n = p.data.index(b"\n") + 1; body = bytes(32) + b"\x88" * 64; total = int(np.frombuffer(body, "<u4").sum(dtype=np.uint64)) & 0xffffffff
+    fr = [struct.pack("<4sIQHBBIII", b"IQR4", q, 64 * q, 64, 65, 2 * q, total, 0, 0) + body for q in (0, 1)]; p.data = p.data[:n] + b"".join(fr) + p.data[n:]
+    _, got, _ = espsdr.rec_run(d, 50, 5, 6, bits=4, hop=(5787, 4520, 300, 1500, 200))
+    assert p.sent == b"REC 50 5 60 4 0 0 5787 4520 300 1500 200\n" and [f[2] & 2 for f in got] == [0, 2]
+    assert got[1][1][0].real - got[0][1][0].real == pytest.approx(10)                # each frequency has its own offset
