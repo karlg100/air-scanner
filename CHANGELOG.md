@@ -11,7 +11,8 @@ The full narrative, with measurements and dead ends, is in [docs/history.md](doc
 - **Walkie-talkies: listen, scan and record.** The new **Walkies** page scans the channels handheld radios use (FRS/GMRS 1-22 and repeater inputs, MURS, business handhelds, and
   your own), stops on whoever talks, and records each conversation. Interference and stuck buttons are left alone. Every conversation shows its privacy code, a CTCSS tone or a
   DCS number. Listen to one channel with one code, or keep scans to the codes you choose. Over MCP: `list_walkie_talkies` and `scan_walkie_talkies`.
-  Tested on simulated radios ([docs/user-guide.md](docs/user-guide.md#walkies-page)).
+  Tried with one real FRS radio. That test also fixed speech cut off after 4 seconds, a silent press that blocked its
+  channel, false calls on other channels from a radio next to the antenna, codes missed under a deep voice, and a voice's pitch taken for a tone ([docs/user-guide.md](docs/user-guide.md#walkies-page)).
 - **The soundbar's link is no longer garbled, and you can pick a channel.** Loud bass was read with too few bits and wrapped round. Every number is now read at its
   full size. The player has a **Channel** menu: all together, speaker 1, speaker 2 or the subwoofer. The decoder also no longer knows one soundbar by heart. It works out the
   channels, scrambling and timing from the signal, so other soundbars with the same kind of link should play too. Which ones, and which not:
