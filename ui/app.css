@@ -298,6 +298,7 @@ summary{cursor:pointer}details>summary{padding:8px 0;font-weight:600}
 .te{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;align-items:center;font-variant-numeric:tabular-nums}.te small{grid-column:1/-1}.te label{font-size:12px;color:var(--muted);white-space:nowrap}.te select{padding:2px 5px;font-size:12.5px}
 .tbands{margin-top:8px}.tbands .sub{margin:0 0 8px}#t-bands{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:6px 22px}.tb{display:flex;gap:10px;justify-content:space-between;align-items:center;font-size:13px}.tb span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.tb select{flex:none;padding:3px 6px}
 .tfoot{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:10px 20px 14px;border-top:1px solid var(--line);flex:none}.tmsg{flex:1 1 160px;color:var(--muted);font-size:12.5px}.tmsg.bad{color:var(--bad)}
+.wgrp{margin:0 0 14px}.wgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:6px;margin-top:6px}.wch{display:flex;flex-direction:column;align-items:flex-start;width:100%;border:1px solid var(--line);background:var(--panel);border-radius:9px;padding:6px 9px;text-align:left;font-size:13px}.wch span,.wch small{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}.wch:hover:not(:disabled){background:var(--hover)}.wch[aria-pressed="false"],.wch:disabled{opacity:.5}.wch[aria-pressed="false"] b{text-decoration:line-through}.wch.now{border-color:var(--ok);background:color-mix(in srgb,var(--ok) 14%,var(--panel))}.wown{display:flex;align-items:center}.wown .rm{border:0;background:none;color:var(--muted);padding:5px}a.playb{text-decoration:none;color:inherit}
 
 /* ---------- narrower windows ---------- */
 @media (max-width:1320px){#listenbtn span,#timebtn span,#hwbtn span{display:none}.views button{padding:7px 9px}.tool{max-width:170px}.tbtn span{display:none}}
@@ -317,6 +318,7 @@ summary{cursor:pointer}details>summary{padding:8px 0;font-weight:600}
   body{padding-bottom:calc(55px + env(safe-area-inset-bottom))}
   body[data-view="charts"] .side{display:none}body[data-view="signals"] .left{display:none}body[data-view="signals"] .side{display:flex;width:100%;border:0}
   .tbar{flex-wrap:wrap;gap:6px;padding:6px 8px}.vsep{display:none}.chips{flex:1 1 100%;order:9}.chip{padding:5px 9px}.tbar .seg button{padding:4px 7px}.tbar .tbtn{padding:5px 6px}
+  #w-calls .srow{grid-template-columns:1fr}#w-calls .act{flex-wrap:wrap}
   .shlab{min-width:0;font-size:11.5px;margin-right:4px}.shuttle [data-sh="-1"],.shuttle [data-sh="1"]{display:none}.shuttle{padding:2px 6px 4px}
   .page{padding:16px 14px 30px}.pmeter,.pvol{display:none}.pchan{font-size:0}
   input:not([type=range],[type=checkbox],[type=file]),select{font-size:16px}                    /* smaller text makes iPhones zoom the page */

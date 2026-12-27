@@ -9,7 +9,7 @@ import aircraft
 import antennas
 import channels
 import unknowns
-import decoded, nearby, cars, timeshare
+import decoded, nearby, cars, timeshare, walkies
 
 DB_PATH = os.environ.get("AIRSCAN_DB", os.path.expanduser("~/air-scanner/data/airscan.db"))
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -674,23 +674,66 @@ def audio_receivers(mhz, link=None):
 
 
 def follow_start(body):
-    """Follow the picked police/fire/EMS channels: sound in this browser, on the Pi (pi) or nowhere (quiet: only the call log)."""
+    """Follow the picked police/fire/EMS channels, or with what=walkies the walkie-talkie channels: sound in this browser, on the
+    Pi (pi) or nowhere (quiet: only the call log, and the recordings of walkie-talkies)."""
+    what = body.get("what") or None
+    if what not in (None, "walkies"): raise ValueError("what: walkies, or leave it out for police and fire")
     c = db_rw()
-    try: rows = channels.selected(c); c.commit()
+    try:
+        src = walkies.Source(CALL_DIR, only=walkies.only(body)) if what else channels.Source(); src.load(c); c.commit()
+        ws = walkies.settings(_meta_json(c, "walkies")) if what else {}
     finally: c.close()
-    fs = [r["mhz"] for r in channels.follow_list(rows)]
-    if not fs: raise ValueError("pick some analog, P25 or DMR channels first")
+    fs = [r["mhz"] for r in src.chans(lambda f: True)]
+    if not fs: raise ValueError("switch on some channels first" if what else "pick some analog, P25 or DMR channels first")
     can = {}
     for f in set(fs):
         for d in audio_receivers(f): can[d] = can.get(d, 0) + 1
     if not can: raise ValueError("no receiver here can play these channels")
     rx = max(can, key=can.get); pi, quiet = bool(body.get("pi")), bool(body.get("quiet"))
     minutes = min(max(float(body.get("minutes") or 60), 1), 1440)
-    req = dict(id=f"{int(time.time() * 1000) % 10**10:x}", rx=rx, mode="follow", pi=pi and not quiet, quiet=quiet, label="Police & fire",
+    req = dict(id=f"{int(time.time() * 1000) % 10**10:x}", rx=rx, mode="follow", pi=pi and not quiet, quiet=quiet, label="Walkie-talkies" if what else "Police & fire",
                until=time.time() + (minutes * 60 if pi or quiet else 45), started=time.time())
+    if what:
+        req.update(what=what, only=src.only, record=ws["record"] if body.get("record") is None else bool(body["record"]))
+        cur, _ = _audio_meta()
+        if quiet and cur and cur.get("until", 0) > time.time() and cur.get("what") != what and not body.get("force"):
+            raise ValueError("the receiver is in use (listening, following or recording); stop that first")
     _audio_request(req, body.get("force"))
     return dict(req, fs=31250, rx_name=(BD.RECEIVERS.get(rx) or {}).get("name", rx), channels=can[rx],
                 note="this receiver does nothing else while it follows")
+
+
+CALL_DIR = os.path.join(os.path.dirname(DB_PATH), "calls")
+
+
+def _meta_json(c, k):
+    try: return json.loads((c.execute("SELECT value FROM meta WHERE key = ?", (k,)).fetchone() or ["null"])[0])
+    except ValueError: return None
+
+
+def _following(what=None):
+    """The running follow session of police and fire (None) or of walkie-talkies, for its page."""
+    au = audio_status(); r = au["request"] if au["active"] else None
+    return dict(request=r, state=au["state"]) if r and r.get("mode") == "follow" and r.get("what") == what else None
+
+
+def walkies_page(limit=100, mhz=None):
+    c = db_rw()
+    try: out = walkies.page(c, _meta_json(c, "walkies"), CALL_DIR, min(max(int(limit), 1), 500), mhz); m = dict(c.execute("SELECT key, value FROM meta")); c.commit()
+    finally: c.close()
+    _load_rx(m)
+    for x in out["channels"]: x["receiver"] = _chan_can(m, x["mhz"])
+    return dict(out, following=_following("walkies"), ts=time.time())
+
+
+def walkies_post(what, body):
+    """set {group, on} · {mhz, mute} · {mhz, code, on} · {add, name} · {remove} · {record}; delete {ids | all}"""
+    if what == "set": return dict(ok=True, settings=walkies.settings(_meta_rw("walkies", lambda s: walkies.change(s, body))))
+    if not body.get("all") and not isinstance(body.get("ids"), list): raise ValueError("ids: which conversations to delete, or all")
+    c = db_rw()
+    try: n = walkies.delete(c, CALL_DIR, None if body.get("all") else body["ids"]); c.commit()
+    finally: c.close()
+    return dict(ok=True, deleted=n)
 
 
 def aircraft_start(body):
@@ -1012,8 +1055,7 @@ def channels_page():
         r["playable"] = bool(r["receiver"]) and bool(set(r["modes"]) & set("ap")); r["followable"] = bool(r["receiver"]) and channels.followable(r["modes"]); r["tones"] = tones.get(r["mhz"], [])
     rs = [dict(key=k, lo=B["f_lo"], hi=B["f_hi"], rx=BD.read_assign(m).get(k)) for k, B in BD.BANDS.items()
           if any(r["band"] == k for r in sel)]
-    au = audio_status(); fo = au["request"] if au["active"] and au["request"].get("mode") == "follow" else None
-    return dict(following=dict(request=fo, state=au["state"]) if fo else None, calls=calls, location=loc, station=st.get("lat") is not None, selected=sel, ranges=rs, data=channels.ref_info(CHAN_REF), categories=channels.CATS,
+    return dict(following=_following(), calls=calls, location=loc, station=st.get("lat") is not None, selected=sel, ranges=rs, data=channels.ref_info(CHAN_REF), categories=channels.CATS,
                 modes=channels.MODES, tunable=[r for d in _chan_rx(m) for r in BD.RECEIVERS[d].get("rx", [])], ts=now)
 
 
@@ -2907,6 +2949,25 @@ class H(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(b)
 
+    def send_call(self, q):
+        """A recorded walkie-talkie conversation (WAV). Safari plays sound only from a server that can send parts of a file."""
+        name = q.get("file") or ""
+        if not walkies.SAFE.match(name): return self.send(400, "bad file name", "text/plain")
+        try:
+            with open(os.path.join(CALL_DIR, name), "rb") as f: b = f.read()
+        except OSError: return self.send(404, "not found", "text/plain")
+        n = len(b); m = re.match(r"^bytes=(\d*)-(\d*)$", self.headers.get("Range") or ""); lo, hi = 0, n - 1
+        if m and (m[1] or m[2]):
+            lo, hi = (int(m[1]), min(int(m[2] or n - 1), n - 1)) if m[1] else (max(0, n - int(m[2])), n - 1)
+            if lo > hi: self.send_response(416); self.send_header("Content-Range", f"bytes */{n}"); self.send_header("Content-Length", "0"); return self.end_headers()
+            self.send_response(206); self.send_header("Content-Range", f"bytes {lo}-{hi}/{n}")
+        else: self.send_response(200)
+        self.send_header("Content-Type", "audio/wav"); self.send_header("Accept-Ranges", "bytes"); self.send_header("Content-Length", str(hi - lo + 1)); self.send_header("Cache-Control", "no-store")
+        if q.get("download"): self.send_header("Content-Disposition", f'attachment; filename="{name}"')
+        self.end_headers()
+        try: self.wfile.write(b[lo:hi + 1])
+        except (BrokenPipeError, ConnectionResetError): pass
+
     def send_data_file(self, path, q):
         """A picture (PNG) or a raw recording (streamed: they're hundreds of MB)."""
         name = q.get("file") or ""
@@ -2933,6 +2994,7 @@ class H(BaseHTTPRequestHandler):
         sync_custom()
         u = urlparse(self.path); q = {k: v[0] for k, v in parse_qs(u.query).items()}
         if u.path == "/api/audio/stream": return self.audio_stream(q.get("id", ""))
+        if u.path == "/api/walkies/audio": return self.send_call(q)
         if u.path in ("/api/picture", "/api/baseband/file"): return self.send_data_file(u.path, q)
         if u.path == "/mcp":                       # no server-initiated stream: POST only
             self.send_response(405); self.send_header("Allow", "POST"); self.send_header("Content-Length", "0"); self.end_headers(); return
@@ -3040,6 +3102,9 @@ class H(BaseHTTPRequestHandler):
                 elif u.path == "/api/channels/near":
                     try: res = channels_near()
                     except ValueError as e: return self.send(400, json.dumps(dict(error=str(e))), "application/json")
+                elif u.path == "/api/walkies":
+                    try: res = walkies_page(q.get("limit") or 100, float(q["mhz"]) if q.get("mhz") else None)
+                    except ValueError: return self.send(400, json.dumps(dict(error="limit and mhz must be numbers")), "application/json")
                 elif u.path == "/api/pictures":
                     res = pictures_page()
                 elif u.path == "/api/recordings":
@@ -3137,6 +3202,8 @@ class H(BaseHTTPRequestHandler):
                 fn = {"/api/recordings": recording_save, "/api/recordings/delete": recording_delete, "/api/recordings/enable": recording_enable,
                       "/api/station": station_set, "/api/pictures/delete": picture_delete}[u.path]
                 return self.send(200, json.dumps(fn(body)), "application/json")
+            if u.path in ("/api/walkies/set", "/api/walkies/delete"):
+                return self.send(200, json.dumps(walkies_post(u.path.rsplit("/", 1)[1], self._json_body())), "application/json")
             if u.path in ("/api/channels/location", "/api/channels/data", "/api/channels/pick", "/api/channels/add", "/api/channels/import", "/api/channels/remove", "/api/channels/set"):
                 return self.send(200, json.dumps(channels_post(u.path.rsplit("/", 1)[1], self._json_body())), "application/json")
             if u.path in ("/api/custom-range", "/api/custom-range/delete"):

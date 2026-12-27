@@ -36,6 +36,11 @@ Each endpoint clamps the window to its own limits.
 | `GET /api/channels/near` | – | Agencies near the location with their channels, nearest first |
 | `POST /api/channels/<what>` | JSON | `data` downloads the US list; `location` {`q` or `station`, `miles`, `clear`}; `pick` {`agency`, `state`, `mhz`?, `on`}; `add` {`mhz`, `agency`, `cat`, `modes`, `tone`}; `import` {`csv`}; `remove` {`ids` or `all`}; `set` {`id`, `mute`} or {`id`, `tone`, `gate`} |
 | `POST /api/audio/start` {`mode`: `follow`} | JSON | Follow the picked channels: `pi` plays on the Pi, `quiet` only logs, both for `minutes`; otherwise stream it like any session. `POST /api/audio/skip` leaves the current channel for a minute. State and `calls` are in `GET /api/channels` |
+| `POST /api/audio/start` {`mode`: `follow`, `what`: `walkies`} | JSON | Scan the walkie-talkie channels; `mhz` and `code` (`67.0`, `DCS 023`) stay on one channel, `record` overrides the setting |
+| `GET /api/walkies` | `limit`, `mhz` | The Walkies page: `channels` (group, muted, `codes` scans keep to, `heard_codes`), `groups`, `calls`, `codes`, `following` |
+| `POST /api/walkies/set` | JSON | {`group`, `on`}, {`mhz`, `mute`}, {`mhz`, `code`, `on`}, {`add`: MHz, `name`}, {`remove`: MHz} or {`record`} |
+| `POST /api/walkies/delete` | JSON | {`ids`} or {`all`}: conversations and their recordings |
+| `GET /api/walkies/audio` | `file`, `download?` | A recorded conversation (WAV) |
 | `GET /api/pictures` | – | `pictures`: decoded pictures, newest first: id, kind (`wefax`, `sstv`, `satellite`, `video`), mode, mhz, started, lines, state (`receiving`, `done`, `partial`), file. `tries`: the last tries for a picture, newest first (ts, kind, mhz, seconds, got, why when there was none). `sources`: each kind of picture with `state` (`ready`, `weak`: the antenna doesn't suit it, `no`) and `need` |
 | `GET /api/picture` | `file` | One picture (PNG) |
 | `GET /api/recordings` | – | The schedule (with each one's next start), presets, station settings, upcoming satellite passes, orbit ages |

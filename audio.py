@@ -127,6 +127,7 @@ class Demodulator:
         self.squelch = bool(M.get("squelch")) if squelch is None else bool(squelch)
         self.open = True
         self.level_db = None
+        self.loud = 0.0                                      # FM voice: the sound's level in the last chunk, before the gain control
 
     def _mix(self, x):
         if not self.offset: return x
@@ -164,6 +165,7 @@ class Demodulator:
                 self.disc = d
                 a = self.aud(d.astype(np.float32))
                 if self.hp: a = self.hp(a)
+                self.loud = float(np.sqrt(np.mean(a ** 2))) if len(a) else 0.0
             elif self.mode == "am":
                 e = np.abs(z).astype(np.float32)
                 self.dc = 0.95 * self.dc + 0.05 * float(e.mean()) if self.gain is not None else float(e.mean())

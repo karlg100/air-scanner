@@ -25,6 +25,7 @@
     <button data-v="signals" class="phone"><svg class="ic"><use href="#i-list"/></svg><span>Signals</span></button>
     <button data-v="dec"><svg class="ic"><use href="#i-msg"/></svg><span>Decoded</span></button>
     <button data-v="safety"><svg class="ic"><use href="#i-siren"/></svg><span>Police &amp; Fire</span></button>
+    <button data-v="walkies"><svg class="ic"><use href="#i-walkie"/></svg><span>Walkies</span></button>
     <button data-v="media"><svg class="ic"><use href="#i-radio"/></svg><span>Media</span></button>
     <button data-v="rec"><svg class="ic"><use href="#i-pic"/></svg><span>Pictures</span></button>
   </nav>
@@ -140,6 +141,30 @@
     </form>
     <p class="mfoot">"Heard" means a signal was seen on that frequency during a sweep. A neighbouring agency on the same frequency counts too, and short calls between sweeps are missed. Following catches calls sweeps miss, except the first moment of each and calls on two channels at once. Analog and P25 channels can be played. DMR calls are logged with who is talking but have no sound, and encrypted calls are only labelled. NXDN and trunked systems can't be followed. US channels come from FCC licences, which list what an agency may use, not always what it does use. Rules on listening differ by place.</p>
   </div>
+</main>
+
+<main class="page" id="v-walkies" hidden>
+  <h1>Walkie-talkies <small>handheld radios nearby</small></h1>
+  <div class="sffol" id="w-fol"></div>
+  <h2>One channel <small>with one privacy code, or any</small></h2>
+  <form class="sfadd" id="w-one">
+    <select id="w-ch" aria-label="Channel"></select>
+    <select id="w-code" aria-label="Privacy code"></select>
+    <button class="btn go" type="submit">▶ Listen</button>
+    <button class="btn" type="button" id="w-keep" title="Scans then stop on this channel only for this code. You can choose several.">Use this code in scans</button>
+    <span class="sfmsg" id="w-onemsg"></span>
+  </form>
+  <div id="w-codes"></div>
+  <h2>Conversations <small id="w-n"></small> <button class="playb" id="w-clear" hidden>Delete all</button></h2>
+  <div id="w-calls"></div>
+  <h2>Channels <small>tap one to leave it out</small></h2>
+  <div id="w-groups"></div>
+  <form class="sfadd" id="w-add">
+    <input id="w-mhz" inputmode="decimal" placeholder="MHz" aria-label="Frequency in MHz" style="width:100px" required>
+    <input id="w-name" placeholder="Name" aria-label="Name" maxlength="40" style="flex:1 1 150px;max-width:300px">
+    <button class="btn" type="submit">Add a channel</button><span class="sfmsg" id="w-addmsg"></span>
+  </form>
+  <p class="mfoot">Handhelds are weak: expect a few hundred yards to a mile or two, less indoors. The first instant of a conversation is lost, and only one is heard at a time. A radio's "privacy code" hides nothing: it only keeps other radios quiet. It tells groups on one channel apart. Radios number them differently from 39 on: scan the channel with any code, and pick yours from the ones heard. Radios that hop between frequencies (900 MHz ones, for example), encrypted ones and phone apps can't be heard. Recordings stay on this scanner for 30 days, up to 500 MB. Rules on listening, recording and passing on what you hear differ by place.</p>
 </main>
 
 <main class="page" id="v-media" hidden>
@@ -318,6 +343,7 @@
 <symbol id="i-right2" viewBox="0 0 24 24"><path d="M4 5l7 7-7 7M12 5l7 7-7 7"/></symbol>
 <symbol id="i-wave" viewBox="0 0 24 24"><path d="M3 12h3l3-8 4 16 3-8h5"/></symbol>
 <symbol id="i-list" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></symbol>
+<symbol id="i-walkie" viewBox="0 0 24 24"><path d="M9 7V2M7 7h10v14H7zM10 10.500h4M10 13h4"/><circle cx="12" cy="17.500" r="1.200"/></symbol>
 <symbol id="i-siren" viewBox="0 0 24 24"><path d="M7 18v-6a5 5 0 0110 0v6M5 21h14M5 18h14M12 3V2M4.5 6.5l-1-1M19.5 6.5l1-1"/></symbol>
 <symbol id="i-radio" viewBox="0 0 24 24"><rect x="3" y="8" width="18" height="12" rx="2"/><path d="M7 8l9-5"/><circle cx="8.5" cy="14" r="2.5"/><path d="M14.500 12.500h3.500M14.500 16h3.500"/></symbol>
 <symbol id="i-pic" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.500" cy="9.500" r="1.700"/><path d="M4 18l5.500-5 3.500 3 3-2.500 4 4"/></symbol>
@@ -345,6 +371,7 @@
 <script src="/ui/time.js"></script>
 <script src="/ui/listen.js"></script>
 <script src="/ui/pages.js"></script>
+<script src="/ui/walkies.js"></script>
 <script src="/ui/aircraft.js"></script>
 <script src="/ui/start.js"></script>
 </body>

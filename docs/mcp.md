@@ -88,6 +88,8 @@ can see when each was last used and revoke one without touching the others.
 | `stop_audio` | Stop whatever is playing | yes |
 | `list_media` | Where sound, pictures and video have been heard (frequency and mode to play each) and every place they can be | no |
 | `list_safety_channels` | The police, fire and EMS channels being watched, when each was last heard, tones, recent calls | no |
+| `list_walkie_talkies` | Conversations heard on handheld radios' channels with their privacy codes, and which channels are scanned | no |
+| `scan_walkie_talkies` | Scan those channels, or one with one privacy code; logs and records conversations | yes |
 | `find_safety_agencies` | Agencies licensed near the location set on the Police & Fire page, with their channels | no |
 | `follow_safety_channels` | Stay on the watched channels and log (or play on the Pi) whichever talks | yes |
 | `watch_safety_agency` | Add or remove an agency's channels; the scan ranges follow by themselves | yes |
