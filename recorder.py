@@ -29,7 +29,7 @@ def occurrences(r, now):
     """(key, start, end) of the occurrence of recording r that's running now or next (None if none)."""
     mins = max(1.0, min(float(r.get("minutes") or 10), 240.0))
     if r.get("at"):
-        s = float(r["at"]); return (f"{r['id']}@{int(s)}", s, s + mins * 60)
+        s = float(r["at"]); return (f"{r['id']}@{int(s)}", s, s + mins * 60) if s + mins * 60 > now else None
     if r.get("daily"):
         hh, mm = (int(v) for v in str(r["daily"]).split(":")[:2])
         day = now - now % 86400

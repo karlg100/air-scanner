@@ -26,6 +26,7 @@ def test_occurrences():
     assert R.occurrences(r, day + 52200 + 600)[1] == day + 52200                # running now
     assert R.occurrences(r, day + 52200 + 1300)[1] == day + 86400 + 52200        # tomorrow's
     assert R.occurrences(dict(id="b", at=day + 5, minutes=1), day)[1] == day + 5
+    assert R.occurrences(dict(id="b", at=day + 5, minutes=1), day + 66) is None                 # over
 
 
 class DB:

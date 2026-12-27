@@ -184,3 +184,11 @@ def test_a_whistle_is_not_a_fax_but_a_chart_joined_late_is(tmp_path):
     pcm = fax_audio(lines=70); d = I.Decoder("wefax", str(tmp_path / "c"), "c", 6.3386); feed(d, pcm[int(18 * FS):])       # after the phasing lines
     m = [json.load(open(tmp_path / "c" / f)) for f in os.listdir(tmp_path / "c") if f.endswith(".json")]
     assert len(m) == 1 and m[0]["lines"] > 40
+
+
+def test_a_closed_squelch_is_not_a_tone(tmp_path):
+    import audio
+    r = np.random.default_rng(5); dem = audio.Demodulator("nfm"); d = I.Decoder("sstv", str(tmp_path), "q", 145.8); n = int(audio.FS_IN // 5)
+    for _ in range(50): d.feed(dem.process((r.normal(size=n) + 1j * r.normal(size=n)).astype(np.complex64) * 0.1))
+    assert not dem.open and d.tonal < 0.5 and not d.status()[0]["tones"]
+    d = I.Decoder("sstv", str(tmp_path), "s", 145.8); feed(d, sstv_audio(8)[0]); assert d.tonal > 0.9

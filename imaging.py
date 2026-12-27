@@ -379,14 +379,14 @@ class SSTV:
 class Decoder:
     """What a listening session runs on its audio: 'wefax', 'sstv' or 'auto' (both). Audio in, pictures out."""
     def __init__(self, which, folder, sid, mhz, on_done=None):
-        self.tf = ToneFreq(); self.tonal = 0.0          # share of the last seconds spent on picture tones: noise and speech wander off them
+        self.tf = ToneFreq(); self.tonal = 0.0          # share of the last seconds spent on picture tones: noise and speech wander off them, a closed squelch is silent
         self.parts = []
         if which in ("wefax", "auto"): self.parts.append(Wefax(folder, sid, mhz, free_run=which == "wefax", on_done=on_done))
         if which in ("sstv", "auto"): self.parts.append(SSTV(folder, sid, mhz, on_done=on_done))
 
     def feed(self, pcm):
-        f, _lvl = self.tf(pcm)
-        if len(f): k = min(1.0, len(f) / FS / 2); self.tonal += k * (float(np.mean((f > 1100) & (f < 2400))) - self.tonal)
+        f, lvl = self.tf(pcm)
+        if len(f): k = min(1.0, len(f) / FS / 2); self.tonal += k * (float(np.mean((f > 1100) & (f < 2400) & (lvl > 0.003))) - self.tonal)
         for p in self.parts: p.feed(f)
 
     def status(self):
