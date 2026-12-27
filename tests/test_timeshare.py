@@ -27,6 +27,16 @@ def test_every_job_gets_its_share_whatever_its_turns_are_like():
     assert max(v[0] for k, v in at.items() if v) < 60                                       # after a start everyone has a turn within a minute
 
 
+def test_a_large_share_comes_round_soon_after_a_start():
+    small = [f"s{i}" for i in range(6)]; w = {"sweep": 33, "315": 30, "fm": 9.5, "air": 9.5, "lightning": 6, **dict.fromkeys(small, 1.7)}
+    turn = {"sweep": 0.4, "315": 10, "fm": 35, "air": 4, "lightning": 11, **dict.fromkeys(small, 11)}
+    class Clock(T.Clock):
+        def pick(self, w, t): return super().pick(w, t, turn)
+    at, used = run(Clock(), w, turn, 900); waits = np.diff([0.0] + at["315"]); assert waits.max() < 90, waits
+    assert abs(100 * sum(1 for t in at["315"] if t < 440) * 10 / 440 - 30) < 7                # its share holds in the first minutes too
+    assert max(at[s][0] for s in small) < 700 and len({round(at[s][0]) // 60 for s in small}) >= 4      # the small ones come one by one, not in a row
+
+
 def test_a_job_that_was_away_does_not_catch_up():
     at, used = run(T.Clock(), W, TURN, 7200, off=[("315", 600, 4200)])
     after = [t for t in at["315"] if 4200 <= t < 4800]; assert 15 <= len(after) <= 26        # 30% of 600 s, not all of it

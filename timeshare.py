@@ -46,15 +46,23 @@ def weights(cfg, jobs):
 class Clock:
     """Which job is next. Each job's time used, divided by its share, is its reading; the lowest reading goes first."""
     def __init__(self):
-        self.v = {}; self.hold = {}; self.now = 0.0; self.ts = None
+        self.v = {}; self.hold = {}; self.now = 0.0; self.ts = None; self.new = 0
 
     def configure(self, ts):
-        if ts != self.ts: self.ts, self.v, self.now = ts, {}, 0.0          # new shares: everyone starts level
+        if ts != self.ts: self.ts, self.v, self.now, self.new = ts, {}, 0.0, 0
 
-    def pick(self, w, t):
+    def start(self, k, turn, w):
+        """The first reading of a job: part of one turn ahead, a different part for each. If all began at 0, every small job would have
+        its first turn before a large one had its second: minutes, after each restart."""
+        self.new += 1; self.v[k] = self.now + (self.new * 0.618) % 1 * (turn or 0) / max(w, 1e-6)
+
+    def pick(self, w, t, turns=None):
+        """w: {job: share}, t: now, turns: {job: about how long a turn is, seconds}."""
         can = {k: x for k, x in w.items() if x > 0 and self.hold.get(k, t) <= t}
         if not can: return None
-        for k in can: self.v[k] = max(self.v.get(k, 0.0), self.now)        # time away doesn't add up to a long turn afterwards
+        for k in can:
+            if k not in self.v: self.start(k, (turns or {}).get(k), can[k])
+            self.v[k] = max(self.v[k], self.now)                           # time away doesn't add up to a long turn afterwards
         k = min(can, key=lambda k: (self.v[k], -can[k])); self.now = self.v[k]
         return k
 

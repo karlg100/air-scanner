@@ -1134,7 +1134,7 @@ class Worker:
         """One turn of the job that is furthest behind its share."""
         now = meta_get(self.db, "listen_now")
         if now and now.get("band") in mine: return self._listen_now(now["band"], int(now.get("turns") or 1))
-        self.clock.configure(cfg.get("ts")); w = timeshare.weights(cfg, jobs); t0 = time.monotonic(); k = self.clock.pick(w, t0)
+        self.clock.configure(cfg.get("ts")); w = timeshare.weights(cfg, jobs); t0 = time.monotonic(); k = self.clock.pick(w, t0, {j["id"]: (cfg.get("turns") or {}).get(j["id"]) or j.get("turn_s") for j in jobs})
         if k is None: self.wait_s(0.3); return
         self.unknown_s = 0.0
         try:
