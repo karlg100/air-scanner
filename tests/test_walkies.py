@@ -115,7 +115,7 @@ def test_faint_copies_of_a_strong_radio_are_left_out():
     x = (rng.normal(size=n) + 1j * rng.normal(size=n)) * 7 + at(462.675, 60) + at(462.5625, 12); fr = [462.5625, 462.675]
     assert F.look(x, 2.4e6, 462.51, fr)[462.5625] > F.OPEN_DB
     v = F.look(x, 2.4e6, 462.51, fr, ghost_db=40); assert v[462.5625] is None and v[462.675] > 40
-    y = x - at(462.675, 60) + at(462.675, 40); assert F.look(y, 2.4e6, 462.51, fr, ghost_db=40)[462.5625] > F.OPEN_DB          # an ordinary neighbour hides nobody
+    y = x - at(462.675, 60) + at(462.675, 46); assert F.look(y, 2.4e6, 462.51, fr, ghost_db=40)[462.5625] > F.OPEN_DB          # an ordinary neighbour hides nobody
 
 
 def test_log_keeps_to_its_limits(tmp_path, monkeypatch):

@@ -100,7 +100,7 @@ def look(x, fs, fc, freqs, n=2048, ghost_db=None):
     ghost_db: also None that far below a signal within 250 kHz: a radio next to the antenna shows up there as faint copies of itself."""
     k = len(x) // n; w = np.hanning(n).astype(np.float32)
     S = np.fft.fftshift((np.abs(np.fft.fft(np.asarray(x[:k * n], np.complex64).reshape(k, n) * w, axis=1)) ** 2).mean(0)); f = fc + (np.arange(n) - n // 2) * fs / n / 1e6
-    out = {}; peaks = np.where(np.abs(f - fc) > 0.005, S, 0)                # not the dongle's own line in the middle
+    out = {}; m = 2 * int(0.005e6 * n / fs) + 1; peaks = np.convolve(np.where(np.abs(f - fc) > 0.005, S, 0), np.ones(m) / m, "same")      # as wide as a channel; not the dongle's own line in the middle
     for c in freqs:
         off = f - c; mean = lambda a, b: float(S[(off >= a) & (off <= b)].mean())
         lv = mean(-0.005, 0.005); floor = float(np.median(S[np.abs(off) < 0.3]))
