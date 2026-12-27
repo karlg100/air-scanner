@@ -371,7 +371,7 @@ def _wait_iq(req, wait, result):
       dict(mhz=dict(type="number", description="Middle of the signal, within 2 MHz or so, e.g. 5865 (a drone video channel)")), ["mhz"], read_only=False, idempotent=False)
 def t_video_still(a):
     import base64
-    r = _wait_iq(api("POST", "/api/video/still", dict(mhz=a["mhz"])), True, lambda i: api("GET", "/api/iq/result", dict(id=i)))
+    r = _wait_iq(api("POST", "/api/video/still", body=dict(mhz=a["mhz"])), True, lambda i: api("GET", "/api/iq/result", dict(id=i)))
     if "still" not in r: return dict(error=r.get("error"), id=r.get("id")) if r.get("error") else r
     out = dict(id=r["id"], mhz=a["mhz"], still=r["still"], verdict=r.get("verdict"), note="more about the signal: get_iq_capture with this id")
     if r["still"].get("file"):
