@@ -75,7 +75,7 @@ Each endpoint clamps the window to its own limits.
 | `POST /api/hw/config` | JSON `{device, key, value}` | `enabled` (receiver on/off), `bands` (assignment), `antenna` (a preset), `antenna_cm` (the length a telescopic antenna is set to, or null), or any key in that receiver's settings form (validated against the plugin's min/max; e.g. `gain`, `dwell_ms`, `raw_every`, the C5's survey intervals, the RTL-SDR's `ppm` and `bias_tee`) |
 | `POST /api/time` | JSON `{rx, shares?: {job: percent}, turns?: {job: seconds}, every?: {band: rounds}, on?}` | Divide a receiver's time. Jobs left out share the rest in the proportion they had; `on: false` goes back to its own clocks and keeps the numbers. Answers like `GET /api/time` |
 | `POST /api/audio/start` {`mode`: `sensors`, `band`} | JSON | Stay on `ism433`, `ism315`, `sec345` or `ism868` and decode it with rtl_433 every 5 s: for 45 s, extended by `POST /api/audio/keep` {`id`}, or for `minutes` |
-| `POST /api/audio/start` | JSON `{mhz, mode?, rx?, pi?, minutes?, squelch?, decoder?}` | Start playing a station: `mode` `auto`, `am`, `wfm`, `nfm`, `usb`, `lsb` or `soundlink` (5729.5–5733.5 MHz, [a soundbar's wireless link](soundbar-link.md), needs an ESP32-C5). `pi: true` plays on the Pi for `minutes`; otherwise read `/api/audio/stream`. `decoder` `wefax`, `sstv` or `auto` also makes pictures. Refused while a scheduled recording runs (`force: true` overrides) |
+| `POST /api/audio/start` | JSON `{mhz, mode?, rx?, pi?, minutes?, squelch?, decoder?}` | Start playing a station: `mode` `auto`, `am`, `wfm`, `nfm`, `usb`, `lsb` or `soundlink` (5729.5–5733.5 MHz, [a soundbar's wireless link](soundbar-link.md), needs an ESP32-C5; `channel` 0 plays all its channels, 1… one of those in the state's `channels`). `pi: true` plays on the Pi for `minutes`; otherwise read `/api/audio/stream`. `decoder` `wefax`, `sstv` or `auto` also makes pictures. Refused while a scheduled recording runs (`force: true` overrides) |
 | `POST /api/unknowns/capture` | JSON `{id, seconds?, n?, msps?}` | Capture an unknown signal now; then as `POST /api/iq` |
 | `POST /api/unknowns/state` | JSON `{id, state: "dismissed"\|"waiting", note?}` | Dismiss one, or queue it for a new capture |
 | `POST /api/classifiers/test` | JSON `{rule, case?}` | Try a classifier without saving it |
@@ -86,6 +86,7 @@ Each endpoint clamps the window to its own limits.
 | `POST /api/recordings/enable` | JSON `{id, enabled}` | Turn one on or off |
 | `POST /api/station` | JSON `{lat?, lon?, sats?, min_el?}` | The Pi's location (kept in its database only) and automatic weather-satellite recording |
 | `POST /api/pictures/delete` | JSON `{id}` | Delete a picture |
+| `POST /api/audio/channel` | JSON `{id?, channel}` | Play another channel of the soundbar's link that is on, without a break (0: all) |
 | `POST /api/audio/stop` | JSON `{id?}` | Stop playing |
 | `POST /api/listen/now` | `{band: "fm", turns: 10}` | Read every radio station now instead of waiting for its turn (needs the band assigned to a receiver) |
 | `POST /api/custom-range` | JSON `{label, lo, hi, step?, receiver?}` | Add your own band (key `u1`, `u2`…), optionally swept by `receiver` from its next cycle. Refused when no receiver here tunes it |

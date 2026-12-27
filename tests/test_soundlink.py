@@ -25,90 +25,113 @@ def check_bits(b, white):
     return b
 
 
-def packet(a, b, bass, size=7):
-    """Samples of the two channels (48 whole numbers each) and the bass (16) -> the bits of a packet's first three blocks."""
-    out = []
-    for k, x in enumerate((a, b, bass)):
-        v = np.asarray(x, int) & 0xff; t = np.unpackbits(v.astype(np.uint8)).reshape(-1, 8)
-        w = rng.integers(0, 2, 456).astype(np.uint8); signs = S.SIGNS[k] > 0; t = t ^ ~signs
-        if k < 2: w[:384] = t.ravel()
-        else: q = w[:384].reshape(16, 24); q[:, 16:] = t
-        w[384:396] = np.array(list(f"{S.SIZE[k] ^ (size if k < 2 else 7):012b}"), int)
-        out.append(check_bits(w, S.WHITE[k]))
-    return np.concatenate(out)
+class Link:
+    """A made-up soundbar: its own scrambler start, channels and header."""
+    def __init__(self, seed=1, carriers=(5730.318, 5732.318), cycle=4.52e-3):
+        r = np.random.default_rng(seed); self.carriers, self.cycle = carriers, cycle; self.mask = S.scramble(r.integers(0, 2, 64)); self.head = r.integers(0, 2, 260).astype(np.uint8)
+
+    def packet(self, a, b, bass, left=(8, 8, 5), top=False):
+        """Samples of the two speakers (48 whole numbers each) and the bass (16), and how many bits are left out -> the scrambled bits of three blocks."""
+        out = []
+        for k, (x, n) in enumerate(zip((a, b, bass), left)):
+            w = rng.integers(0, 2, 456).astype(np.uint8); v = np.asarray(x, int) >> (max(0, 8 - n) if k < 2 else 0); size = 8 if k < 2 else 24; bits = 16 - n if k == 2 else min(16 - n, 8)
+            assert (np.abs(v + .5) < 2 ** (bits - 1)).all(), "doesn't fit"
+            q = w[:384].reshape(-1, size); at = 0 if k == 2 and top else size - bits; q[:, at:at + bits] = v[:, None] >> np.arange(bits - 1, -1, -1) & 1
+            w[384:396] = np.array(list(f"{(0, 0x80, 0x100)[k] | n | (0x800 if k == 2 and top else 0):012b}"), int); out.append(check_bits(w, [0] * 4))
+        return np.concatenate(out) ^ self.mask
+
+    def burst(self, bits, ch, noise=.05, cut=None, fs=FS, tuned=S.MHZ):
+        head = self.head.copy(); head[:60] = rng.integers(0, 2, 60)
+        b = np.concatenate([head, bits, rng.integers(0, 2, 200).astype(np.uint8)]); step = {tuple(g): i for i, g in enumerate(S.GRAY)}
+        ph = np.cumsum([0] + [45 + 90 * step[tuple(p)] for p in b.reshape(-1, 2)]); t = np.arange(int((len(ph) + 8) * fs / S.RATE)) / fs * S.RATE - 4; x = np.zeros(len(t), complex)
+        sp = 40; grid = np.arange(-6 * sp, 6 * sp + 1) / sp; f = np.linspace(-.7, .7, 281); H = np.cos(np.pi / 2 * np.clip((np.abs(f) - .3) / .4, 0, 1))
+        h = (H[:, None] * np.cos(2 * np.pi * f[:, None] * grid)).sum(0); h /= h.max()
+        for i, p in enumerate(ph): d = t - i; on = np.abs(d) < 6; x[on] += np.exp(1j * np.radians(p)) * np.interp(d[on], grid, h)
+        x *= np.exp(2j * np.pi * (self.carriers[ch] - tuned) * 1e6 * np.arange(len(x)) / fs); x += noise * (rng.normal(size=len(x)) + 1j * rng.normal(size=len(x)))
+        return x[:int(cut * fs)] if cut else x
+
+    def song(self, n, noise=.05, cut=596e-6, drop=(), tuned=S.MHZ, start=1000):
+        """n packets: 440 Hz on one speaker, 660 Hz on the other, loud 100 Hz bass -> frames (first sample number, int8 pairs, lost) in 4-bit steps."""
+        r = 48 / self.cycle; t = np.arange(48 * n) / r; a, b = (np.round(100 * np.sin(2 * np.pi * f * t)).astype(int) for f in (440, 660)); c = np.round(900 * np.sin(2 * np.pi * 100 * t[::3])).astype(int); out = []
+        for k in range(n):
+            if k in drop: continue
+            x = self.burst(self.packet(a[48 * k:48 * k + 48], b[48 * k:48 * k + 48], c[16 * k:16 * k + 16]), k % len(self.carriers), noise, cut, tuned=tuned); x = np.stack([x.real, x.imag], 1) * 5 + .5
+            out.append((int(k * self.cycle * FS) + start, np.clip(np.round(x), -8, 7).astype(np.int8), 0))
+        return out
 
 
-def burst(bits, ch, noise=.05, cut=None, fs=FS):
-    pre = rng.integers(0, 2, 68).astype(np.uint8); known = np.array([int(c) for c in S.KNOWN], np.uint8); tail = rng.integers(0, 2, 260 - 68 - len(known)).astype(np.uint8)
-    b = np.concatenate([pre, known, tail, bits, rng.integers(0, 2, 200).astype(np.uint8)]); step = {tuple(g): i for i, g in enumerate(S.GRAY)}
-    ph = np.cumsum([0] + [45 + 90 * step[tuple(p)] for p in b.reshape(-1, 2)]); t = np.arange(int((len(ph) + 8) * fs / S.RATE)) / fs * S.RATE - 4; x = np.zeros(len(t), complex)
-    sp = 40; grid = np.arange(-6 * sp, 6 * sp + 1) / sp; f = np.linspace(-.7, .7, 281); H = np.cos(np.pi / 2 * np.clip((np.abs(f) - .3) / .4, 0, 1))
-    h = (H[:, None] * np.cos(2 * np.pi * f[:, None] * grid)).sum(0); h /= h.max()
-    for i, p in enumerate(ph): d = t - i; on = np.abs(d) < 6; x[on] += np.exp(1j * np.radians(p)) * np.interp(d[on], grid, h)
-    x *= np.exp(2j * np.pi * (S.CARRIERS[ch] - S.MHZ) * 1e6 * np.arange(len(x)) / fs); x += noise * (rng.normal(size=len(x)) + 1j * rng.normal(size=len(x)))
-    if cut: x = x[:int(cut * fs)]
-    return x
+LG = Link()
 
 
-def song(n, noise=.05, cut=596e-6, drop=()):
-    """n packets: 440 Hz on one channel, 660 Hz on the other -> frames (first sample number, int8 pairs, lost) in 4-bit steps."""
-    r = 48 / S.CYCLE; t = np.arange(48 * n) / r; a, b = np.round(30 * np.sin(2 * np.pi * 440 * t)), np.round(30 * np.sin(2 * np.pi * 660 * t)); out = []
-    for k in range(n):
-        if k in drop: continue
-        x = burst(packet(a[48 * k:48 * k + 48], b[48 * k:48 * k + 48], np.zeros(16)), k % 2, noise, cut); x = np.stack([x.real, x.imag], 1) * 5 + .5
-        out.append((int(k * S.CYCLE * FS) + 1000, np.clip(np.round(x), -8, 7).astype(np.int8), 0))
-    return out
-
-
-def tones(y, fs=31250):
+def tones(y, *want, fs=31250):
+    """How much of the sound is at each of these frequencies."""
     y = y[len(y) // 4:].astype(float); f = np.fft.rfftfreq(len(y), 1 / fs); P = np.abs(np.fft.rfft(y * np.hanning(len(y)))) ** 2
-    near = lambda q: P[np.abs(f - q) < 25].sum(); return near(440) / P[f > 60].sum(), near(660) / P[f > 60].sum()
+    return [P[np.abs(f - q) < 25].sum() / P.sum() for q in want]
 
 
-def play(frames):
-    L = S.Live(FS); return L, np.concatenate([p for f in frames + [(10 ** 9, np.zeros((9, 2), np.int8), 0)] if (p := L.feed(*f)) is not None])
+def play(frames, channel=0, tuned=S.MHZ):
+    L = S.Live(FS, tuned); L.channel = channel; return L, np.concatenate([p for f in frames + [(10 ** 9, np.zeros((9, 2), np.int8), 0)] if (p := L.feed(*f)) is not None])
+
+
+def test_the_scrambler_is_found_from_one_packet():
+    for seed in (1, 2, 3):
+        l = Link(seed); b = np.r_[rng.integers(0, 2, 214), l.packet(np.arange(48), -np.arange(48), np.arange(16)), rng.integers(0, 2, 60)].astype(np.uint8); at, start = S.locate(b)
+        assert at == 214 and (S.scramble(start) == l.mask).all()
+    assert S.locate(rng.integers(0, 2, 1800).astype(np.uint8)) is None
 
 
 def test_errors_are_mended():
-    b = packet(np.arange(48), -np.arange(48), np.arange(16)); d = np.full(684, 20.)
+    b = LG.packet(np.arange(48), -np.arange(48), np.arange(16)) ^ LG.mask; d = np.full(684, 20.)
     assert S.repair(b.copy(), d)[1:] == ([True] * 3, 0)
     w = b.copy(); w[[3, 77, 200, 455, 460, 900]] ^= 1; got, ok, n = S.repair(w, d)
     assert ok == [True] * 3 and n == 6 and (got == b).all()
     w = b.copy(); w[:456] ^= rng.integers(0, 2, 456).astype(np.uint8); assert S.repair(w, d)[1] == [False, True, True]
 
 
-def test_a_transmission_becomes_sound():
-    L, y = play(song(40)); a, b = tones(y)
-    assert L.stat["packets"] == 40 and L.stat["missed"] == L.stat["bad_blocks"] == 0 and abs(len(y) - 40 * S.CYCLE * 31250) < 3
-    assert .3 < a < .7 and .3 < b < .7 and a + b > .95 and np.abs(y).max() > 8000
-    L, y = play(song(40, noise=.25, drop={11, 25})); a, b = tones(y)                       # noise, and two packets missing: the length still fits
-    assert L.stat["packets"] >= 36 and abs(len(y) - 40 * S.CYCLE * 31250) < 3 and a + b > .8
+def test_each_channel_can_be_played():
+    frames = LG.song(60)
+    for ch, want in ((0, None), (1, 440), (2, 660), (3, 100)):
+        L, y = play(frames, ch); assert L.names == ["Speaker 1", "Speaker 2", "Subwoofer"] and np.abs(y).max() > 8000
+        assert L.stat["packets"] >= 55 and L.stat["missed"] == L.stat["bad_blocks"] == 0 and abs(len(y) - (L.stat["packets"] - 1) * LG.cycle * 31250) < 3
+        got = tones(y, 440, 660, 100); assert got[(440, 660, 100).index(want)] > .97 if want else min(got) > .1 and sum(got) > .97
+    c = L.state(); assert c["channels"][2]["name"] == "Subwoofer" and c["channels"][2]["db"] > c["channels"][0]["db"] + 12 and c["carriers"] == [5730.32, 5732.32]
 
 
-def test_numbers_of_any_size_join_up():
-    x = np.round(100 * np.sin(np.arange(192) / 20)) + 45; snd = S.Sound(); got = []; sizes = (7, 8, 7, 8)
-    for n in range(4):
-        v = x[48 * n:48 * n + 48]; v = np.round(v / 2) if sizes[n] == 8 else v % 128; bits = packet(v, v, np.zeros(16), sizes[n])
-        got.append(snd._steps(0, 48, S.samples(0, bits[:456])))
-    y = np.cumsum(np.concatenate(got)); assert np.abs(y - (x - x[0])).max() <= 2                      # 8 bits count double
-    assert S.samples(0, packet(np.zeros(48), np.zeros(48), np.zeros(16), 2)[:456]) is None and np.abs(snd._steps(0, 48, None)).max() < 8
-    new = S.Sound(); new._steps(0, 48, (np.full(48, 108.), 128)); assert np.abs(new._steps(0, 48, (np.full(48, 492.), 512))).max() == 0     # -20 in both sizes
-    d = snd._steps(0, 48, (x[:48] % 128 + 0, 128)); assert np.abs(d).max() < 12                         # and back from a gap without a step
+def test_noise_and_missing_packets():
+    L, y = play(LG.song(60, noise=.25, drop={21, 35})); assert L.stat["packets"] >= 48 and L.stat["missed"] >= 2 and sum(tones(y, 440, 660, 100)) > .8
+
+
+def test_nothing_belongs_to_one_soundbar():
+    """Another start, header, packet time and other channels, some elsewhere in the band."""
+    for l, tuned in ((Link(7, (5729.9, 5731.9), 4.0e-3), S.MHZ), (Link(8, (5777.1, 5778.9, 5778.0)), 5778.), (Link(9, (5730.35,)), S.MHZ)):
+        L, y = play(l.song(60, tuned=tuned), 1, tuned); assert len(L.reader.link["carriers"]) == len(l.carriers) and np.allclose(L.reader.link["carriers"], sorted(l.carriers), atol=.02)
+        assert L.stat["packets"] >= 50 and tones(y, 440)[0] > .97 and abs(L.reader.link["cycle"] - l.cycle) < 2e-6
+    a = LG.song(30); b = Link(5).song(90, start=int(31 * LG.cycle * FS)); L, y = play(a + b); assert (L.reader.mask == Link(5).mask).all() and L.stat["packets"] > 50       # and the next soundbar
+
+
+def test_numbers_of_any_size():
+    x = np.round(90 * np.sin(np.arange(48) / 5)).astype(int); s = np.round(30000 * np.sin(np.arange(16) / 3)).astype(int); read = lambda *a, **k: [S.samples(b) for b in (LG.packet(*a, **k) ^ LG.mask).reshape(3, 456)]
+    a, b, c = read(x, x * 2, s, (8, 7, 0)); assert (a[1] == x).all() and np.abs(b[1] - x * 2).max() <= 1 and (c[1] == s).all() and [a[0], b[0], c[0]] == [0, 0x80, 0x100]
+    a, b, c = read(x // 8, x // 90, s // 10000, (11, 14, 13), top=True); assert (a[1] == x // 8).all() and (b[1] == x // 90).all() and (c[1] == s // 10000).all() and c[0] == 0x100       # very quiet
+
+
+def test_a_lost_block_is_bridged():
+    c = S.Channel(0, 4.52e-3, 31250); x = np.round(100 * np.sin(np.arange(480) / 12)); y = np.concatenate([c.add(None if k == 5 else x[48 * k:48 * k + 48].astype(int)) for k in range(10)]); assert np.abs(np.diff(y)).max() < 12
 
 
 def test_other_bursts_are_left_alone():
     L = S.Live(FS); r = np.random.default_rng(1)
     for k in range(6): assert L.feed(k * 18000, r.integers(-8, 8, ((400, 2500)[k % 2], 2)).astype(np.int8)) is None
     assert L.stat["packets"] == 0
-    x = burst(rng.integers(0, 2, 1368).astype(np.uint8), 0, cut=596e-6); x = np.clip(np.round(np.stack([x.real, x.imag], 1) * 5), -8, 7).astype(np.int8)     # looks like a packet, but no block is right
+    x = LG.burst(rng.integers(0, 2, 1368).astype(np.uint8), 0, cut=596e-6); x = np.clip(np.round(np.stack([x.real, x.imag], 1) * 5), -8, 7).astype(np.int8)     # looks like a packet, but no block is right
     for k in range(3): assert L.feed(200000 + k * 18080, x) is None
     assert L.stat["packets"] == 0
 
 
 def test_the_scanner_plays_it(tmp_path, monkeypatch):
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.bind(("127.0.0.1", 0)); s.settimeout(3); monkeypatch.setenv("AIRSCAN_AUDIO_PORT", str(s.getsockname()[1]))
-    monkeypatch.setattr(scanner, "DB_PATH", str(tmp_path / "t.db")); db = scanner.open_db(); calls = []; frames = song(1300, drop=[k for k in range(20, 1300) if k % 90])
-    a = dict(id="abc", rx="sdr5", mhz=5731, mode="soundlink", until=time.time() + 60); scanner.meta_set(db, "audio", a)
+    monkeypatch.setattr(scanner, "DB_PATH", str(tmp_path / "t.db")); db = scanner.open_db(); calls = []; frames = LG.song(1300, drop=[k for k in range(20, 1300) if k % 90])
+    a = dict(id="abc", rx="sdr5", mhz=5731, mode="soundlink", channel=2, until=time.time() + 60); scanner.meta_set(db, "audio", a)
     class Rx:
         caps = SimpleNamespace(features={"gapfree", "gapfree4"}, rates={4: 8e6, 5: 4e6}, gain=(0, 83, 60), bw_max=48); gain = 60
         def __getattr__(self, k): return lambda *v: calls.append((k, *v))
@@ -126,8 +149,8 @@ def test_the_scanner_plays_it(tmp_path, monkeypatch):
         except TimeoutError: pass
     t = threading.Thread(target=listen); t.start(); scanner.Worker.run_soundlink(w, a); t.join()
     assert got[0][:7] == b"ASA1abc" and sum(map(len, got)) > 70000 and max(map(len, got)) < 9000     # long bridged gaps go out in pieces
-    st = scanner.meta_get(db, "audio_state"); assert st["state"] == "stopped" and st["packets"] >= 29 and st["missed"] > 1000
-    assert ("tune", 5731) in calls and ("record", 5, 4, 580) in calls and calls[-2:] == [("set_bandwidth", 48), ("set_gain", 60)]
+    st = scanner.meta_get(db, "audio_state"); assert st["state"] == "stopped" and st["packets"] >= 25 and st["missed"] > 1000 and st["channel"] == 2 and len(st["channels"]) == 3
+    assert ("tune", 5731) in calls and ("record", 5, 4, 620) in calls and calls[-2:] == [("set_bandwidth", 48), ("set_gain", 60)]
 
 
 def test_a_detection_there_gets_a_listen_button():
@@ -142,6 +165,7 @@ def test_every_look_of_it_gets_the_button():
             d = [dict(kind=kind, lo=lo, hi=hi, label="?")]; media.tag(d); assert d[0]["media"]["playable"] and d[0]["media"]["mode"] == "soundlink" and d[0]["media"]["mhz"] == S.MHZ, (lo, hi, kind)
     d = [dict(kind="learned", lo=5749.844, hi=5750.156, label="?")]; media.tag(d); assert "media" not in d[0]
     d = [dict(kind="wideband", lo=5800, hi=5804, label="?")]; media.tag(d); assert "media" not in d[0]
+    d = [dict(kind="learned", lo=5800, hi=5804, label="Soundbar's wireless speaker link")]; media.tag(d); assert d[0]["media"]["mode"] == "soundlink" and d[0]["media"]["mhz"] == 5802       # named so, on other channels
 
 
 def test_the_web_page_picks_the_right_receiver(tmp_path, monkeypatch):
@@ -152,3 +176,17 @@ def test_the_web_page_picks_the_right_receiver(tmp_path, monkeypatch):
     assert [web.audio_ranges(R[k]) for k in "ab"] == [[[24, 6000]], [[S.LO, S.HI]]] and web.audio_ranges(dict(rx=[(1850, 2850)], features=["gapfree4"])) == []
     assert web.audio_receivers(5731) == ["b"] and web.audio_receivers(5800) == ["a"]
     r = web.audio_start(dict(mhz=5730.35, mode="auto")); assert r["rx"] == "b" and got["mode"] == "soundlink" and got["mhz"] == 5731 and r["label"] == "Soundbar link" and json.dumps(got)
+    assert r["channel"] == 0 and web.audio_start(dict(mhz=5790, mode="soundlink", channel=2))["mhz"] == 5790 and got["channel"] == 2
+    for bad in (dict(mhz=5730.35, channel="x"), dict(mhz=100, mode="soundlink")):
+        with pytest.raises(ValueError): web.audio_start(bad)
+
+
+def test_the_channel_changes_while_it_plays(tmp_path, monkeypatch):
+    web = pytest.importorskip("web"); c = sqlite3.connect(tmp_path / "w.db"); c.execute("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT)"); c.commit()
+    monkeypatch.setattr(web, "db_rw", lambda: sqlite3.connect(tmp_path / "w.db")); monkeypatch.setattr(web, "db", lambda: sqlite3.connect(tmp_path / "w.db"))
+    with pytest.raises(ValueError): web.audio_channel(dict(channel=1))
+    a = dict(id="abc", rx="b", mhz=5731, mode="soundlink", channel=0, until=0); c.execute("INSERT INTO meta VALUES ('audio', ?)", (json.dumps(a),)); c.commit()
+    assert web.audio_channel(dict(id="abc", channel=3))["channel"] == 3 and json.loads(c.execute("SELECT value FROM meta").fetchone()[0]) == dict(a, channel=3)
+    assert "channel" not in scanner.SessionWatch.KEYS                       # so the receiver plays on
+    for bad in (dict(id="old", channel=1), dict(id="abc", channel=-1)):
+        with pytest.raises(ValueError): web.audio_channel(bad)

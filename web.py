@@ -654,11 +654,11 @@ def audio_ranges(R):
     return [[lo, hi]] if "gapfree4" in (R.get("features") or []) and any(a <= lo and hi <= b for a, b in R.get("rx", [])) else []
 
 
-def audio_receivers(mhz):
+def audio_receivers(mhz, link=None):
     """Receivers that can play `mhz`: they tune it and stream continuous I/Q (host-spectrum receivers: RTL-SDR...), or, for a
     soundbar's wireless link, record it without gaps (an ESP32-C5)."""
     import soundlink
-    link = soundlink.LO <= mhz <= soundlink.HI
+    if link is None: link = soundlink.LO <= mhz <= soundlink.HI
     c = db()
     try: m = dict(c.execute("SELECT key, value FROM meta"))
     finally: c.close()
@@ -771,10 +771,13 @@ def audio_start(body):
     try: mhz = float(body.get("mhz"))
     except (TypeError, ValueError): raise ValueError("mhz: the station's frequency in MHz")
     mode = (body.get("mode") or "auto").lower()
-    if mode == "soundlink" or soundlink.LO <= mhz <= soundlink.HI: mode, mhz = "soundlink", soundlink.MHZ
+    if mode == "soundlink" or soundlink.LO <= mhz <= soundlink.HI:
+        mode, mhz = "soundlink", soundlink.place(mhz)
+        if mhz is None: raise ValueError(f"a soundbar's link can be at {soundlink.BAND[0]}-{soundlink.BAND[1]} MHz")
+    channel = _channel(body.get("channel"))
     if mode == "auto": mode = audio.auto_mode(mhz)
     if mode not in audio.MODES and mode != "soundlink": raise ValueError(f"mode: auto, {', '.join(audio.MODES)}")
-    can = audio_receivers(mhz)
+    can = audio_receivers(mhz, link=mode == "soundlink")
     rx = body.get("rx") or (can[0] if can else None)
     if not rx or rx not in can:
         raise ValueError("no receiver here can play this link (it needs an ESP32-C5 with the current firmware)" if mode == "soundlink" else f"no receiver here can play {mhz:g} MHz (it needs a streaming receiver such as an RTL-SDR that tunes it)")
@@ -785,9 +788,28 @@ def audio_start(body):
     sid = f"{int(time.time() * 1000) % 10**10:x}"
     req = dict(id=sid, rx=rx, mhz=round(mhz, 6), mode=mode, pi=pi, squelch=body.get("squelch"), decoder=dec if mode != "soundlink" else None,
                until=time.time() + (minutes * 60 if pi else 45), started=time.time())
+    if mode == "soundlink": req["channel"] = channel
     _audio_request(req, body.get("force"))
     return dict(req, fs=audio.FS_AUDIO, label="Soundbar link" if mode == "soundlink" else audio.MODES[mode]["label"], rx_name=(BD.RECEIVERS.get(rx) or {}).get("name", rx),
                 note="sweeps on this receiver pause while it plays")
+
+
+def _channel(v):
+    try: n = int(v or 0)
+    except (TypeError, ValueError): n = -1
+    if not 0 <= n <= 8: raise ValueError("channel: 0 for all together, or a channel's number from the state's channels")
+    return n
+
+
+def audio_channel(body):
+    """Play another channel of the soundbar's link that is on now, without a break."""
+    n = _channel(body.get("channel")); c = db_rw()
+    try:
+        req, _ = _audio_meta(c)
+        if not req or req.get("mode") != "soundlink" or body.get("id") not in (None, req.get("id")): raise ValueError("no soundbar link is playing")
+        req["channel"] = n; c.execute("INSERT OR REPLACE INTO meta VALUES (?,?)", ("audio", json.dumps(req))); c.commit()
+    finally: c.close()
+    return dict(ok=True, id=req["id"], channel=n)
 
 
 def audio_stop(body=None):
@@ -3103,6 +3125,7 @@ class H(BaseHTTPRequestHandler):
             if u.path == "/api/audio/keep": audio_extend(str(self._json_body().get("id"))); return self.send(200, json.dumps(audio_status()), "application/json")
             if u.path == "/api/listen/now": return self.send(200, json.dumps(listen_now(self._json_body())), "application/json")
             if u.path == "/api/audio/skip": return self.send(200, json.dumps(audio_skip()), "application/json")
+            if u.path == "/api/audio/channel": return self.send(200, json.dumps(audio_channel(self._json_body())), "application/json")
             if u.path in ("/api/audio/start", "/api/audio/stop"):
                 body = self._json_body()
                 res = audio_start(body) if u.path == "/api/audio/start" else audio_stop(body)

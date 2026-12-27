@@ -218,6 +218,7 @@ summary{cursor:pointer}details>summary{padding:8px 0;font-weight:600}
 .pt{display:flex;flex-direction:column;flex:1;min-width:0;line-height:1.3}.pt b{font-size:14.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pt span{font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pdot{width:10px;height:10px;border-radius:50%;background:var(--ok);animation:pp 1.4s infinite;flex:none}.pdot.closed{background:var(--muted);animation:none}@keyframes pp{50%{opacity:.35}}
 .pmeter{width:120px;height:6px;border-radius:3px;background:var(--grid);overflow:hidden}.pmeter i{display:block;height:100%;width:0;background:var(--ok);transition:width .4s}
+.pchan{display:flex;gap:6px;align-items:center;font-size:12px;color:var(--muted)}.pchan[hidden]{display:none}
 .pvol{display:flex;gap:6px;align-items:center;color:var(--muted)}.pvol input{width:110px}
 .pop{position:fixed;z-index:30;background:var(--panel);border:1px solid var(--line);border-radius:13px;padding:14px;box-shadow:var(--shadow);display:flex;flex-direction:column;gap:11px;max-width:calc(100vw - 16px)}
 .lpop{width:384px}.lbig{display:flex;align-items:baseline;gap:8px;color:var(--muted)}.lbig input{font-size:27px!important;font-weight:650;width:100%;padding:4px 10px!important;letter-spacing:-.01em}.lpop .lrow label:not(.chk){flex:1 1 90px}.lpop select{width:100%}.lpop #l-min{width:58px}.l-msg{font-size:12px}
@@ -317,7 +318,7 @@ summary{cursor:pointer}details>summary{padding:8px 0;font-weight:600}
   body[data-view="charts"] .side{display:none}body[data-view="signals"] .left{display:none}body[data-view="signals"] .side{display:flex;width:100%;border:0}
   .tbar{flex-wrap:wrap;gap:6px;padding:6px 8px}.vsep{display:none}.chips{flex:1 1 100%;order:9}.chip{padding:5px 9px}.tbar .seg button{padding:4px 7px}.tbar .tbtn{padding:5px 6px}
   .shlab{min-width:0;font-size:11.5px;margin-right:4px}.shuttle [data-sh="-1"],.shuttle [data-sh="1"]{display:none}.shuttle{padding:2px 6px 4px}
-  .page{padding:16px 14px 30px}.pmeter,.pvol{display:none}
+  .page{padding:16px 14px 30px}.pmeter,.pvol{display:none}.pchan{font-size:0}
   input:not([type=range],[type=checkbox],[type=file]),select{font-size:16px}                    /* smaller text makes iPhones zoom the page */
   .alert{flex-wrap:wrap;padding:7px 10px;font-size:12.5px}
   .dlg,.dlg.narrow,#banddlg{width:100vw;height:100dvh;max-height:none;border:0;border-radius:0;margin:0;padding-top:env(safe-area-inset-top)}

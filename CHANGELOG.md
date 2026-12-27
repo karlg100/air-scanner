@@ -3,6 +3,10 @@
 The full narrative, with measurements and dead ends, is in [docs/history.md](docs/history.md).
 
 ## Unreleased
+- **The soundbar's link is no longer garbled, and you can pick a channel.** Loud bass was read with too few bits and wrapped round. Every number is now read at its
+  full size. The player has a **Channel** menu: all together, speaker 1, speaker 2 or the subwoofer. The decoder also no longer knows one soundbar by heart. It works out the
+  channels, scrambling and timing from the signal, so other soundbars with the same kind of link should play too. Which ones, and which not:
+  [docs/soundbar-link.md](docs/soundbar-link.md#which-soundbars).
 - **One Pictures page.** It replaces Recordings and has every picture received: video stills, weather fax, SSTV and satellites. It says which kinds your
   receivers and antennas can get, what's missing for the others, and how each try ended, with the reason when there was no picture.
 - **SSTV works when you tune in late.** The decoder needed the short signal before a picture. It now also recognises a picture by its line timing. The

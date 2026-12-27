@@ -810,7 +810,7 @@ class Worker:
         if code is None: raise RuntimeError("this receiver has no 4 MS/s rate (needed for this link)")
         sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); dst = ("127.0.0.1", int(os.environ.get("AIRSCAN_AUDIO_PORT", "8091")))
         head = b"ASA1" + str(a["id"]).encode()[:16].ljust(16); play = pi_speaker() if a.get("pi") else None
-        live = soundlink.Live(4e6, soundlink.MHZ, audio.FS_AUDIO); q = queue.Queue(maxsize=8000); g0 = getattr(self.rx, "gain", None)
+        live = soundlink.Live(4e6, a["mhz"], audio.FS_AUDIO); q = queue.Queue(maxsize=8000); g0 = getattr(self.rx, "gain", None)
         st = dict(id=a["id"], rx=self.dev, mode="soundlink", mhz=a["mhz"], state="playing", pi=bool(play), started=time.time(), label=a.get("label"), talking=False)
         def decode():
             nonlocal play
@@ -826,15 +826,17 @@ class Worker:
                     if play:
                         try: play.stdin.write(b); play.stdin.flush()
                         except (BrokenPipeError, OSError): play = None
-                st.update(live.stat, talking=time.monotonic() - heard < 1, level_db=live.level_db, ts=time.time())
+                st.update(live.state(), talking=time.monotonic() - heard < 1, level_db=live.level_db, channel=live.channel, ts=time.time())
         def take(*fr):
             try: q.put_nowait(fr)
             except queue.Full: st["dropped"] = st.get("dropped", 0) + 1                 # decoding fell behind
         self.state("listening", info="soundbar link"); log.info("soundbar link: started on %s", self.dev)
-        t = threading.Thread(target=decode, daemon=True); t.start(); watch = SessionWatch(self, a, st)
+        t = threading.Thread(target=decode, daemon=True); t.start()
+        def pick(_db): live.channel = int(watch.now.get("channel") or 0)                        # can change while it plays
+        live.channel = int(a.get("channel") or 0); watch = SessionWatch(self, a, st, every=0.5, tick=pick)
         try:
-            self.rx.set_gain(min(65, self.rx.caps.gain[1])); self.rx.set_bandwidth(11); self.rx.tune(soundlink.MHZ)
-            self.rx.record(code, SESSION_MAX_S, 6, lambda: not (self.stop or watch.ended), bits=4, burst_us=580, on_frame=take)
+            self.rx.set_gain(min(65, self.rx.caps.gain[1])); self.rx.set_bandwidth(11); self.rx.tune(a["mhz"])
+            self.rx.record(code, SESSION_MAX_S, 6, lambda: not (self.stop or watch.ended), bits=4, burst_us=620, on_frame=take)
         finally:
             try: q.put(None, timeout=10)
             except queue.Full: pass                                                     # the decoder died
