@@ -126,7 +126,7 @@ $("#s-save").onclick = async () => {
 every(() => { if (VIEW === "rec" || P.sess && P.sess.decoder) refreshPictures(); }, 5000);
 
 // ---------- media ----------
-const MODE_T = {wfm: "FM", nfm: "narrow FM", am: "AM", usb: "SSB (upper)", lsb: "SSB (lower)"}, modeT = m => MODE_T[m] || m || "";   // how a listener would say it
+const MODE_T = {wfm: "FM", nfm: "narrow FM", am: "AM", usb: "SSB (upper)", lsb: "SSB (lower)", soundlink: "speaker link"}, modeT = m => MODE_T[m] || m || "";   // how a listener would say it
 let MED = null, MQ = {t: "all", q: "", mine: false};
 const MRX = id => ((MED && MED.receivers || []).find(r => r.id === id) || {}).name || id;
 $("#m-read").addEventListener("click", e => readStations(e.target));
@@ -164,7 +164,7 @@ function renderMedia(){
   const reach = p => p.scanned.length ? 0 : p.receivers.length ? 1 : 2;      // what can be heard here first
   for (const p of [...places].sort((a, b) => order[a.type] - order[b.type] || reach(a) - reach(b) || a.lo - b.lo)) {
     if (p.type !== last) { html += `<tr><th colspan="4">${title[p.type]}</th></tr>`; last = p.type; }
-    const single = p.tune || p.hi - p.lo < 0.02, f = p.tune || (single ? p.lo : null);
+    const link = p.mode === "soundlink", single = link || p.tune || p.hi - p.lo < 0.02, f = link ? 5731 : p.tune || (single ? p.lo : null);
     const st = p.scanned.length ? `<span class="mst on" title="Swept as ${esc(p.scanned.map(s => bandOf(s.band)?.short || s.band).join(", "))}">scanned · ${esc(MRX(p.scanned[0].rx))}</span>`
       : p.receivers.length ? `<span class="mst can">${esc(MRX(p.receivers[0]))} can tune it</span>${p.weak ? `<br><span class="mutedc">its antenna isn't made for this</span>` : ""}` : `<span class="mst no">${p.lo < 24 ? "needs an HF receiver" : "no receiver here tunes it"}</span>`;
     let act = "";
@@ -174,7 +174,7 @@ function renderMedia(){
       if (!p.scanned.length && p.bands.length) act += ` <button class="playb" data-scanband="${p.bands[0]}" data-rx="${p.receivers[0]}" title="Sweep ${esc(bandOf(p.bands[0])?.label || p.bands[0])} so stations here are found">Scan</button>`;
     }
     html += `<tr><td><b>${esc(p.label)}</b>${p.heard ? ` <span class="mst on">${p.heard} heard</span>` : ""}<br><span class="mutedc">${esc(p.what)}</span></td>
-      <td>${single ? fmtMHz(f) : `${fmtRange(p.lo, p.hi)}`}<br><span class="mutedc">${esc(modeT(p.mode))}${p.decoder ? " · " + esc(p.decoder) : ""}</span></td><td>${st}</td><td>${act}</td></tr>`;
+      <td>${single && !link ? fmtMHz(f) : `${fmtRange(p.lo, p.hi)}`}<br><span class="mutedc">${esc(modeT(p.mode))}${p.decoder ? " · " + esc(p.decoder) : ""}</span></td><td>${st}</td><td>${act}</td></tr>`;
   }
   put($("#m-places"), html || `<tr><td class="mutedc">No match.</td></tr>`);
 }

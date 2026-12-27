@@ -517,7 +517,7 @@ def bands_catalogue():
         est = sum((b["cost"].get(d) or {}).get("s", 0) for b in mine if not b["every_s"])
         receivers.append(dict(id=d, name=R.get("name", d), ranges=[list(r) for r in R.get("rx", [])], state=st.get("state"),
                               antenna=antenna_of(m, d), antenna_cm=antenna_cm(m, d), antenna_label=antennas.PRESETS.get(antenna_of(m, d), ("?",))[0],
-                              streams=R.get("spectrum") == "host", gapfree="gapfree" in (R.get("features") or []), gapfree4="gapfree4" in (R.get("features") or []),
+                              plays=audio_ranges(R), gapfree="gapfree" in (R.get("features") or []), gapfree4="gapfree4" in (R.get("features") or []),
                               bands=[b["id"] for b in mine], cycle_est_s=round(est, 1),
                               cycle_s=((bt.get("_cycle") or {}).get(d) or {}).get("s")))
     return dict(bands=bands, receivers=receivers, groups=BD.GROUP_ORDER, now=time.time(), antenna_options=antennas.options(),
@@ -621,6 +621,15 @@ def _audio_meta(c=None):
     try: st = json.loads(m.get("audio_state") or "null")
     except ValueError: st = None
     return req, st
+
+
+def audio_ranges(R):
+    """Where a receiver can play sound: [[lo, hi]...]. All it tunes if it streams continuous I/Q (host-spectrum receivers: RTL-SDR...);
+    only a soundbar's wireless link if it records without gaps (an ESP32-C5)."""
+    import soundlink
+    if R.get("spectrum") == "host": return [list(r) for r in R.get("rx", [])]
+    lo, hi = soundlink.LO, soundlink.HI
+    return [[lo, hi]] if "gapfree4" in (R.get("features") or []) and any(a <= lo and hi <= b for a, b in R.get("rx", [])) else []
 
 
 def audio_receivers(mhz):
@@ -849,9 +858,9 @@ def media_page():
         c.close()
     _load_rx(m)
     assign = BD.read_assign(m); now = time.time()
-    streams = {d: R for d, R in BD.RECEIVERS.items() if R.get("spectrum") == "host"}
+    plays = {d: r for d, R in BD.RECEIVERS.items() if (r := audio_ranges(R))}
     def tuners(lo, hi):
-        return [d for d, R in streams.items() if any(a <= lo and hi <= b for a, b in R.get("rx", []))]
+        return [d for d, r in plays.items() if any(a <= lo and hi <= b for a, b in r)]
     def bands_over(lo, hi):
         return [k for k, B in BD.BANDS.items() if B["f_lo"] <= lo and hi <= B["f_hi"] and k not in ("survey", "hfsurvey")]
     c = db()
@@ -880,7 +889,7 @@ def media_page():
                            heard=sum(1 for h in heard if e["lo"] - 0.002 <= h["mhz"] <= e["hi"] + 0.002)))
     pics = pictures(limit=6)["pictures"]
     return dict(heard=heard, places=places, pictures=pics, ts=now,
-                receivers=[dict(id=d, name=R.get("name", d), ranges=R.get("rx", [])) for d, R in streams.items()])
+                receivers=[dict(id=d, name=BD.RECEIVERS[d].get("name", d), ranges=r) for d, r in plays.items()])
 
 # ---- police, fire and EMS channels near here (channels.py; the Police & Fire page) ----
 CHAN_REF = os.path.join(os.path.dirname(DB_PATH), "channels-us.db")
