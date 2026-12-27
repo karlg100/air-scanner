@@ -95,10 +95,13 @@ everything ends at the size limit, after about 4.4 seconds. A range of 4 MHz alr
 
 **Wrap a ground wire around the four signal wires.** Without that, the noise level at 2.4 GHz rose by 4 to 6 dB while the board was sending over
 SPI, at every clock from 12.5 to 33 MHz. That is enough to keep a squelch open, so the memory fills with silence. With the ground wire wrapped
-around them the rise was 0.1 to 0.9 dB (measured once, with more traffic in the band). At 5.2 to 5.8 GHz there is no difference either way.
+around them the rise was 1.2 to 2.2 dB (medians of 20 rounds at night, with little traffic). At 5.2 to 5.8 GHz there is no difference either way.
+An original ESP32 sending over its own wires adds nothing measurable.
 
 Recordings at 2.4 GHz therefore go over USB until you turn on **SPI for 2.4 GHz recordings too** in the receiver's settings. With wrapped wires
-and that setting, 2-second recordings with a squelch took about 2.5 seconds instead of 5 to 7.5, and lost no more samples than over USB.
+and that setting, 2-second recordings with a squelch took 2.7 seconds instead of 5.9 and lost fewer samples (0.35% instead of 0.85%). But weak
+packets drown in the extra noise: in 48 pairs of recordings, SPI gave 87% as many Bluetooth packets as USB (69% at 2478 MHz) and about as many
+devices. So leave it off if you want as many packets as possible, and turn it on if the time matters more.
 
 The kernel log shows "requested source burst length 4 exceeds supported burst length 3 - data may be lost" while blocks arrive. All test
 data came through intact all the same.

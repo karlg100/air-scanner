@@ -284,4 +284,6 @@ def test_the_programmable_io_is_called_as_the_kernel_has_it():
 
 def test_a_recording_that_breaks_off_says_what_the_board_said_last():
     p = Port([]); p.data = p.data[:p.data.index(b"\n") + 1] + b"rst:0xc (SW_CPU),boot:0x18"
-    with pytest.raises(TimeoutError, match="nothing for 0 s, 26 bytes so far, the last ones 'rst:0xc"): espsdr.rec_run(SimpleNamespace(s=p, spi=None), 50, 4, stall=0)
+    with pytest.raises(TimeoutError, match="nothing for 0 s, 26 bytes so far, the last ones 'rst:0xc.*doesn't answer"): espsdr.rec_run(SimpleNamespace(s=p, spi=None), 50, 4, stall=0)
+    p = Port([]); p.data = p.data[:p.data.index(b"\n") + 1]
+    with pytest.raises(TimeoutError, match="nothing for 0 s, 0 bytes so far; the board still answers"): espsdr.rec_run(SimpleNamespace(s=p, spi=None, sync=lambda: None), 50, 4, stall=0)

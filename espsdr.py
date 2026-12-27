@@ -196,7 +196,9 @@ def rec_run(dev, ms, rate_code, squelch_db=0, on_frame=None, stall=8, raw=False,
             elif not stopped and on_quiet and on_quiet() is False: dev.s.write(b"\n"); stopped = True; last = time.time(); stall = 8
             elif time.time() - last > stall:
                 left = bytes(tail + text)[-300:].decode("ascii", "replace")         # what the board said last: after a crash, its reason
-                raise TimeoutError(f"REC: nothing for {stall} s, {nbytes} bytes so far, the last ones {left!r}" if left else f"REC: nothing for {stall} s, {nbytes} bytes so far")
+                try: dev.sync(); alive = "the board still answers"           # so its recording never started, or its end got lost
+                except Exception: alive = "the board doesn't answer either"
+                raise TimeoutError(f"REC: nothing for {stall} s, {nbytes} bytes so far{f', the last ones {left!r}' if left else ''}; {alive}")
             while len(buf) - at >= 8:
                 if buf[at:at + 4] in (b"IQR1", b"IQR4"):
                     if len(buf) - at < REC_HEADER.size: break
