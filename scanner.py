@@ -839,7 +839,7 @@ class Worker:
         live.channel = int(a.get("channel") or 0); watch = SessionWatch(self, a, st, every=0.5, tick=pick)
         try:
             self.rx.set_gain(min(65, self.rx.caps.gain[1])); self.rx.set_bandwidth(11); self.rx.tune(a["mhz"])
-            self.rx.record(code, SESSION_MAX_S, 6, lambda: not (self.stop or watch.ended), bits=4, burst_us=620, on_frame=take)
+            self.rx.record(code, SESSION_MAX_S, 6, lambda: not (self.stop or watch.ended), bits=4, burst_us=1400 if getattr(getattr(self.rx, "d", None), "spi", None) else 620, on_frame=take)
         finally:
             try: q.put(None, timeout=10)
             except queue.Full: pass                                                     # the decoder died

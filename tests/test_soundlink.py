@@ -30,15 +30,20 @@ class Link:
     def __init__(self, seed=1, carriers=(5730.318, 5732.318), cycle=4.52e-3):
         r = np.random.default_rng(seed); self.carriers, self.cycle = carriers, cycle; self.mask = S.scramble(r.integers(0, 2, 64)); self.head = r.integers(0, 2, 260).astype(np.uint8)
 
-    def packet(self, a, b, bass, left=(8, 8, 5), top=False):
-        """Samples of the two speakers (48 whole numbers each) and the bass (16), and how many bits are left out -> the scrambled bits of three blocks."""
+    def packet(self, a, b, bass, left=(8, 8, 5), top=False, copy=None):
+        """Samples of the two speakers (48 whole numbers each) and the bass (16), and how many bits are left out -> the scrambled bits of three blocks. copy: the bass of the packet before, in a sixth block."""
         out = []
         for k, (x, n) in enumerate(zip((a, b, bass), left)):
             w = rng.integers(0, 2, 456).astype(np.uint8); v = np.asarray(x, int) >> (max(0, 8 - n) if k < 2 else 0); size = 8 if k < 2 else 24; bits = 16 - n if k == 2 else min(16 - n, 8)
             assert (np.abs(v + .5) < 2 ** (bits - 1)).all(), "doesn't fit"
             q = w[:384].reshape(-1, size); at = 0 if k == 2 and top else size - bits; q[:, at:at + bits] = v[:, None] >> np.arange(bits - 1, -1, -1) & 1
             w[384:396] = np.array(list(f"{(0, 0x80, 0x100)[k] | n | (0x800 if k == 2 and top else 0):012b}"), int); out.append(check_bits(w, [0] * 4))
-        return np.concatenate(out) ^ self.mask
+        if copy is not None:
+            for h in (0x01e, 0x09d, 0x12e):
+                w = rng.integers(0, 2, 456).astype(np.uint8); w[384:396] = np.array(list(f"{h:012b}"), int)
+                if h == 0x12e: w[:384].reshape(16, 24)[:, 4:20] = np.asarray(copy, int)[:, None] >> np.arange(15, -1, -1) & 1
+                out.append(check_bits(w, [0] * 4))
+        b = np.concatenate(out); return b ^ self.mask[:len(b)]
 
     def burst(self, bits, ch, noise=.05, cut=None, fs=FS, tuned=S.MHZ):
         head = self.head.copy(); head[:60] = rng.integers(0, 2, 60)
@@ -50,12 +55,12 @@ class Link:
         x *= np.exp(2j * np.pi * (self.carriers[ch] - tuned) * 1e6 * np.arange(len(x)) / fs); x += noise * (rng.normal(size=len(x)) + 1j * rng.normal(size=len(x)))
         return x[:int(cut * fs)] if cut else x
 
-    def song(self, n, noise=.05, cut=596e-6, drop=(), tuned=S.MHZ, start=1000):
+    def song(self, n, noise=.05, cut=596e-6, drop=(), tuned=S.MHZ, start=1000, copies=False):
         """n packets: 440 Hz on one speaker, 660 Hz on the other, loud 100 Hz bass -> frames (first sample number, int8 pairs, lost) in 4-bit steps."""
         r = 48 / self.cycle; t = np.arange(48 * n) / r; a, b = (np.round(100 * np.sin(2 * np.pi * f * t)).astype(int) for f in (440, 660)); c = np.round(900 * np.sin(2 * np.pi * 100 * t[::3])).astype(int); out = []
         for k in range(n):
             if k in drop: continue
-            x = self.burst(self.packet(a[48 * k:48 * k + 48], b[48 * k:48 * k + 48], c[16 * k:16 * k + 16]), k % len(self.carriers), noise, cut, tuned=tuned); x = np.stack([x.real, x.imag], 1) * 5 + .5
+            x = self.burst(self.packet(a[48 * k:48 * k + 48], b[48 * k:48 * k + 48], c[16 * k:16 * k + 16], copy=(c[16 * k - 16:16 * k] if k else c[:16]) if copies and k % 4 else np.zeros(16, int) if copies else None), k % len(self.carriers), noise, cut, tuned=tuned); x = np.stack([x.real, x.imag], 1) * 5 + .5
             out.append((int(k * self.cycle * FS) + start, np.clip(np.round(x), -8, 7).astype(np.int8), 0))
         return out
 
@@ -81,7 +86,7 @@ def test_the_scrambler_is_found_from_one_packet():
 
 
 def test_errors_are_mended():
-    b = LG.packet(np.arange(48), -np.arange(48), np.arange(16)) ^ LG.mask; d = np.full(684, 20.)
+    b = LG.packet(np.arange(48), -np.arange(48), np.arange(16)) ^ LG.mask[:1368]; d = np.full(684, 20.)
     assert S.repair(b.copy(), d)[1:] == ([True] * 3, 0)
     w = b.copy(); w[[3, 77, 200, 455, 460, 900]] ^= 1; got, ok, n = S.repair(w, d)
     assert ok == [True] * 3 and n == 6 and (got == b).all()
@@ -97,6 +102,17 @@ def test_each_channel_can_be_played():
     c = L.state(); assert c["channels"][2]["name"] == "Subwoofer" and c["channels"][2]["db"] > c["channels"][0]["db"] + 12 and c["carriers"] == [5730.32, 5732.32]
 
 
+def test_speakers_that_are_upside_down_do_not_cancel():
+    t = np.arange(48 * 120) / (48 / LG.cycle); a = np.round(90 * np.sin(2 * np.pi * 440 * t)).astype(int); z = np.zeros(16, int); out = {}
+    for sign in (1, -1):
+        L = S.Live(FS); got = []
+        for k in range(120):
+            q = a[48 * k:48 * k + 48]; x = LG.burst(LG.packet(q, sign * q, z), k % 2, cut=596e-6); x = np.clip(np.round(np.stack([x.real, x.imag], 1) * 5), -8, 7).astype(np.int8)
+            if (p := L.feed(int(k * LG.cycle * FS) + 1000, x)) is not None: got.append(p)
+        y = np.concatenate(got); out[sign] = y; assert tones(y, 440)[0] > .97 and L.turn[1] == sign and L.gain[0] > 150
+    assert abs(out[1][-3000:].std() / out[-1][-3000:].std() - 1) < .2
+
+
 def test_noise_and_missing_packets():
     L, y = play(LG.song(60, noise=.25, drop={21, 35})); assert L.stat["packets"] >= 48 and L.stat["missed"] >= 2 and sum(tones(y, 440, 660, 100)) > .8
 
@@ -110,14 +126,22 @@ def test_nothing_belongs_to_one_soundbar():
 
 
 def test_numbers_of_any_size():
-    x = np.round(90 * np.sin(np.arange(48) / 5)).astype(int); s = np.round(30000 * np.sin(np.arange(16) / 3)).astype(int); read = lambda *a, **k: [S.samples(b) for b in (LG.packet(*a, **k) ^ LG.mask).reshape(3, 456)]
+    x = np.round(90 * np.sin(np.arange(48) / 5)).astype(int); s = np.round(30000 * np.sin(np.arange(16) / 3)).astype(int); read = lambda *a, **k: [S.samples(b) for b in (LG.packet(*a, **k) ^ LG.mask[:1368]).reshape(3, 456)]
     a, b, c = read(x, x * 2, s, (8, 7, 0)); assert (a[1] == x).all() and np.abs(b[1] - x * 2).max() <= 1 and (c[1] == s).all() and [a[0], b[0], c[0]] == [0, 0x80, 0x100]
     a, b, c = read(x // 8, x // 90, s // 10000, (11, 14, 13), top=True); assert (a[1] == x // 8).all() and (b[1] == x // 90).all() and (c[1] == s // 10000).all() and c[0] == 0x100       # very quiet
 
 
+def test_half_of_the_packets_on_a_channel_out_of_reach():
+    """The bass comes in whole, at its right pitch: a packet repeats that of the one before, and what isn't repeated is bridged."""
+    frames = LG.song(160, cut=1.4e-3, copies=True); assert len(frames[0][1]) > 4000
+    for ch in (0, 3):
+        L, y = play(frames[::2], ch); assert L.half > .4 and L.state()["half"] and abs(L.reader.link["cycle"] - LG.cycle) < 1e-6 and tones(y, 100)[0] > .97
+    L, y = play(frames, 1); assert not L.state()["half"] and tones(y, 440)[0] > .97
+    L, y = play([f for k, f in enumerate(frames) if k < 80 or k % 2], 3); assert L.half > .4 and tones(y, 100)[0] > .97                 # it moves away while we listen
+
+
 def test_silence_before_the_music():
     z = np.zeros(48, int); quiet = [(int(k * LG.cycle * FS) + 1000, np.clip(np.round(np.stack([x.real, x.imag], 1) * 5), -8, 7).astype(np.int8), 0) for k in range(12) for x in [LG.burst(LG.packet(z, z, z[:16], (15, 15, 15)), k % 2, cut=596e-6)]]
-    b = LG.packet(z, z, z[:16], (15, 15, 15)) ^ LG.mask; b[[391, 456 + 391, 912 + 391]] = 1; b[[395, 456 + 395, 912 + 395]] = 0; assert not any(S.samples(b[:456])[1]) and [S.samples(q)[0] for q in b.reshape(3, 456)] == [0, 0x80, 0x100]        # 16 bits left out
     L, y = play(quiet + LG.song(60, start=int(12 * LG.cycle * FS) + 1000), 1); assert L.stat["bad_blocks"] == 0 and L.stat["packets"] > 60 and tones(y[len(y) // 3:], 440)[0] > .9
     L = S.Live(FS); [L.feed(*f) for f in quiet]; [setattr(c, "kind", 0x40) for c in L.channels]; y = np.concatenate([p for f in LG.song(60, start=int(12 * LG.cycle * FS) + 1000) if (p := L.feed(*f)) is not None])
     assert [c.kind for c in L.channels] == [0, 0x80, 0x100] and L.stat["bad_blocks"] < 20                                    # misjudged at first, put right by the packets after it
