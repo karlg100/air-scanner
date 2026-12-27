@@ -36,6 +36,10 @@ $("#l-mhz").addEventListener("keydown", e => { if (e.key === "Enter") $("#l-play
 $("#l-play").onclick = () => listenStart(parseFloat($("#l-mhz").value), $("#l-mode").value, false);
 $("#l-pi").onclick = () => listenStart(parseFloat($("#l-mhz").value), $("#l-mode").value, true);
 $("#p-stop").onclick = () => listenStop(true);
+$("#p-ch").onchange = async e => {
+  if (!P.sess) return;
+  try { await postJSON("/api/audio/channel", {id: P.sess.id, channel: +e.target.value}); } catch(err) { $("#p-sub").textContent = "Couldn't change the channel: " + err.message; }
+};
 $("#p-vol").oninput = e => { if (P.gain) P.gain.gain.value = +e.target.value; };
 async function listenStart(mhz, mode, pi, decoder){
   if (!(mhz > 0)) { openListen(); lmsg("Enter a frequency in MHz.", true); return; }
@@ -49,7 +53,7 @@ async function listenStart(mhz, mode, pi, decoder){
                                               squelch: $("#l-sq").checked ? null : false, decoder: decoder !== undefined ? decoder : ($("#l-dec").value || null)}); }
   catch(e) { soundOff(); openListen(mhz); lmsg("Couldn't start: " + e.message, true); return; }
   P.sess = s; $("#lpop").hidden = true;
-  $("#pbar").hidden = false;
+  $("#pbar").hidden = false; $("#p-chan").hidden = true; $("#p-ch").innerHTML = "";
   $("#p-what").textContent = `${(+s.mhz).toFixed(s.mhz < 30 ? 4 : 3)} MHz`;
   $("#p-sub").textContent = `${s.label} · ${s.rx_name}${pi ? " · Pi speaker" : ""} · starting…`;
   lmsg(pi ? `Playing on the Pi for ${$("#l-min").value} min.` : "Playing here.");
@@ -102,7 +106,10 @@ async function listenPoll(){
   }
   if (P.sess.mode === "soundlink") {
     const on = st.state === "playing"; $("#p-dot").classList.toggle("closed", !(on && st.talking)); if (!st.talking) $("#p-lvl").style.width = 0;
-    $("#p-sub").textContent = `${P.sess.label} · ${P.sess.rx_name}${P.sess.pi ? " · Pi speaker" : ""} · ${!on ? "starting…" : st.talking ? "playing" : "no music on it right now"}`; return;
+    $("#p-sub").textContent = `${P.sess.label} · ${P.sess.rx_name}${P.sess.pi ? " · Pi speaker" : ""} · ${!on ? "starting…" : st.talking ? "playing" : "no music on it right now"}`;
+    const sel = $("#p-ch"), ch = st.id === P.sess.id && st.channels || [], html = `<option value="0">All</option>` + ch.map(c => `<option value="${+c.id}">${esc(c.name)}</option>`).join("");
+    if (ch.length && sel.childElementCount !== ch.length + 1) { sel.innerHTML = html; sel.value = a.request.channel || 0; }
+    $("#p-chan").hidden = !ch.length; return;
   }
   $("#p-dot").classList.toggle("closed", st.squelch_open === false || st.state !== "playing");
   if (P.sess.decoder && st.state === "playing") { $("#p-sub").textContent = `${P.sess.label} · ${P.sess.rx_name}${P.sess.pi ? " · Pi speaker" : ""} · ${decSays(st.pictures)}`; return; }

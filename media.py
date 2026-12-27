@@ -26,7 +26,7 @@ RANGES = [
     (54.0, 88.0, "video", "", "TV channel {tvch} (ATSC digital)", 0, "Digital TV: needs an ATSC tuner, not playable here"),
     (174.0, 216.0, "video", "", "TV channel {tvch} (ATSC digital)", 0, "Digital TV: needs an ATSC tuner, not playable here"),
     (470.0, 608.0, "video", "", "TV channel {tvch} (ATSC digital)", 0, "Digital TV: needs an ATSC tuner, not playable here"),
-    (5729.5, 5733.5, "audio", "soundlink", "Soundbar's wireless speaker link", 0, "Plays only if it's an LG soundbar's link and its music is on; takes an ESP32-C5"),
+    (5729.5, 5733.5, "audio", "soundlink", "Soundbar's wireless speaker link", 0, "Plays the speaker channels together or one at a time, while the music is on, if the soundbar uses the kind of link known here (LG: yes); takes an ESP32-C5"),
     (5645.0, 5945.0, "video", "", "5.8 GHz analog video (FPV drone or camera)?", 0, "Analog video: no live view, but an ESP32-C5 can try for a still picture"),
     # audio
     (87.5, 108.0, "audio", "wfm", "FM station {f:.1f}", 0.1, "FM broadcast"),
@@ -120,11 +120,18 @@ def lookup(mhz, width=0.0):
     return None
 
 
+def _link_place(mhz):
+    import soundlink
+    return soundlink.place(mhz)
+
+
 def tag(dets, band=None):
     """Add `media` to detections that sit where audio, pictures or video are carried."""
     for d in dets:
         if d.get("kind") not in KINDS | {"learned", "wideband"}: continue
         m = lookup(d.get("center", (d["lo"] + d["hi"]) / 2), d["hi"] - d["lo"])
+        if "speaker link" in d.get("label", "") and not (m and m["mode"] == "soundlink") and (f := _link_place(d.get("center", (d["lo"] + d["hi"]) / 2))):
+            m = dict(lookup(5731), mhz=f)                                          # the same kind of link on other channels
         if d["kind"] in ("learned", "wideband") and m and m["mode"] != "soundlink": continue
         if m and m["type"] == "video" and m["mhz"] > 5000 and d["hi"] - d["lo"] < MIN_ANALOG_VIDEO: continue
         if m and m["mode"] == "wfm" and "carrier" in d.get("label", ""): continue          # a bare carrier in the FM band is no station
