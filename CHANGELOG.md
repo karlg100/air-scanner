@@ -6,6 +6,9 @@ The full narrative, with measurements and dead ends, is in [docs/history.md](doc
 - **A still picture from analog video.** Click a video signal at 2.4 or 5.8 GHz, or drag across it, and choose **Try for a picture**. An
   ESP32-C5 records a quarter second, and the scanner puts the video fields in it together into one black-and-white picture (NTSC or PAL). For analog
   drones and wireless cameras; digital video can't be shown. Over MCP: `get_video_still`. Tested on simulated cameras so far, not on a real one.
+- **Cars, and a log of when each was heard.** The Decoded page has a new heading, **Cars**: tire sensors that seem to belong to one car are put together, with how sure that is.
+  Each car has a log of its visits and how often it was heard today and in the last 7 days, 30 days and 12 months. Give a car a name, or delete its log, on its card. The log is
+  kept until you delete it, and stays on the scanner ([docs/decoded.md](docs/decoded.md#cars)).
 - **The touchscreen no longer crashes on the whole 5 GHz band.** That view is wider than any tick step it knew, so the screen program restarted over and over.
 - **An original ESP32 can use SPI too.** Its captures take 1.4 seconds over the serial chip. With five wires to a Pi 5 and new firmware on the
   board, they come over SPI in 32 milliseconds. Both ESP32s can send at the same time ([docs/esp32-spi.md](docs/esp32-spi.md)).

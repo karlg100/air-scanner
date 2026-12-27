@@ -48,6 +48,21 @@ The kind `nearby` isn't stored as rows: `nearby.py` puts it together when asked,
 - `near_every_s` and `near_s` in the ESP32-C5's settings say how often and how long; 0 turns it off. The recording waits for anyone listening or recording.
 - `tools/air24_check.py` reads a saved recording on another computer.
 
+## Cars
+
+The kind `car` isn't stored as rows either: `cars.py` keeps a log of its own from what tire pressure sensors say, and works out which sensors are one car.
+
+- **A visit** is one line per sensor, not one per message. It ends when a sensor hasn't been heard for 10 minutes *of listening*, or for 12 hours: in
+  normal scanning the receiver is on 315 MHz for only a few seconds every few minutes, and a parked car would seem to come and go.
+- **Which sensors are one car is a guess**, made anew as the log grows, and only between sensors of the same type. Numbers that are alike (the same last three hex digits, or close together) and heard
+  at the same time are *likely* one car, and so are sensors heard within 15 seconds of each other in three or more passes, or that come and leave together three times. Heard together once or
+  twice is *possible*. Two cars parked side by side stay two.
+- **The counts are times heard, not times passed.** Most cars pass without being read, so the page says how long the scanner listened.
+- A car keeps the number of its first sensor, and a name if someone gives it one. Delete its log on its card.
+- **The log stays in the scanner's database** and is kept until it's deleted; the messages themselves go after 14 days. It's a record of when particular cars were near, other people's too, so think before sharing the
+  database, a backup or a screenshot. An assistant connected over MCP can read it.
+- Tables: `tire_sensor`, `tire_visit`, `tire_listen`.
+
 ## Where it shows
 
 - The **Decoded** page: every band, by kind, with search. A card opens to all its fields and what it said before.

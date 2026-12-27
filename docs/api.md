@@ -51,7 +51,9 @@ Each endpoint clamps the window to its own limits.
 | `GET /api/iq/samples` | as `/api/iq/demod`, plus `format=pairs\|base64`, `max_samples`, `raw=1` | Raw I/Q of a burst: tuned, filtered and decimated, or as captured |
 | `GET /api/iq/picture` | as `/api/iq/demod` without `mode`; `json=1` for base64 with notes | PNG: spectrogram, strength and frequency over time |
 | `GET /api/decoded` | window (default 1 h); optional `band`, `kind`, `trail=1` | Aircraft, stations, lightning and sensors that decoders read, one entry each ([decoded.md](decoded.md)) |
-| `GET /api/decoded/history` | `kind`, `id`, `model` for a sensor; window (default 24 h) | How one of them changed, such as the songs a station played |
+| `GET /api/cars` | – | Every car ever heard by its tire sensors, however long ago, and how many hours the scanner listened on each band they were heard on (`listened_h`) |
+| `POST /api/cars` | `{"id": "3", "name": "Ours"}` or `{"id": "3", "forget": true}` | Name a car, or delete its log |
+| `GET /api/decoded/history` | `kind`, `id`, `model` for a sensor; window (default 24 h) | How one of them changed, such as the songs a station played; for `kind=car`, every visit in its log |
 | `GET /api/unknowns` | optional `state`, `band` | Unknown signals and counts per state ([unknown-signals.md](unknown-signals.md)) |
 | `GET /api/unknowns/one` | `id` | One, with its captures and what they demodulated to |
 | `GET /api/classifiers` | – | Learned classifiers |
