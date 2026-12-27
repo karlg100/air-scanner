@@ -30,25 +30,34 @@ before it. Only its first 64 bits could differ between soundbars. They follow fr
 give 108 equations for the 64 unknowns, and the 44 left over prove that it is such a packet.
 
 **Blocks.** 384 bits of data, 12 of header, 24 not known (probably another checksum), and 36 check bits: a shortened BCH code (511, 475) over x⁹ + x⁴ + 1 that mends
-up to 4 wrong bits. The lowest four header bits, *n*, say how many of 16 bits are left out at the top because the sound is quiet. Numbers are signed. In complete silence *n* seems to reach 16,
-with the next header bit; that is assumed, not yet recorded.
+up to 4 wrong bits. The lowest four header bits, *n*, say how many of 16 bits are left out at the top because the sound is quiet. Numbers are signed.
+The two bits before *n* say which part of a channel's data the block holds.
 
 | Block | Header, after unscrambling | Content |
 |---|---|---|
 | 0, 1 | `0000 0000 nnnn`, `0000 1000 nnnn` | One speaker each: 48 numbers, 10,619 a second, in the lowest 16 − *n* bits of each byte. Below *n* = 8 they don't fit, and the lowest bits are dropped (seen for 7; assumed for less) |
 | 2 | `0001 0000 nnnn` | Subwoofer: 16 words of 24 bits, 3,540 a second, the number in the lowest 16 − *n* bits |
 | 2, very quiet | `1001 0000 nnnn` | The same, but at the top of each 12 bits, sent twice |
-| 3, 4 | `0000 x0yy nnnn` | More bits for each number of blocks 0 and 1: three upper bands, it seems, with values of 0 or 1 in the music so far. Not played |
-| 5 | | The previous packet's subwoofer again |
-| 6, 7 | | Not looked at |
+| 3, 4 | `0000 0001 nnnn`, `0000 1001 nnnn`, sometimes parts 2 | More bits for each number of blocks 0 and 1: three upper bands, it seems, with values of 0 or 1 in the music so far. Not played |
+| 5–7, in any order | `0001 0010 nnnn` | The previous packet's subwoofer again, exactly: 16-bit numbers after 2 × (16 − *n*) other bits. All zeros in about a quarter of the packets |
+| | `0000 0010 nnnn`, `0000 1010 nnnn` | Part 2 of a speaker, in some packets. Its lowest 6 bits are those of the same packet's sound; not used |
 
 That the sizes are right can be seen at the joints: in 4,969 packets, a packet's first number follows the last one's as smoothly as numbers within a
 packet do, also where the size changes. The first version took the subwoofer's lowest 8 bits only, so loud bass wrapped round. That made it sound garbled.
 
 The speakers' numbers also carry a slow swing below 60 Hz and a constant offset, which aren't music. A high-pass at 90 Hz takes them out.
 
+## When a channel is out of reach
+
+On 27 December 2026 the soundbar had moved one of its two channels: packets went out at 5730.32 and about 5786.57 MHz in turn. One recording can't cover both, so only every second
+packet was heard. That looks like a regular link at half the speed. But the bass each packet repeats is then not that of the last packet heard, which gives it away. The subwoofer
+is restored from those copies, and what isn't repeated is bridged with a curve (4.5 ms of very slow sound): in recordings with every second packet taken away, the result has a correlation
+of 0.98 with the full one. The speakers have no such copy. They are left out of the mix, and on their own they sound broken up.
+
 ## How it plays
 
-The board records at 4 million samples a second in 4 bits and sends the first 0.62 ms of each burst, which holds blocks 0 to 2. `soundlink.py` finds the
+The board records at 4 million samples a second in 4 bits and sends the first 1.4 ms of each burst, which holds all blocks (0.62 ms over USB: blocks 0 to 2, so no repeated bass). `soundlink.py` finds the
 symbols, mends errors, bridges lost blocks and packets smoothly, and levels the volume slowly. Together, the subwoofer is turned down to 12%, because it is sent far louder
-than the speakers. In recordings with music it read 97–100% of the packets.
+than the speakers. The two speakers carry nearly the same sound with opposite sign (correlation −0.92 to −1.00 at 300–1000 Hz in 13 recordings), as surround
+speakers do when stereo is spread to them: left minus right, and right minus left. Added as they are, they cancel. So a speaker that runs opposite to the
+first is turned round in the mix. Voices in the middle of a stereo recording are missing from such channels; the soundbar plays those itself and doesn't send them. In recordings with music it read 97–100% of the packets.

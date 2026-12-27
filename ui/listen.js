@@ -106,7 +106,7 @@ async function listenPoll(){
   }
   if (P.sess.mode === "soundlink") {
     const on = st.state === "playing"; $("#p-dot").classList.toggle("closed", !(on && st.talking)); if (!st.talking) $("#p-lvl").style.width = 0;
-    $("#p-sub").textContent = `${P.sess.label} · ${P.sess.rx_name}${P.sess.pi ? " · Pi speaker" : ""} · ${!on ? "starting…" : st.talking ? "playing" : "no music on it right now"}`;
+    $("#p-sub").textContent = `${P.sess.label} · ${P.sess.rx_name}${P.sess.pi ? " · Pi speaker" : ""} · ${!on ? "starting…" : st.talking ? st.half ? "playing, with holes in the speakers' sound: the soundbar sends half of it on a channel too far away" : "playing" : "no music on it right now"}`;
     const sel = $("#p-ch"), ch = st.id === P.sess.id && st.channels || [], html = `<option value="0">All</option>` + ch.map(c => `<option value="${+c.id}">${esc(c.name)}</option>`).join("");
     if (ch.length && sel.childElementCount !== ch.length + 1) { sel.innerHTML = html; sel.value = a.request.channel || 0; }
     $("#p-chan").hidden = !ch.length; return;

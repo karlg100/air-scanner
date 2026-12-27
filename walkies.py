@@ -102,13 +102,13 @@ def code_value(s):
 
 def code_list():
     """Every code for the page's menu: [value, label]."""
-    return [[f"{t:.1f}", f"{NUMBERED.index(t) + 1} · {t:.1f} Hz" if t in NUMBERED else f"{t:.1f} Hz"] for t in sorted(CTCSS, key=lambda t: (t not in NUMBERED, t))] + [[f"DCS {d}", f"DCS {d}"] for d in DCS]
+    return [[f"{t:.1f}", f"{NUMBERED.index(t) + 1} · {t:.1f} Hz" if t in NUMBERED else f"{t:.1f} Hz"] for t in sorted(CTCSS, key=lambda t: (t not in NUMBERED, t))] + [[f"DCS {d}", code(None, d)] for d in DCS]
 
 
 def title(c): return ("FRS/GMRS " + c["name"].lower() if c["group"] == "frs" else "GMRS " + c["name"].lower() if c["group"] == "rpt" else c["name"])
 
 
-def code(tone, dcs): return (f"{tone:.1f} Hz" + (f" (code {NUMBERED.index(tone) + 1})" if tone in NUMBERED else "")) if tone else f"DCS {dcs}" if dcs else None
+def code(tone, dcs): return (f"{tone:.1f} Hz" + (f" (code {NUMBERED.index(tone) + 1})" if tone in NUMBERED else "")) if tone else f"DCS {dcs}" + (f" (no. {DCS.index(dcs) + 1})" if dcs in DCS else "") if dcs else None
 
 
 # ---- the log ----
@@ -184,7 +184,7 @@ def save_wav(folder, k, chunks, fs):
 
 class Source:
     """What follow mode scans and where its calls go (scanner.run_follow); channels.Source is the one for police and fire."""
-    what = "walkie-talkies"; options = dict(voice_only=True, stuck_s=900.0)
+    what = "walkie-talkies"; options = dict(voice_only=True, stuck_s=900.0, ghost_db=40)
 
     def __init__(self, folder, record=True, only=None):
         """only: {mhz, code}: stay on this one channel, with this privacy code (None: any)."""
