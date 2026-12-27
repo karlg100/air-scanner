@@ -97,6 +97,17 @@ def test_each_channel_can_be_played():
     c = L.state(); assert c["channels"][2]["name"] == "Subwoofer" and c["channels"][2]["db"] > c["channels"][0]["db"] + 12 and c["carriers"] == [5730.32, 5732.32]
 
 
+def test_speakers_that_are_upside_down_do_not_cancel():
+    t = np.arange(48 * 120) / (48 / LG.cycle); a = np.round(90 * np.sin(2 * np.pi * 440 * t)).astype(int); z = np.zeros(16, int); out = {}
+    for sign in (1, -1):
+        L = S.Live(FS); got = []
+        for k in range(120):
+            q = a[48 * k:48 * k + 48]; x = LG.burst(LG.packet(q, sign * q, z), k % 2, cut=596e-6); x = np.clip(np.round(np.stack([x.real, x.imag], 1) * 5), -8, 7).astype(np.int8)
+            if (p := L.feed(int(k * LG.cycle * FS) + 1000, x)) is not None: got.append(p)
+        y = np.concatenate(got); out[sign] = y; assert tones(y, 440)[0] > .97 and L.turn[1] == sign and L.gain[0] > 150
+    assert abs(out[1][-3000:].std() / out[-1][-3000:].std() - 1) < .2
+
+
 def test_noise_and_missing_packets():
     L, y = play(LG.song(60, noise=.25, drop={21, 35})); assert L.stat["packets"] >= 48 and L.stat["missed"] >= 2 and sum(tones(y, 440, 660, 100)) > .8
 

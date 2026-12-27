@@ -51,4 +51,6 @@ The speakers' numbers also carry a slow swing below 60 Hz and a constant offset,
 
 The board records at 4 million samples a second in 4 bits and sends the first 0.62 ms of each burst, which holds blocks 0 to 2. `soundlink.py` finds the
 symbols, mends errors, bridges lost blocks and packets smoothly, and levels the volume slowly. Together, the subwoofer is turned down to 12%, because it is sent far louder
-than the speakers. In recordings with music it read 97–100% of the packets.
+than the speakers. The two speakers carry nearly the same sound with opposite sign (correlation −0.92 to −1.00 at 300–1000 Hz in 13 recordings), as surround
+speakers do when stereo is spread to them: left minus right, and right minus left. Added as they are, they cancel. So a speaker that runs opposite to the
+first is turned round in the mix. Voices in the middle of a stereo recording are missing from such channels; the soundbar plays those itself and doesn't send them. In recordings with music it read 97–100% of the packets.

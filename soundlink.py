@@ -287,7 +287,7 @@ class Live:
         if not self.channels:
             self.anchor = None
             if not all(ok) or mended: return None                            # the first one has to be beyond doubt
-            self.channels = [Channel(b[0], cycle, self.out) for b in blocks]; self.gain = np.full(BLOCKS + 1, 20.); self.held = None; self.power = np.zeros(BLOCKS); n = m = 0; self.names = []
+            self.channels = [Channel(b[0], cycle, self.out) for b in blocks]; self.gain = np.full(BLOCKS + 1, 20.); self.held = self.alike = None; self.power = np.zeros(BLOCKS); n = m = 0; self.names = []
             for c in self.channels:
                 if c.sub: m += 1
                 else: n += 1
@@ -313,10 +313,21 @@ class Live:
         if not same or link["cycle"] < .9 * old["cycle"]: self.channels = []
         self.reader = Reader(self.fs, self.tuned, link); self.unread = 0
 
+    def _signs(self, x):
+        """1 or -1 for each channel in the mix. Surround speakers often get the same sound upside down (left minus right, and right minus
+        left); simply added, the music would vanish and only the noise stay. So each speaker is turned to go with the first one."""
+        sp = [i for i, c in enumerate(self.channels) if not c.sub]; d = np.diff(x[sp]) if sp else np.zeros((0, 1))          # differences: the bass says little about it
+        if self.alike is None: self.alike, self.sign, self.turn = np.zeros((2, len(sp))), np.ones(len(self.channels)), np.ones(len(self.channels))
+        if not sp: return self.turn
+        self.alike += .02 * (np.array([d @ d[0], (d ** 2).sum(1)]) - self.alike); c = self.alike[0] / np.sqrt(self.alike[1] * self.alike[1][0] + 1e-9)
+        for i, v in zip(sp, c):
+            if abs(v) > .25: self.sign[i] = np.sign(v)
+        self.turn = self.turn + np.clip(self.sign - self.turn, -.05, .05); return self.turn                                   # a change glides over 0.2 s
+
     def _pcm(self, x):
         """One packet's sound goes out when the next is known, so that the slow automatic level (one for each choice) can glide to what that needs."""
         n = min(map(len, x)); x = np.array([a[:n] for a in x]); self.power += .02 * ((x ** 2).mean(1) - self.power)
-        x = np.vstack([np.array([self.MIX[c.sub] for c in self.channels]) @ x, x]); held, self.held = self.held, x; was = self.gain
+        x = np.vstack([(np.array([self.MIX[c.sub] for c in self.channels]) * self._signs(x)) @ x, x]); held, self.held = self.held, x; was = self.gain
         self.gain = np.maximum(np.maximum(np.abs(x).max(1) * 1.1, was * .9995), 12.)
         if held is None: return np.zeros(0, np.int16)
         k = self.channel if 0 <= self.channel <= BLOCKS else 0; p = held[k] / np.linspace(was[k], self.gain[k], held.shape[1])
