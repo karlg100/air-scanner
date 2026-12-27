@@ -175,7 +175,7 @@ def rec_run(dev, ms, rate_code, squelch_db=0, on_frame=None, stall=8, raw=False,
     head = dev.s.readline().decode(errors="replace").strip()
     if not head.startswith("REC "): raise RuntimeError(f"REC start: {head}")
     head = json.loads(head[4:])
-    buf = bytearray(); at = 0; frames = []; bad = 0; seq = None; missing = 0; last = time.time(); stopped = False; t0 = time.time(); nbytes = 0
+    buf = bytearray(); at = 0; frames = []; bad = 0; seq = None; missing = 0; last = time.time(); stopped = False; t0 = time.time(); nbytes = 0; tail = b""
     text = bytearray()                             # over USB meanwhile, when the frames take the other way
     def over_spi():                                # as a read of the port: b"" when nothing came for its timeout
         until = time.time() + (getattr(dev.s, "timeout", None) or 3)
@@ -192,9 +192,11 @@ def rec_run(dev, ms, rate_code, squelch_db=0, on_frame=None, stall=8, raw=False,
     try:
         while True:
             chunk = over_spi() if spi else dev.s.read(max(1, min(dev.s.in_waiting, 1 << 20)))
-            if chunk: buf += chunk; last = time.time(); nbytes += len(chunk)
+            if chunk: buf += chunk; last = time.time(); nbytes += len(chunk); tail = (tail + chunk[-300:])[-300:]
             elif not stopped and on_quiet and on_quiet() is False: dev.s.write(b"\n"); stopped = True; last = time.time(); stall = 8
-            elif time.time() - last > stall: raise TimeoutError(f"REC: nothing for {stall} s, {len(frames)} frames so far")
+            elif time.time() - last > stall:
+                left = bytes(tail + text)[-300:].decode("ascii", "replace")         # what the board said last: after a crash, its reason
+                raise TimeoutError(f"REC: nothing for {stall} s, {nbytes} bytes so far, the last ones {left!r}" if left else f"REC: nothing for {stall} s, {nbytes} bytes so far")
             while len(buf) - at >= 8:
                 if buf[at:at + 4] in (b"IQR1", b"IQR4"):
                     if len(buf) - at < REC_HEADER.size: break

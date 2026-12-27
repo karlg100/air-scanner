@@ -280,3 +280,8 @@ def test_the_programmable_io_is_called_as_the_kernel_has_it():
     import spilink
     assert spilink._pio(1, "<HHHxxQ", 0, 1, 32800, 0)[0] == 0x40106601 and spilink._pio(42, "<HBxI", 0, 1, 0)[0] == 0xC008662A
     assert spilink._pio(11, "<HH32H", 12, 0xFFFF, *spilink.spi_program(5), *[0] * 20)[0] == 0x4044660B
+
+
+def test_a_recording_that_breaks_off_says_what_the_board_said_last():
+    p = Port([]); p.data = p.data[:p.data.index(b"\n") + 1] + b"rst:0xc (SW_CPU),boot:0x18"
+    with pytest.raises(TimeoutError, match="nothing for 0 s, 26 bytes so far, the last ones 'rst:0xc"): espsdr.rec_run(SimpleNamespace(s=p, spi=None), 50, 4, stall=0)
