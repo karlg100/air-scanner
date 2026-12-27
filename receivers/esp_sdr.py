@@ -74,7 +74,7 @@ def _settings_schema(profile, gain_max=None):
                    help="A short recording of 8 MHz of the 2.4 GHz band without gaps, read for what the Pi's Bluetooth chip can't tell: connections, classic Bluetooth, who asks whom, exact timing, Zigbee and Thread frames. Its sweeps wait meanwhile. 0 turns it off."),
               dict(key="near_s", label="Length of each such listen (s)", type="number", default=2, min=1, max=5, help="Longer catches more, and gives the Pi more to work through."),
               dict(key="spi_24", label="SPI for 2.4 GHz recordings too", type="toggle", default=False,
-                   help="Only matters where the board is wired to the Pi's SPI bus. Sending over unshielded wires adds noise at 2.4 GHz, so recordings there normally use USB. Turn it on if a ground wire is wrapped around the four signal wires: they then come over SPI, several times as fast."),
+                   help="Only matters where the board is wired to the Pi's SPI bus. Sending over unshielded wires adds noise at 2.4 GHz, so recordings there normally use USB. Turn it on if a ground wire is wrapped around the four signal wires: they then come over SPI in half the time, but fewer weak packets are read."),
               dict(key="raw_every", label="Raw I/Q captures per sweep", type="number", default=3, min=0, max=10,
                    help="Packet-decoder captures (~70 ms each over native USB). 5 GHz busy channels first, plus 2.4 GHz BLE / Wi-Fi / 802.15.4 when 2.4 GHz is here. Skipped while the Pi's decoder is still busy. 0 turns them off.")]
     else:
