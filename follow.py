@@ -18,7 +18,7 @@ DCS = """023 025 026 031 032 043 047 051 054 065 071 072 073 074 114 115 116 125
 245 251 261 263 265 271 306 311 315 331 343 346 351 364 365 371 411 412 413 423 431 432 445 464 465 466 503 506 516 532 546 565 606 612 624 627
 631 632 654 662 664 703 712 723 731 732 734 743 754""".split()
 LOOK_N = 65536                               # samples per look: 27 ms at 2.4 MS/s
-VOICE_S = 4.0
+VOICE_S, PAUSE_S = 4.0, 8.0                   # voice_only: how long to wait for speech, and for more of it once somebody spoke
 OPEN_DB, HANG_S, NO_VOICE_S, STUCK_S = 6.0, 2.5, 0.4, 120.0
 TONE_WAIT_S, DIGITAL_WAIT_S, DIGITAL_ONLY_WAIT_S = 1.2, 0.45, 1.5
 WHO_S = 2.0                                  # how long to stay on a digital call that can't be played, to learn who it is
@@ -95,15 +95,17 @@ def groups(freqs, fs):
     return out
 
 
-def look(x, fs, fc, freqs, n=2048):
-    """How far each channel stands over the noise (dB) in one short capture, or None where a neighbour is spilling over."""
+def look(x, fs, fc, freqs, n=2048, ghost_db=None):
+    """How far each channel stands over the noise (dB) in one short capture, or None where a neighbour is spilling over.
+    ghost_db: also None that far below a signal within 250 kHz: a radio next to the antenna shows up there as faint copies of itself."""
     k = len(x) // n; w = np.hanning(n).astype(np.float32)
     S = np.fft.fftshift((np.abs(np.fft.fft(np.asarray(x[:k * n], np.complex64).reshape(k, n) * w, axis=1)) ** 2).mean(0)); f = fc + (np.arange(n) - n // 2) * fs / n / 1e6
-    out = {}
+    out = {}; peaks = np.where(np.abs(f - fc) > 0.005, S, 0)                # not the dongle's own line in the middle
     for c in freqs:
         off = f - c; mean = lambda a, b: float(S[(off >= a) & (off <= b)].mean())
         lv = mean(-0.005, 0.005); floor = float(np.median(S[np.abs(off) < 0.3]))
         out[c] = None if max(mean(-0.0175, -0.0075), mean(0.0075, 0.0175)) > lv else 10 * np.log10(max(lv, 1e-20) / max(floor, 1e-20))
+        if ghost_db and peaks[np.abs(off) < 0.25].max() > lv * 10 ** (ghost_db / 10): out[c] = None
     return out
 
 
@@ -127,9 +129,10 @@ def public(i):
 class Follower:
     """run() until stop() is true. chans() -> [{mhz, name, modes, tones: set or None (CTCSS tones as numbers, DCS codes as '023')}] may change while it runs; on_audio gets int16 PCM,
     on_call a finished call, on_drop when a stop at a channel wasn't one (too short, nobody speaking), on_state what it's doing. skip() returns a value that changes when someone presses Skip.
-    stuck_s: leave a channel that stays on this long. voice_only: leave one where nobody speaks within VOICE_S (interference, a stuck radio)."""
-    def __init__(self, rx, chans, on_audio, on_call=None, on_state=None, stop=lambda: False, skip=lambda: None, stuck_s=STUCK_S, voice_only=False, on_drop=lambda: None):
-        self.stuck_s, self.voice_only, self.on_drop = stuck_s, voice_only, on_drop
+    stuck_s: leave a channel that stays on this long. voice_only: leave one where nobody speaks within VOICE_S (interference, a stuck radio); the first
+    times it is taken back as soon as it has gone quiet, since a button held in silence looks the same. ghost_db: see look()."""
+    def __init__(self, rx, chans, on_audio, on_call=None, on_state=None, stop=lambda: False, skip=lambda: None, stuck_s=STUCK_S, voice_only=False, on_drop=lambda: None, ghost_db=None):
+        self.stuck_s, self.voice_only, self.on_drop, self.ghost_db = stuck_s, voice_only, on_drop, ghost_db; self.until_quiet = {}
         self.rx, self.chans, self.on_audio, self.stop, self.skip = rx, chans, on_audio, stop, skip
         self.on_call = on_call or (lambda c: None); self.on_state = on_state or (lambda **k: None)
         r = sorted(((k, v) for k, v in rx.caps.rates.items() if v > 5e5), key=lambda kv: (kv[1] > 2.5e6, -kv[1] if kv[1] <= 2.5e6 else kv[1]))
@@ -137,7 +140,7 @@ class Follower:
         self.rate, self.fs = r[0]
         self.away = {}; self.strikes = {}; self.looks = 0
 
-    def rest(self, f, s): self.away[f] = time.monotonic() + s
+    def rest(self, f, s): self.away[f] = time.monotonic() + s; self.until_quiet.pop(f, None)
 
     def run(self):
         while not self.stop():
@@ -148,7 +151,11 @@ class Follower:
                 if self.stop(): return
                 x = self.rx.capture_iq(fc, self.rate, LOOK_N)[0]
                 if x is None: continue
-                now = time.monotonic(); lv = {f: v for f, v in look(x, self.fs, fc, fs_).items() if v is not None and v >= OPEN_DB and self.away.get(f, 0) <= now}
+                now = time.monotonic(); seen = look(x, self.fs, fc, fs_, ghost_db=self.ghost_db)
+                for f in [f for f in self.until_quiet if f in seen]:
+                    self.until_quiet[f] = 0 if (seen[f] or 0) >= OPEN_DB else self.until_quiet[f] + 1
+                    if self.until_quiet[f] >= 3: del self.until_quiet[f]; self.away.pop(f, None)
+                lv = {f: v for f, v in seen.items() if v is not None and v >= OPEN_DB and self.away.get(f, 0) <= now}
                 if lv: self.hold(ch[max(lv, key=lv.get)], max(lv.values()))
             self.looks += 1
             self.on_state(state="scanning", mhz=None, name=None, tone=None, dcs=None, channels=len(ch), groups=len(G),
@@ -160,7 +167,7 @@ class Follower:
         want = c.get("tones"); md = set(c.get("modes") or "")
         wait_dig = 0 if not md - {"a"} else DIGITAL_WAIT_S if "a" in md else DIGITAL_ONLY_WAIT_S
         n = opened = quiet = 0; ever = False; ok = False; held = []; why = "end"; kind = None; t_start = time.time(); s0 = self.skip()
-        loud = []; spoke = False
+        loud = []; spoke = False; heard = 0
         gen = self.rx.stream(f - dem.offset / 1e6, audio.RATE_CODE, 24 * 3600, chunk=8192)
         try:
             for x, _ in gen:
@@ -188,7 +195,8 @@ class Follower:
                 if opened > self.stuck_s * FS: why = "stuck"; break
                 if self.voice_only and dem.open:
                     v = varies(loud[-int(20 * FS / len(pcm)):]); spoke = spoke or v
-                    if not v and opened > VOICE_S * FS: why = "stuck" if spoke else "carrier"; break
+                    if v: heard = opened
+                    if opened - heard > (PAUSE_S if spoke else VOICE_S) * FS: why = "stuck" if spoke else "carrier"; break
                 if not ever: continue
                 if not ok:
                     if want: ok = tone.tone in want or tone.dcs in want
@@ -202,12 +210,16 @@ class Follower:
         finally:
             gen.close()
         if why == "carrier":                             # nobody is speaking there: the same, and longer
-            self.strikes[f] = k = min(self.strikes.get(f, 0) + 1, 6); self.rest(f, 15 * 2 ** k); self.on_drop(); return
+            self.strikes[f] = k = min(self.strikes.get(f, 0) + 1, 6); self.rest(f, 15 * 2 ** k); self.on_drop()
+            if k < 3: self.until_quiet[f] = 0
+            return
         if why == "no voice":                            # noise, data or a digital mode it doesn't know: come back to it less and less
             self.strikes[f] = k = min(self.strikes.get(f, 0) + 1, 5); self.rest(f, 3 * 2 ** k); return
         self.strikes.pop(f, None)
         if why in REST: self.rest(f, REST[why])
-        elif why in ("skipped", "stuck"): self.rest(f, 60)
+        elif why in ("skipped", "stuck"):
+            self.rest(f, 60)
+            if why == "stuck" and self.voice_only: self.until_quiet[f] = 0
         if opened > 0.25 * FS or kind:
             i = public(dig.info) if kind else None
             if i and ok: i["enc"] = False                # what was heard was clear, whatever came last

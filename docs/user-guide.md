@@ -196,9 +196,11 @@ answer, and moves on. Play it in this browser or on the Pi, or let it run withou
 - **Privacy codes:** radios can send a low tone (CTCSS) or a repeating number (DCS) under the speech, and stay silent for others. It hides nothing. The list
   shows each conversation's code. **Only this code** stays on that channel and plays only radios using it, from their first words. **Use this code in scans** makes scans do the same on
   that channel; several codes can be chosen. Conversations with other codes are listed, but not played or recorded.
-- **Code numbers:** 1 to 38 are the same tones on most radios. From 39 on, makers number the DCS codes differently, and some radios send them inverted, which reads as another DCS
+- **Code numbers:** 1 to 38 are the same tones on most radios. Radios with a separate DCS list count it from 1, shown as "no." beside the code (DCS 065 is no. 10); others go on
+  from 39, each maker in its own way. Some radios send them inverted, which reads as another DCS
   number. Scan with any code first, and pick yours from the ones heard.
-- **Left alone:** a channel that is busy without speech (interference, a held button) is left for half a minute, then longer. Short tones and data are listed, not recorded.
+- **Left alone:** a channel that is busy without speech (interference, a held button) is left for half a minute, then longer. The first two times it is taken back as soon as it goes quiet, so holding the button without a word does little harm. Short tones and data are listed, not recorded.
+- **A radio next to the antenna:** it shows up on other channels as faint copies of itself. While one is that strong, signals 40 dB weaker within 250 kHz are ignored.
 - **Not heard:** the first instant of a conversation, two at once, radios that hop between frequencies (900 MHz ones), encrypted ones, and CB in scans (use **Listen** in AM). DMR
   is listed without sound.
 - The receiver does nothing else meanwhile. Handhelds are weak, so the antenna and its height decide how far you hear.

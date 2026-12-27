@@ -44,6 +44,7 @@ def test_settings():
 def test_privacy_codes():
     assert len(W.NUMBERED) == 38 and (W.NUMBERED[0], W.NUMBERED[1], W.NUMBERED[11], W.NUMBERED[37]) == (67.0, 71.9, 100.0, 250.3) and len(W.code_list()) == len(F.CTCSS) + 83
     assert [W.code_value(x) for x in ("67", "67.0 Hz", "DCS 23", "d023n", "")] == [67.0, 67.0, "023", "023", None] and all(W.code_key(W.code_value(v)) == v for v, _ in W.code_list())
+    assert W.code(None, "065") == "DCS 065 (no. 10)" and ["DCS 065", "DCS 065 (no. 10)"] in W.code_list()          # as a real radio numbers it
     for bad in ("68", "DCS 999", "hello"):
         with pytest.raises(ValueError): W.code_value(bad)
     s = W.change(W.change(None, dict(mhz=462.5625, code="67.0")), dict(mhz=462.5625, code="DCS 132")); src = W.Source("x"); src.L = W.channels(s)
@@ -96,9 +97,25 @@ def test_a_click_is_not_added_to_the_next_recording(tmp_path):
 
 
 def test_long_talk_is_one_recording_and_a_stuck_button_ends_it(tmp_path):
-    def g(n, fs): x = voice(n, fs); x[int(20 * fs):] = 0; return x
+    def g(n, fs): x = voice(n, fs); x[int(12 * fs):] = 0; return x
     calls, _, _ = scan([(462.5625, 0.5, 48, g)], [c for c in W.channels(None) if c["mhz"] == 462.5625], 47, tmp_path)
-    assert calls[0]["why"] == "stuck" and 36 < calls[0]["secs"] < 47 and calls[0]["file"]
+    assert calls[0]["why"] == "stuck" and 28 < calls[0]["secs"] < 46 and calls[0]["file"]
+
+
+def test_flat_speech_is_not_cut_off_and_a_silent_button_is_forgiven(tmp_path):
+    """As with a real radio by the antenna: words, a flat stretch, words again; and a silent press just before somebody speaks."""
+    def flat_middle(n, fs): x = voice(n, fs); t = np.arange(n) / fs; return np.where((t > 1.5) & (t < 7), 1100 * np.sin(2 * np.pi * 500 * t), x)
+    ch = [c for c in W.channels(None) if c["mhz"] == 462.5875]
+    calls, _, _ = scan([(462.5875, 0.5, 10, flat_middle), (462.5875, 15, 20.5, lambda n, fs: np.zeros(n)), (462.5875, 23, 26, voice)], ch, 30, tmp_path)
+    assert [bool(c.get("file")) for c in calls] == [True, True] and calls[0]["secs"] > 8.5 and 22.9 < calls[1]["start"] < 24, calls
+
+
+def test_faint_copies_of_a_strong_radio_are_left_out():
+    n = F.LOOK_N; t = np.arange(n) / 2.4e6; rng = np.random.default_rng(1); at = lambda mhz, db: 10 ** (db / 20) * np.exp(2j * np.pi * (mhz - 462.51) * 1e6 * t)
+    x = (rng.normal(size=n) + 1j * rng.normal(size=n)) * 7 + at(462.675, 60) + at(462.5625, 12); fr = [462.5625, 462.675]
+    assert F.look(x, 2.4e6, 462.51, fr)[462.5625] > F.OPEN_DB
+    v = F.look(x, 2.4e6, 462.51, fr, ghost_db=40); assert v[462.5625] is None and v[462.675] > 40
+    y = x - at(462.675, 60) + at(462.675, 40); assert F.look(y, 2.4e6, 462.51, fr, ghost_db=40)[462.5625] > F.OPEN_DB          # an ordinary neighbour hides nobody
 
 
 def test_log_keeps_to_its_limits(tmp_path, monkeypatch):
