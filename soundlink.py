@@ -132,6 +132,9 @@ def _slice(s, turn):
     c = (g // 90).astype(int) % 4; far = 45 - np.abs(g % 90 - 45); return (c[1:] - c[:-1]) % 4, np.minimum(far[1:], far[:-1])
 
 
+EDGE = .39                                             # beyond this part of the sample rate a carrier may be wrapped round, and it's not known where it really is
+
+
 class Learner:
     """Bursts of any such link -> what Reader needs to know about it, once a few of them agree."""
     PH = 8; AGREE = 4
@@ -158,7 +161,7 @@ class Learner:
     def add(self, t, z, tuned=None):
         """A burst that began at t seconds (heard at `tuned` MHz) -> dict(start, carriers in MHz, cycle, steps, off) or None as long as it isn't sure."""
         got = self._burst(z)
-        if got is None: return None
+        if got is None or tuned and abs(got[2]) > EDGE * self.fs: return None
         self.seen = [s for s in self.seen if 0 < t - s[0] < 2][-23:] + [(t, *got[:2], (tuned or self.tuned) + got[2] / 1e6)]; same = [s for s in self.seen if (s[2] == got[1]).all()]
         if len(same) < self.AGREE: return None
         n = min(len(s[1]) for s in same); H = np.array([s[1][-n:] for s in same]); same_step = (H == H[0]).all(0)      # what all packets have before their sound
@@ -182,7 +185,7 @@ def same_link(fs, tuned, frames, start):
     for _, n, parts in bursts:
         if n < SYMS / RATE * fs: continue
         z = np.concatenate(parts).astype(np.float32); z -= z.mean(0); got = l._burst(z[:, 0] + 1j * z[:, 1])
-        if got and (got[1] == start).all(): return round(tuned + got[2] / 1e6, 3)
+        if got and (got[1] == start).all() and abs(got[2]) < EDGE * fs: return round(tuned + got[2] / 1e6, 3)
     return None
 
 
@@ -312,11 +315,11 @@ class Live:
 
     def __init__(self, fs, tuned=MHZ, out=31250):
         self.fs, self.tuned, self.out, self.learner, self.reader = fs, tuned, out, Learner(fs, tuned), None; self.side = 0; self.places = [tuned]; self.idx = self.last = None; self.parts = []; self.n = self.unread = 0
-        self.stat = dict(packets=0, missed=0, bad_blocks=0, mended_bits=0, lost=0); self.channel = 0; self.level_db = None; self.channels = []; self.names = []; self.gain = self.power = self.anchor = None; self.count = self.odd = self.other = 0; self.bass = None; self.half = 0.; self.turns = 0
+        self.tries = 0; self.stat = dict(packets=0, missed=0, bad_blocks=0, mended_bits=0, lost=0); self.channel = 0; self.level_db = None; self.channels = []; self.names = []; self.gain = self.power = self.anchor = None; self.count = self.odd = self.other = 0; self.bass = None; self.half = 0.; self.turns = 0
 
     def hop(self, second=None):
         """A new recording follows, one that hops between the first frequency and this one (MHz; None: the first one alone)."""
-        self.places = [self.tuned] + ([second] if second else []); self.parts = []; self.n = 0; self.last = self.idx = self.anchor = self.bass = None; self.learner.seen = []
+        self.places = [self.tuned] + ([second] if second else []); self.parts = []; self.n = 0; self.last = self.idx = self.anchor = self.bass = None; self.learner.seen = []; self.tries = 0
         if self.reader: self.reader = Reader(self.fs, self.places, self.reader.link)
 
     def feed(self, idx, iq, lost=0, side=0):
@@ -332,8 +335,8 @@ class Live:
         self.turns += 1; more = self.last is None or self.reader is None or self.turns % 16 < 5 or t - self.last > 1.2 * self.reader.link["cycle"]        # the repeated bass is of use after a missed packet, and to notice a channel out of reach
         got = self.reader.bits(z, more, self.side) if self.reader else None; running = self.last is not None and t - self.last < 0.1
         if got is None or sum(got[1]) < (1 if running else 2):               # not a packet: its check bits don't fit
-            self.unread += 1
-            if (not self.reader or self.unread < 20 or self.unread % 10 == 0) and (link := self.learner.add(t, z, self.places[self.side])): self._learned(link)
+            self.unread += 1; self.tries += 1
+            if (not self.reader or self.tries < 60 or self.tries % 10 == 0) and (link := self.learner.add(t, z, self.places[self.side] if len(self.places) > 1 else None)): self._learned(link)
             return None
         self.unread = 0; bits, ok, mended = got; blocks = [samples(bits[456 * k:456 * k + 456]) if ok[k] else None for k in range(BLOCKS)]; link = self.reader.link; copy = bass_before(self.reader.more); self._hidden(copy, t); cycle = link["cycle"]
         if self.channels and not mended and all(ok) and [b[0] for b in blocks] != [c.kind for c in self.channels]:       # an error-free packet is right about what it holds
@@ -379,7 +382,7 @@ class Live:
             if new: link = dict(old, carriers=sorted(old["carriers"] + new)[:4], cycle=min(old["cycle"], link["cycle"]))
             elif self.unread < 50: return
         if not same or link["cycle"] < .9 * old["cycle"]: self.channels = []
-        self.reader = Reader(self.fs, self.places, link); self.unread = 0
+        self.reader = Reader(self.fs, self.places, link); self.unread = self.tries = 0
 
     def _signs(self, x):
         """1 or -1 for each channel in the mix. Surround speakers often get the same sound upside down (left minus right, and right minus
