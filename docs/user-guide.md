@@ -6,7 +6,7 @@ The page is one screen: nothing scrolls away. The spectrum and waterfall of one 
 
 - **Top left:** the band on show. Click it (or press B) to choose another in the [band dialog](#choosing-a-band); the arrows
   step through the bands being scanned, in order of frequency.
-- **Pages:** Scanner, Police & Fire, Media, Recordings. On a phone they're at the bottom, with a Signals page for the side panel.
+- **Pages:** Scanner, Decoded, Police & Fire, Media, Pictures. On a phone they're at the bottom, with a Signals page for the side panel.
 - **Top right:** Listen, the [antenna](#antenna) in use, and Receivers, whose dot shows the worst state of any device.
 - **Links:** the address follows what you're looking at (`…:8080/#band-wifi`), so any band or page can be bookmarked.
 
@@ -143,7 +143,7 @@ position, altitude, speed, direction, climb, squawk and emergencies. The Decoded
 - **The map** is an outline map that comes with the scanner, so nothing about you or the aircraft leaves it. Scroll or pinch to zoom,
   drag to move, click an aircraft for its details; **Fit** shows all of them again. Colour is altitude; a line is where it has been;
   faded ones haven't been heard for 3 minutes. Red is an emergency.
-- **Distances** need the scanner's position: set it under Recordings, Weather satellites, or pick a place on the Police & Fire page.
+- **Distances** need the scanner's position: set it under Pictures, Weather satellites, or pick a place on the Police & Fire page.
 - **Watch live** keeps the receiver on 1090 MHz while you look, with a new position every 5 seconds. Its other bands wait. Otherwise it
   listens 4 s every 30 s (**Aircraft listen time** and **every** in the receiver's settings; 0 turns it off). Positions and speeds are
   sent twice a second, callsigns every 5 s, so a callsign can take a few turns to appear.
@@ -185,7 +185,9 @@ Outside the US, or for anything missing, use **Add your own**: a frequency and a
 
 ### Pictures: weather fax, SSTV and weather satellites
 
-Some stations send pictures. The scanner turns three kinds into images, shown on the **Recordings** page
+Some stations send pictures. Everything received is on the **Pictures** page, stills from analog video too. **What can be received here** says for
+each kind whether a receiver tunes it, whether its antenna suits it and what is missing. **Last tries** says how each try ended and, if there is no
+picture, why. The scanner turns three kinds of station into images, shown there
 as they build up line by line. Click one for full size. They're kept for 90 days (`AIRSCAN_IMAGES_KEEP_DAYS`).
 
 - **Weather fax (HF):** coast-guard and weather-service stations broadcast surface analyses, forecasts, ice and wave
@@ -193,13 +195,14 @@ as they build up line by line. Click one for full size. They're kept for 90 days
   the start tone, lines the chart up on the phasing signal and stops at the stop tone. Needs an HF-capable receiver.
 - **SSTV:** slow-scan TV, mostly from amateurs and, during ARISS events, from the ISS on 145.800 MHz FM. The decoder
   reads the mode from the header (Martin, Scottie, Robot 36, PD 90/120/180) and keeps each line in step with its sync
-  pulse.
+  pulse. If you tune in late, it tells the mode from the time between syncs, after 5 to 12 seconds, and gives the rest of the picture.
 - **Meteor-M weather satellites:** 137.9 MHz digital (LRPT). These are recorded as raw I/Q while a satellite passes
   over, then turned into pictures by [SatDump](https://github.com/SatDump/SatDump) if it's installed (see below).
 
-**Live:** in **Listen**, set **Decode pictures** to Weather fax, SSTV or both, then play as usual.
+**Live:** in **Listen**, set **Decode pictures** to Weather fax, SSTV or both, then play as usual. The Pictures page opens, and it and the player say what the
+decoder is doing: only noise so far, a start tone heard, or how many lines have come in.
 
-The **Recordings** page schedules them:
+The **Pictures** page schedules them:
 
 - **Scheduled:** recordings that run every day at a set time (shown in your time, stored in UTC) for a set number of
   minutes. Presets fill in the main fax stations (US east and west coasts, UK, Germany) and the ISS. Take the times from
@@ -243,7 +246,7 @@ shortwave broadcast bands, the amateur bands (160–10 m) and 13.56 MHz.
 ### Stills from analog video
 Analog FPV drones, wireless cameras and video senders at 2.4 and 5.8 GHz send plain TV video. The ESP32-C5 is too slow to show it live, but
 one picture can work. Click the signal on the chart, or drag across it, and choose **Try for a picture**. About 10 seconds later the picture
-is in the side panel under **I/Q captures**, and on the **Media** and **Recordings** pages.
+is in the side panel under **I/Q captures**, and on the **Pictures** page.
 
 - It is black and white, NTSC or PAL, and made of up to a quarter second of video. If the scene moves, fewer fields are used, which gives a coarser picture.
 - **Aim at the middle of the signal.** A few MHz to the side still works if the signal is strong.

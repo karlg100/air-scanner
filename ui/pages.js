@@ -2,27 +2,61 @@
 // police, fire and EMS channels nearby.
 
 // ---------- pictures: weather fax, SSTV, satellites ----------
-let PICS = [];
+let PICS = [], PICSRC = [];
 const PICKIND = {wefax: "Weather fax", sstv: "SSTV", satellite: "Satellite", video: "Video still"};
+// what a picture decoder is doing with the sound right now
+function decSays(L){
+  if (!L || !L.length) return "starting…";
+  const on = L.find(x => x.image); if (on) return `receiving a picture${on.mode ? ` (${on.mode})` : ""}, ${on.lines} lines so far`;
+  if (L.some(x => x.state === "start" || x.state === "phasing")) return "fax start tone heard, the chart comes next";
+  const what = L.length > 1 ? "a fax or SSTV picture" : L[0].decoder === "sstv" ? "an SSTV picture" : "a fax";
+  return L.some(x => x.tones) ? `picture-like tones heard, looking for ${what}` : `only noise or speech so far, waiting for ${what}`;
+}
 async function refreshPictures(){
   let p, a;
   try { [p, a] = await Promise.all([j("/api/pictures"), j("/api/audio")]); } catch(e) { return; }
-  PICS = p.pictures;
+  PICS = p.pictures; renderSources(p.sources || []); renderTries(p.tries || []);
   const live = a.active && a.request && (a.request.decoder || a.request.mode === "iq") ? a : null;
-  $("#picsec").hidden = !PICS.length && !live;
-  if ($("#picsec").hidden) return;
   const st = (live && live.state) || {};
   $("#picnow").innerHTML = live ? `<span class="pdot"></span><b>${esc(live.request.label || (live.request.mhz + " MHz"))}</b>
     ${live.request.mode === "iq" ? `recording raw I/Q at ${live.request.mhz} MHz · ${st.seconds != null ? fmtS(st.seconds) + ", " + st.mb + " MB" : "starting…"}`
-      : `listening for ${esc({wefax: "weather fax", sstv: "SSTV", auto: "fax or SSTV"}[live.request.decoder] || "pictures")} at ${live.request.mhz} MHz ${esc(live.request.mode)} · ${(st.pictures || []).map(x => x.image ? `receiving${x.mode ? " " + esc(x.mode) : ""}, ${x.lines} lines` : x.decoder === "sstv" ? "waiting for an SSTV header" : x.state === "start" ? "fax start tone heard" : x.state === "phasing" ? "fax phasing" : "waiting for a fax start tone").join(" · ") || "starting…"}`}
+      : `listening for ${esc({wefax: "weather fax", sstv: "SSTV", auto: "fax or SSTV"}[live.request.decoder] || "pictures")} at ${live.request.mhz} MHz ${esc(live.request.mode)} · ${esc(decSays(st.pictures))}`}
     · until ${new Date(live.request.until * 1000).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"})}` : "";
   const bust = Math.floor(Date.now() / 5000);
   $("#picgrid").innerHTML = PICS.slice(0, 60).map(m => `<div class="pic${m.state === "receiving" ? " live" : ""}">
       <a class="im" href="/api/picture?file=${encodeURIComponent(m.file)}" target="_blank" rel="noopener">${m.ready ? `<img loading="lazy" alt="${esc(PICKIND[m.kind] || m.kind)} ${esc(tstr(m.started))}" src="/api/picture?file=${encodeURIComponent(m.file)}${m.state === "receiving" ? "&t=" + bust : ""}">` : ""}</a>
       <div class="pm"><b title="${esc(m.mode || "")}">${esc(PICKIND[m.kind] || m.kind)}${m.mode ? " · " + esc(m.mode) : ""}</b>
         <div class="row"><span>${esc(tstr(m.started))} · ${m.mhz != null ? (+m.mhz).toFixed(m.mhz < 30 ? 4 : 3) + " MHz" : ""}</span></div>
-        <div class="row"><span>${m.state === "receiving" ? `receiving · ${m.lines} lines` : m.lines ? m.lines + " lines" : ""}${m.state === "partial" ? " · cut short" : ""}</span><button data-picdel="${esc(m.id)}" title="Delete this picture">Delete</button></div></div></div>`).join("");
+        <div class="row"><span>${m.state === "receiving" ? `receiving · ${m.lines} lines` : m.lines ? m.lines + " lines" : ""}${m.state === "partial" ? " · cut short" : ""}</span><button data-picdel="${esc(m.id)}" title="Delete this picture">Delete</button></div></div></div>`).join("") || `<div class="picnone"><b>No pictures yet.</b> They appear here as soon as one is received, whatever kind it is.</div>`;
 }
+// what each kind of picture takes, and the way to try for one
+function renderSources(S){
+  PICSRC = S;
+  const T = {ready: ["on", "can be tried"], weak: ["warn", "unlikely with this antenna"], no: ["no", "not possible yet"]};
+  const act = s => {
+    if (s.state === "no") return "";
+    if (s.kind === "video") return `<button class="btn" data-go="wifi5">Open the 5 GHz chart</button>`;
+    if (s.kind === "wefax") return `<button class="btn" data-fax>Record ${esc(s.next.name)} at ${new Date(s.next.at * 1000).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"})}</button>`;
+    if (s.kind === "sstv") return `<button class="btn" data-play="145.8" data-mode="nfm" data-dec="sstv">Listen for one now</button>`;
+    return ""; };
+  const how = s => s.kind === "video" ? "Click a wide signal there, or drag across it, and choose Try for a picture." : s.kind === "wefax" ? "Sweeps on that receiver pause for 20 minutes. The US weather service may be ending these broadcasts." : "";
+  put($("#pic-src"), S.map(s => `<div class="src"><div class="row"><b>${esc(s.title)}</b><span class="mst ${T[s.state][0]}">${T[s.state][1]}</span></div><p>${esc(s.what)}</p>
+    ${s.need.map(n => `<p class="need">${esc(n)}.</p>`).join("")}${act(s) ? `<p class="how">${esc(how(s))}</p>${act(s)}` : ""}</div>`).join(""));
+}
+function renderTries(L){
+  $("#pic-trysec").hidden = !L.length;
+  const name = t => t.kind === "auto" ? "Fax or SSTV" : PICKIND[t.kind] || t.kind;
+  put($("#pic-tries"), L.length ? `<thead><tr><th>When</th><th>What</th><th>Result</th></tr></thead><tbody>` + L.slice(0, 12).map(t => `<tr><td>${esc(tstr(t.ts))}</td><td><b>${esc(name(t))}</b><br><span class="mutedc">${esc(fmtMHz(t.mhz))}</span></td>
+    <td>${t.got ? `<span class="mst on">${t.got} picture${t.got === 1 ? "" : "s"}</span>` : `No picture: ${esc(t.why || "unknown reason")}`}</td></tr>`).join("") + "</tbody>" : "");
+}
+$("#pic-src").addEventListener("click", async e => {
+  const g = e.target.closest("[data-go]"); if (g) return chooseBand(g.dataset.go);
+  const b = e.target.closest("[data-fax]"); if (!b) return;
+  const n = (PICSRC.find(s => s.kind === "wefax") || {}).next; if (!n) return; b.disabled = true;
+  try { await postJSON("/api/recordings", {label: `${n.name} weather fax`, mhz: n.mhz, mode: "usb", decoder: "wefax", minutes: n.minutes, at: n.at}); await loadRec(); rmsg(`Set: ${n.name} weather fax, ${tstr(n.at)}. The result shows under Last tries.`); }
+  catch(err) { rmsg("Couldn't set it: " + err.message, true); }
+  b.disabled = false;
+});
 $("#picgrid").addEventListener("click", async e => {
   const d = e.target.closest("[data-picdel]"); if (!d) return;
   if (!confirm("Delete this picture?")) return;
@@ -123,17 +157,16 @@ function renderMedia(){
        <td>${fmtMHz(h.mhz)}<br><span class="mutedc">${esc(modeT(h.mode))}</span></td><td>${h.times} × <span class="mutedc">since ${esc(tstr(h.first))}</span></td>
        <td>${h.live ? `<span class="mst on">now</span>` : agoT(h.last)}</td><td>${playBtn(md(h))}</td></tr>`).join("") + "</tbody>"
     : `<tbody><tr><td class="mutedc">Nothing yet. As bands are swept, stations the scanner finds where sound or pictures are carried are listed here.</td></tr></tbody>`);
-  put($("#m-pics"), (MED.pictures || []).map(m => `<div class="pic"><a class="im" href="/api/picture?file=${encodeURIComponent(m.file)}" target="_blank" rel="noopener">${m.ready ? `<img loading="lazy" alt="" src="/api/picture?file=${encodeURIComponent(m.file)}">` : ""}</a>
-      <div class="pm"><b>${esc(PICKIND[m.kind] || m.kind)}${m.mode ? " · " + esc(m.mode) : ""}</b><span>${esc(tstr(m.started))}</span></div></div>`).join("") || `<span class="mutedc" style="grid-column:1/-1">None yet: use ▶ on a fax or SSTV signal, or schedule one under Recordings. For an analog camera or drone at 2.4 or 5.8 GHz, click its signal on the chart and choose Try for a picture.</span>`);
+  { const n = (MED.pictures || []).length; put($("#m-pics"), `Pictures received here, and what can be: <a href="#pictures">open Pictures</a>${n ? ` (last one ${agoT(MED.pictures[0].started)})` : ""}`); }
   const places = MED.places.filter(mfilter);
   const order = {audio: 0, pictures: 1, video: 2}, title = {audio: "♪ Sound", pictures: "▣ Pictures", video: "TV Video"};
   let html = "", last = null;
   const reach = p => p.scanned.length ? 0 : p.receivers.length ? 1 : 2;      // what can be heard here first
   for (const p of [...places].sort((a, b) => order[a.type] - order[b.type] || reach(a) - reach(b) || a.lo - b.lo)) {
     if (p.type !== last) { html += `<tr><th colspan="4">${title[p.type]}</th></tr>`; last = p.type; }
-    const single = p.hi - p.lo < 0.02, f = single ? p.lo : null;
+    const single = p.tune || p.hi - p.lo < 0.02, f = p.tune || (single ? p.lo : null);
     const st = p.scanned.length ? `<span class="mst on" title="Swept as ${esc(p.scanned.map(s => bandOf(s.band)?.short || s.band).join(", "))}">scanned · ${esc(MRX(p.scanned[0].rx))}</span>`
-      : p.receivers.length ? `<span class="mst can">${esc(MRX(p.receivers[0]))} can tune it</span>` : `<span class="mst no">${p.lo < 24 ? "needs an HF receiver" : "no receiver here tunes it"}</span>`;
+      : p.receivers.length ? `<span class="mst can">${esc(MRX(p.receivers[0]))} can tune it</span>${p.weak ? `<br><span class="mutedc">its antenna isn't made for this</span>` : ""}` : `<span class="mst no">${p.lo < 24 ? "needs an HF receiver" : "no receiver here tunes it"}</span>`;
     let act = "";
     if (p.playable && p.receivers.length) {
       act = single ? playBtn({type: p.type, mode: p.mode, decoder: p.decoder, mhz: f, label: p.label, what: p.what, playable: true})
@@ -141,7 +174,7 @@ function renderMedia(){
       if (!p.scanned.length && p.bands.length) act += ` <button class="playb" data-scanband="${p.bands[0]}" data-rx="${p.receivers[0]}" title="Sweep ${esc(bandOf(p.bands[0])?.label || p.bands[0])} so stations here are found">Scan</button>`;
     }
     html += `<tr><td><b>${esc(p.label)}</b>${p.heard ? ` <span class="mst on">${p.heard} heard</span>` : ""}<br><span class="mutedc">${esc(p.what)}</span></td>
-      <td>${single ? fmtMHz(p.lo) : `${fmtRange(p.lo, p.hi)}`}<br><span class="mutedc">${esc(modeT(p.mode))}${p.decoder ? " · " + esc(p.decoder) : ""}</span></td><td>${st}</td><td>${act}</td></tr>`;
+      <td>${single ? fmtMHz(f) : `${fmtRange(p.lo, p.hi)}`}<br><span class="mutedc">${esc(modeT(p.mode))}${p.decoder ? " · " + esc(p.decoder) : ""}</span></td><td>${st}</td><td>${act}</td></tr>`;
   }
   put($("#m-places"), html || `<tr><td class="mutedc">No match.</td></tr>`);
 }

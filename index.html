@@ -26,7 +26,7 @@
     <button data-v="dec"><svg class="ic"><use href="#i-msg"/></svg><span>Decoded</span></button>
     <button data-v="safety"><svg class="ic"><use href="#i-siren"/></svg><span>Police &amp; Fire</span></button>
     <button data-v="media"><svg class="ic"><use href="#i-radio"/></svg><span>Media</span></button>
-    <button data-v="rec"><svg class="ic"><use href="#i-clock"/></svg><span>Recordings</span></button>
+    <button data-v="rec"><svg class="ic"><use href="#i-pic"/></svg><span>Pictures</span></button>
   </nav>
   <div class="tools">
     <button class="tool" id="listenbtn" aria-expanded="false" title="Listen to a frequency"><svg class="ic"><use href="#i-phones"/></svg><span>Listen</span></button>
@@ -149,12 +149,11 @@
     <label class="chk"><input type="checkbox" id="m-mine"> Only what a receiver here can tune</label>
   </div>
   <div class="mbody">
+    <p class="mpics" id="m-pics"></p>
     <h2>On the air now <small id="m-now-n"></small> <button class="playb" id="m-read" hidden title="Go over the whole FM band now for station names and songs: about 3 minutes, sweeps on that receiver pause">Read all stations now</button></h2>
     <div class="mgrid" id="m-now"></div>
     <h2>Heard before <small>signals found where stations carry sound or pictures</small></h2>
     <table class="rtab mtab" id="m-heard"></table>
-    <h2>Recent pictures</h2>
-    <div class="picgrid" id="m-pics"></div>
     <h2>Where to look <small>every band and channel that can carry sound, pictures or video</small></h2>
     <table class="rtab mtab" id="m-places"></table>
     <p class="mfoot">Signals are matched to stations by where they sit and how they look in the sweeps, not by listening, so ▶ means “voice or music would be here”: what you hear may be data or silence. P25 speech is played by itself when it's there; DMR, DAB and digital TV can't be played here.</p>
@@ -162,12 +161,19 @@
 </main>
 
 <main class="page" id="v-rec" hidden>
-  <h1>Recordings <small>weather fax, SSTV and satellite pictures, on a schedule</small></h1>
+  <h1>Pictures <small>video stills, weather fax, slow-scan TV and weather satellites</small></h1>
   <div class="recsec">
-    <section id="picsec" hidden>
-      <h2>Pictures <small>they build up line by line as they arrive</small></h2>
+    <section id="picsec">
       <div class="picnow" id="picnow"></div>
       <div class="picgrid" id="picgrid"></div>
+    </section>
+    <section>
+      <h2>What can be received here</h2>
+      <div class="srcgrid" id="pic-src"></div>
+    </section>
+    <section id="pic-trysec" hidden>
+      <h2>Last tries</h2>
+      <table class="rtab" id="pic-tries"></table>
     </section>
     <div>
       <h2>Scheduled</h2>
@@ -299,6 +305,7 @@
 <symbol id="i-list" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></symbol>
 <symbol id="i-siren" viewBox="0 0 24 24"><path d="M7 18v-6a5 5 0 0110 0v6M5 21h14M5 18h14M12 3V2M4.5 6.5l-1-1M19.5 6.5l1-1"/></symbol>
 <symbol id="i-radio" viewBox="0 0 24 24"><rect x="3" y="8" width="18" height="12" rx="2"/><path d="M7 8l9-5"/><circle cx="8.5" cy="14" r="2.5"/><path d="M14.500 12.500h3.500M14.500 16h3.500"/></symbol>
+<symbol id="i-pic" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.500" cy="9.500" r="1.700"/><path d="M4 18l5.500-5 3.500 3 3-2.500 4 4"/></symbol>
 <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.500 2"/></symbol>
 <symbol id="i-phones" viewBox="0 0 24 24"><path d="M4 14v-2a8 8 0 0116 0v2"/><rect x="3" y="14" width="4" height="6" rx="1.500"/><rect x="17" y="14" width="4" height="6" rx="1.500"/></symbol>
 <symbol id="i-ant" viewBox="0 0 24 24"><path d="M12 11v10M8 21h8"/><circle cx="12" cy="8.500" r="1.800"/><path d="M8 12.500a5.600 5.600 0 010-8M16 4.500a5.600 5.600 0 010 8M5.200 15.300a9.600 9.600 0 010-13.600M18.800 1.700a9.600 9.600 0 010 13.600"/></symbol>

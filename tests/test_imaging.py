@@ -156,3 +156,31 @@ def test_noise_and_voice_make_no_pictures(tmp_path):
     voice = (8000 * np.sin(2 * np.pi * (300 + 200 * np.sin(2 * np.pi * 3 * t)) * t) * (np.sin(2 * np.pi * 2 * t) > 0)).astype(np.int16)
     d = I.Decoder("auto", str(tmp_path), "s", 145.8); feed(d, np.concatenate([noise, voice]))
     assert not os.listdir(tmp_path)
+
+
+def test_sstv_joined_in_the_middle_or_with_the_header_lost(tmp_path):
+    for code in I.SSTV_MODES:
+        folder = tmp_path / str(code)
+        pcm, w, h = sstv_audio(code); cut = int(len(pcm) * 0.3)
+        both = np.concatenate([pcm[cut:], np.zeros(int(FS), np.int16), sstv_audio(44)[0]])       # after it, a whole one with its header
+        d = I.Decoder("sstv", str(folder), "s", 14.23); feed(d, both + np.random.default_rng(code).normal(0, 600, len(both)).astype(np.int16))
+        m = sorted((json.load(open(folder / f)) for f in os.listdir(folder) if f.endswith(".json")), key=lambda m: m["id"])
+        assert [x["mode"] for x in m] == [I.SSTV_MODES[code][0], "Martin M1"], (code, m)
+        assert m[0]["joined"] and 0.6 * h < m[0]["lines"] < 0.76 * h and m[1]["lines"] == 256, (code, m)
+        check_bars(read_png(str(folder / m[0]["file"])), w)
+
+
+def test_sstv_tuning_goes_to_the_calling_frequency():
+    import media
+    assert media.lookup(14.2317, 0.002)["mhz"] == 14.23 and media.lookup(145.8, 0.01)["mhz"] == 145.8
+    assert {c["tune"] for c in media.catalogue() if c["decoder"] == "sstv"} == {14.23, 21.34, 28.68, 7.171, 3.845, 145.8}
+
+
+def test_a_whistle_is_not_a_fax_but_a_chart_joined_late_is(tmp_path):
+    n = int(FS * 40); rng = np.random.default_rng(3)
+    whistle = (9000 * np.sin(2 * np.pi * 1750 * np.arange(n) / FS) + rng.normal(0, 1200, n)).astype(np.int16)
+    d = I.Decoder("wefax", str(tmp_path / "w"), "w", 3.6206); feed(d, whistle)
+    assert not os.path.isdir(tmp_path / "w") or not os.listdir(tmp_path / "w")
+    pcm = fax_audio(lines=70); d = I.Decoder("wefax", str(tmp_path / "c"), "c", 6.3386); feed(d, pcm[int(18 * FS):])       # after the phasing lines
+    m = [json.load(open(tmp_path / "c" / f)) for f in os.listdir(tmp_path / "c") if f.endswith(".json")]
+    assert len(m) == 1 and m[0]["lines"] > 40

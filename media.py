@@ -77,6 +77,10 @@ MAX_W = {"audio": 0.4, "pictures": 0.3, "video": 10.0}
 MIN_ANALOG_VIDEO = 1.5         # MHz: FM video spreads over many MHz, so a thin steady line at 5.8 GHz is a carrier or interference
 
 
+# Slow-scan TV is sent on one calling frequency in each band: the dial setting, which isn't the middle of the signal
+SSTV_DIAL = {14.225: 14.230, 21.335: 21.340, 28.675: 28.680, 7.168: 7.171, 3.842: 3.845, 145.79: 145.8}
+
+
 def _snap(f, grid):
     if not grid: return f
     return round(round(f / grid) * grid, 6)
@@ -108,7 +112,7 @@ def lookup(mhz, width=0.0):
     for lo, hi, typ, mode, label, grid, what in RANGES:
         if not (lo <= mhz <= hi) or width > (4 if mode == "soundlink" else MAX_W[typ]): continue
         mode, _, dec = mode.partition("/")
-        f = _snap(mhz, grid)
+        f = SSTV_DIAL.get(lo) if dec == "sstv" else _snap(mhz, grid)
         if typ == "audio" and mode == "wfm" and abs(f - mhz) > 0.04: f = _snap(mhz, 0.05)    # EU 50 kHz raster
         return dict(type=typ, mode=mode or None, decoder=dec or None, mhz=f, label=_fill(label, f), what=what,
                     playable=typ != "video")
@@ -129,7 +133,7 @@ def tag(dets, band=None):
 
 def catalogue():
     """Every band and channel where audio, pictures or video may be, for the Media page."""
-    out = [dict(lo=lo, hi=hi, type=t, mode=m.partition("/")[0] or None, decoder=m.partition("/")[2] or None,
+    out = [dict(lo=lo, hi=hi, tune=SSTV_DIAL.get(lo) if m.endswith("/sstv") else None, type=t, mode=m.partition("/")[0] or None, decoder=m.partition("/")[2] or None,
                 label=label.split(" {")[0].replace("TV channel", "TV"), what=what, playable=t != "video")
            for lo, hi, t, m, label, grid, what in RANGES]
     out += [dict(lo=round((f - 1.9) / 1000, 6), hi=round((f - 1.9) / 1000, 6), type="pictures", mode="usb", decoder="wefax",

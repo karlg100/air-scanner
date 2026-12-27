@@ -54,7 +54,7 @@ async function listenStart(mhz, mode, pi, decoder){
   $("#p-sub").textContent = `${s.label} · ${s.rx_name}${pi ? " · Pi speaker" : ""} · starting…`;
   lmsg(pi ? `Playing on the Pi for ${$("#l-min").value} min.` : "Playing here.");
   clearInterval(P.poll); P.poll = setInterval(listenPoll, 2000);
-  if (s.decoder) refreshPictures();
+  if (s.decoder) { if (VIEW !== "rec") setView("rec"); else refreshPictures(); }                 // where the picture will show, and what it is waiting for
   if (!pi) playStream(s).catch(e => { if (e.name !== "AbortError") lmsg("Playback stopped: " + e.message, true); });
 }
 async function playStream(s){
@@ -105,6 +105,7 @@ async function listenPoll(){
     $("#p-sub").textContent = `${P.sess.label} · ${P.sess.rx_name}${P.sess.pi ? " · Pi speaker" : ""} · ${!on ? "starting…" : st.talking ? "playing" : "no music on it right now"}`; return;
   }
   $("#p-dot").classList.toggle("closed", st.squelch_open === false || st.state !== "playing");
+  if (P.sess.decoder && st.state === "playing") { $("#p-sub").textContent = `${P.sess.label} · ${P.sess.rx_name}${P.sess.pi ? " · Pi speaker" : ""} · ${decSays(st.pictures)}`; return; }
   const T = st.station || a.station; if (T && T.title) { $("#p-what").textContent = T.title + (T.line ? " · " + T.line : ""); $("#p-what").title = $("#p-what").textContent; }
   $("#p-sub").textContent = `${T && T.title ? (+P.sess.mhz).toFixed(P.sess.mhz < 30 ? 4 : 1) + " MHz · " : ""}${a.request && P.sess.label} · ${P.sess.rx_name}${P.sess.pi ? " · Pi speaker" : ""} · ${st.state === "playing" ? st.digital ? st.digital : (st.squelch_open === false ? "squelch closed" : "playing") : "starting…"}`;
 }

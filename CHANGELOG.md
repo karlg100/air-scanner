@@ -3,6 +3,11 @@
 The full narrative, with measurements and dead ends, is in [docs/history.md](docs/history.md).
 
 ## Unreleased
+- **One Pictures page.** It replaces Recordings and has every picture received: video stills, weather fax, SSTV and satellites. It says which kinds your
+  receivers and antennas can get, what's missing for the others, and how each try ended, with the reason when there was no picture.
+- **SSTV works when you tune in late.** The decoder needed the short signal before a picture. It now also recognises a picture by its line timing. The
+  buttons for SSTV tuned to the edge of each range; they now go to the calling frequency. While you listen, the player says what the decoder is doing.
+- **A whistle no longer starts a fax picture.**
 - **A still picture from analog video.** Click a video signal at 2.4 or 5.8 GHz, or drag across it, and choose **Try for a picture**. An
   ESP32-C5 records a quarter second, and the scanner puts the video fields in it together into one black-and-white picture (NTSC or PAL). For analog
   drones and wireless cameras; digital video can't be shown. Over MCP: `get_video_still`. Tested on simulated cameras so far, not on a real one.

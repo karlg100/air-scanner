@@ -25,6 +25,7 @@ import aircraft
 import bands as BD
 import cars
 import datamodes
+import pictures
 import rawjobs
 import receivers
 import screenctl
@@ -193,7 +194,7 @@ def satdump_decode(path, meta, put):
     """Run SatDump's pipeline on a recording; copy the pictures it makes into the gallery."""
     exe = satdump_bin()
     if not exe:
-        put(state="recorded", note="SatDump isn't installed; the recording is kept for download (see docs/pictures.md)"); return
+        put(state="recorded", note="SatDump isn't installed; the recording is kept for download (see docs/user-guide.md)"); return
     out = path[:-4] + "-satdump"
     cmd = ["nice", "-n", "15", exe, meta["pipeline"], "baseband", path, out, "--samplerate", str(int(meta["fs"])),
            "--baseband_format", "cu8", "--dc_block"]
@@ -623,12 +624,12 @@ class Worker:
         dst = ("127.0.0.1", int(os.environ.get("AIRSCAN_AUDIO_PORT", "8091")))
         head = b"ASA1" + str(a["id"]).encode()[:16].ljust(16)
         play = pi_speaker() if a.get("pi") else None
-        dec = None; dig = None
+        dec = None; dig = None; made = []; failed = None
         if mode == "nfm" and not a.get("decoder"): import digital; dig = digital.Listener()      # P25 speech instead of its buzz
         if a.get("decoder"):
             import imaging
-            dec = imaging.Decoder(a["decoder"], IMG_DIR, str(a["id"]), a["mhz"],
-                                  on_done=lambda m: log.info("picture %s: %s, %d lines", m["id"], m.get("mode"), m["lines"]))
+            def on_done(m): made.append(m["id"]); log.info("picture %s: %s, %d lines", m["id"], m.get("mode"), m["lines"])
+            dec = imaging.Decoder(a["decoder"], IMG_DIR, str(a["id"]), a["mhz"], on_done=on_done)
         live = None; todo = []
         if mode == "wfm" and rate == audio.RATE_CODE and radio.listen.available():      # who's on, from the same I/Q (a Pi 3 has no time for it)
             live = radio.Live(a["mhz"], self.rx.caps.rates[rate])
@@ -669,10 +670,14 @@ class Worker:
                         st["station"] = {k: live.item[k] for k in ("title", "line", "fields")}; d = live.due()
                         if d: todo.append(d)
                     if self.stop or watch.ended: break
+        except Exception as e: failed = e; raise
         finally:
             watch.close()
             sock.close()
-            if dec: dec.close()
+            if dec:
+                dec.close(); s = n_out / audio.FS_AUDIO
+                picture_try(DB_PATH, kind=a["decoder"], mhz=a["mhz"], label=a.get("label"), seconds=round(s), got=len(made), ts=st["started"],
+                            why=None if made else f"the receiver stopped: {failed}" if failed else pictures.why_none(a["decoder"], a["mhz"], s, dec.toned, dec.began, dec.tonal))
             if play:
                 try: play.stdin.close(); play.wait(timeout=3)
                 except Exception: play.kill()
@@ -1136,9 +1141,20 @@ def rec_store(q, ref, fs, fc, meta, info, device, db_path):
     S = [(c["core:global_index"], data[c["core:sample_start"]:e]) for c, e in zip(segs, ends)]
     def go():
         res = iqrec.analyse(S, ref, fs, fc, q["lo"], q["hi"], meta, info)
-        if q.get("still"): video_still(q, S, fs, fc, device, res)
+        if q.get("still"):
+            video_still(q, S, fs, fc, device, res); r = res["still"]
+            picture_try(db_path, kind="video", mhz=q.get("mhz") or fc, seconds=q.get("seconds"), got=int(bool(r.get("file"))), why=None if r.get("file") else r.get("why"), ts=q["ts"], iq=q["id"])
         return res
     iq_finish(q, go, len(S), fs, fc, device, db_path)
+
+
+def picture_try(db_path, **t):
+    """Put a finished try for a picture on the Pictures page's list (pictures.py). Never stops what it reports on."""
+    try:
+        c = sqlite3.connect(db_path, timeout=30)
+        try: pictures.note(c, **t)
+        finally: c.close()
+    except Exception: log.exception("picture list")
 
 
 def video_still(q, S, fs, fc, device, res):
