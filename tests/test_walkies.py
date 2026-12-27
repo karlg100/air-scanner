@@ -75,6 +75,20 @@ def test_dcs_codes():
     assert (d.dcs, d.tone) == (None, 94.8)
 
 
+def test_codes_under_a_deep_voice():
+    """A bassy voice close to the microphone: its pitch is no tone, and the code under it is still read."""
+    n = int(5 * FS); t = np.arange(n) / FS; got = []
+    for seed in range(8):
+        rng = np.random.default_rng(seed); wander = lambda d, lo, hi: np.interp(t, np.arange(0, 6, d), rng.uniform(lo, hi, len(np.arange(0, 6, d))))
+        ph = 2 * np.pi * np.cumsum((110, 200)[seed % 2] * (1 + wander(0.35, -0.12, 0.12))) / FS
+        s = sum(np.sin(k * ph) / k ** 1.2 for k in range(1, 14)) * np.clip(wander(0.12, -0.4, 1), 0, 1); s = s / np.abs(s).max() * 4000 + rng.normal(size=n) * 100
+        for sent in (0, dcs_signal("065", n, FS, 450)):
+            d = F.ToneDetector()
+            for i in range(0, n, 1024): d.feed((s + sent)[i:i + 1024] / 5000)
+            got.append((d.dcs, d.tone))
+    assert got == [(None, None), ("065", None)] * 8
+
+
 def test_conversations_are_recorded_and_interference_is_not(tmp_path):
     flat = lambda n, fs: np.zeros(n)
     ch = W.channels(None)

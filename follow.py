@@ -20,7 +20,7 @@ DCS = """023 025 026 031 032 043 047 051 054 065 071 072 073 074 114 115 116 125
 LOOK_N = 65536                               # samples per look: 27 ms at 2.4 MS/s
 VOICE_S, PAUSE_S = 4.0, 8.0                   # voice_only: how long to wait for speech, and for more of it once somebody spoke
 OPEN_DB, HANG_S, NO_VOICE_S, STUCK_S = 6.0, 2.5, 0.4, 120.0
-TONE_WAIT_S, DIGITAL_WAIT_S, DIGITAL_ONLY_WAIT_S = 1.2, 0.45, 1.5
+TONE_WAIT_S, DIGITAL_WAIT_S, DIGITAL_ONLY_WAIT_S = 2.5, 0.45, 1.5
 WHO_S = 2.0                                  # how long to stay on a digital call that can't be played, to learn who it is
 
 
@@ -41,8 +41,9 @@ def dcs_word(code):
 
 class ToneDetector:
     """The code under the speech, which radios use to stay silent for others: `tone`, a CTCSS tone (a line below 260 Hz that stands
-    out and stays put over two looks), or `dcs`, a DCS code (a pattern of 23 bits that keeps coming back)."""
-    D = 50; PH = 92                                  # DCS: points per 23-bit word
+    out and is as strong between the words as under them, which a voice's own pitch isn't), or `dcs`, a DCS code (a pattern of 23 bits
+    that keeps coming back). A deep voice drowns either for a while, so it looks at up to KEEP_S at once, loud moments turned down."""
+    D = 50; PH = 92; KEEP_S = 8.0                    # PH: points per 23-bit DCS word
     _dcs = None
 
     def _dcs_look(self, x):
@@ -63,21 +64,30 @@ class ToneDetector:
         self.f = audio.DecimFIR(audio.lowpass(290, FS, 601), self.D); self.fs = FS / self.D
         self.buf = np.zeros(0, np.float32); self.tone = self.dcs = None; self._cand = None; self._cdcs = None; self._next = int(0.6 * self.fs); self.n = 0
 
+    def _steady(self, x, f):
+        """Is the tone there all the time? Its strength in pieces of 0.15 s; the weakest ones tell."""
+        k = int(0.15 * self.fs); m = len(x) // k; t = np.arange(m * k) / self.fs
+        a = np.abs(((x[:m * k] - x.mean()) * np.exp(-2j * np.pi * f * t)).reshape(m, k) @ np.hanning(k)); return bool(np.percentile(a, 15) > 0.5 * np.median(a))
+
+    def gap(self):
+        """The button was let go: what comes next has its own timing."""
+        self.buf = self.buf[:0]; self._cand = self._cdcs = None; self._next = self.n + int(0.6 * self.fs)
+
     def feed(self, d):
         y = self.f(np.asarray(d, np.float32)); self.n += len(y)
-        self.buf = np.concatenate([self.buf, y])[-int(1.2 * self.fs):]
+        self.buf = np.concatenate([self.buf, y])[-int(self.KEEP_S * self.fs):]
         if self.n < self._next: return self.tone
         self._next = self.n + int(0.2 * self.fs)
         x = self.buf - self.buf.mean(); N = 8192
-        d = self._dcs_look(x) if not self.tone else None
-        if d and d == self._cdcs: self.dcs = d
+        w = np.ones(int(0.05 * self.fs)) / int(0.05 * self.fs); rms = np.sqrt(np.convolve(x ** 2, w, "same")); low = np.percentile(rms, 20); v = x * low / np.maximum(rms, low + 1e-6); d = self._dcs_look(v)
+        if d and d == self._cdcs: self.dcs, self.tone = d, None
         self._cdcs = d
-        if d: self._cand = None; return self.tone
-        S = np.abs(np.fft.rfft(x * np.hanning(len(x)), N)) ** 2; f = np.fft.rfftfreq(N, 1 / self.fs)
+        if d or self.dcs or self.tone: self._cand = None; return self.tone
+        S = np.abs(np.fft.rfft(v * np.hanning(len(x)), N)) ** 2; f = np.fft.rfftfreq(N, 1 / self.fs)
         b = (f > 63) & (f < 259); k = int(np.argmax(np.where(b, S, 0))); w = 2.2 * self.fs / len(x)
         line = np.abs(f - f[k]) <= w; ratio = S[b & line].sum() / max(S[b & ~line].sum(), 1e-20)
-        t = min(CTCSS, key=lambda c: abs(c - f[k])); amp = float(np.sqrt(2 * np.mean(x ** 2)))
-        got = t if ratio > 2.5 and abs(t - f[k]) < 0.8 and amp > 0.03 else None
+        t = min(CTCSS, key=lambda c: abs(c - f[k])); amp = float(np.sqrt(2 * np.mean(v ** 2)))
+        got = t if ratio > (0.6 if len(x) > 1.3 * self.fs else 2.5) and abs(t - f[k]) < 0.8 and amp > 0.03 and self._steady(self.buf, t) else None
         if got and got == self._cand: self.tone = got
         self._cand = got
         return self.tone
@@ -185,7 +195,9 @@ class Follower:
                     elif talked > self.stuck_s: why = "stuck"
                     if why != "end" or idle > HANG_S * FS: break
                     continue
-                if dem.open: ever = True; opened += len(pcm); quiet = 0; tone.feed(dem.disc); loud.append(dem.loud)
+                if dem.open:
+                    if quiet > 0.1 * FS and ever: tone.gap()
+                    ever = True; opened += len(pcm); quiet = 0; tone.feed(dem.disc); loud.append(dem.loud)
                 else:
                     quiet += len(pcm)
                     if not ever and n > NO_VOICE_S * FS: why = "no voice"; break
