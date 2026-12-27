@@ -135,10 +135,20 @@ def test_a_detection_there_gets_a_listen_button():
     media.tag(d); assert d[0]["media"]["mode"] == "soundlink" and d[0]["media"]["playable"] and "media" not in d[1] and not d[2]["media"]["playable"]
 
 
+def test_every_look_of_it_gets_the_button():
+    """As the live sweeps showed it: 4.06 and 4.4 MHz wide, first unnamed, then named by the learned classifier."""
+    for lo, hi in ((5729.219, 5733.281), (5729.219, 5733.594), (5730.2, 5730.5), (5728.6, 5734.2)):
+        for kind in ("learned", "unknown_burst", "wideband", "cw", "known"):
+            d = [dict(kind=kind, lo=lo, hi=hi, label="?")]; media.tag(d); assert d[0]["media"]["playable"] and d[0]["media"]["mode"] == "soundlink" and d[0]["media"]["mhz"] == S.MHZ, (lo, hi, kind)
+    d = [dict(kind="learned", lo=5749.844, hi=5750.156, label="?")]; media.tag(d); assert "media" not in d[0]
+    d = [dict(kind="wideband", lo=5800, hi=5804, label="?")]; media.tag(d); assert "media" not in d[0]
+
+
 def test_the_web_page_picks_the_right_receiver(tmp_path, monkeypatch):
     web = pytest.importorskip("web"); R = dict(a=dict(name="A", rx=[(24, 6000)], spectrum="host"), b=dict(name="B", rx=[(4900, 6000)], spectrum="onboard", features=["gapfree4"]))
     got = {}; monkeypatch.setattr(web, "_load_rx", lambda m: None); monkeypatch.setattr(web, "rx_status", lambda m, d: dict(state="ok")); monkeypatch.setattr(web.BD, "RECEIVERS", R)
     monkeypatch.setattr(web, "_audio_request", lambda req, force=False: got.update(req))
     c = sqlite3.connect(tmp_path / "w.db"); c.execute("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT)"); c.commit(); monkeypatch.setattr(web, "db", lambda: sqlite3.connect(tmp_path / "w.db"))
+    assert [web.audio_ranges(R[k]) for k in "ab"] == [[[24, 6000]], [[S.LO, S.HI]]] and web.audio_ranges(dict(rx=[(1850, 2850)], features=["gapfree4"])) == []
     assert web.audio_receivers(5731) == ["b"] and web.audio_receivers(5800) == ["a"]
     r = web.audio_start(dict(mhz=5730.35, mode="auto")); assert r["rx"] == "b" and got["mode"] == "soundlink" and got["mhz"] == 5731 and r["label"] == "Soundbar link" and json.dumps(got)

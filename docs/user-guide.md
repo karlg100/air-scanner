@@ -100,7 +100,8 @@ It covers the band, the period and the frequencies on the charts.
 
 A bar at the bottom shows what's playing, its signal level and whether the squelch is open, with volume and Stop.
 
-- Audio needs a receiver that streams continuously (an RTL-SDR), not the ESP boards.
+- Audio needs a receiver that streams continuously (an RTL-SDR), not the ESP boards. One exception: an ESP32-C5 plays the
+  [wireless speaker link of an LG soundbar](soundbar-link.md) at 5731 MHz.
 - That receiver pauses its sweeps while it plays.
 - On an iPhone or iPad it plays in silent mode too (iOS 16.4 or later; on older ones, turn silent mode off). If a call or the lock
   screen stops the sound, or the browser blocks it, the bar shows **Turn sound on**.
