@@ -56,6 +56,7 @@ def listen(rx, band, seconds):
     return [a for a in adsb.TRACK.report(now, 1) if a["freq_mhz"] == uat.FREQ] + weather(ground)
 
 
+listen.title, listen.about = "Aircraft, 978 MHz", "Small aircraft, and weather for pilots (US)"
 listen.schedule = ("uat_s", "uat_every_s")
 
 

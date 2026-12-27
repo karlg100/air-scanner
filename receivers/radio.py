@@ -353,6 +353,7 @@ class Live:
 
 
 listen.gain = "own"                              # broadcast stations overload the gain rtl_433 wants
+listen.title, listen.about = "FM radio stations", "Station names, call signs and songs"
 listen.schedule = ("radio_s", "radio_every_s")   # its own clock, from these two receiver settings
 listen.decode = decode
 listen.available = available

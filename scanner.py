@@ -28,6 +28,7 @@ import datamodes
 import rawjobs
 import receivers
 import screenctl
+import timeshare
 import unknowns
 from receivers import datarx, hostdsp, radio, rtl433
 from receivers.base import DeviceGone, NotAnswering, COMMON_SETTINGS
@@ -306,6 +307,7 @@ class Ctx:
     """What a receiver's extras (Receiver.jobs()) get to work with."""
     def __init__(self, w):
         self.w = w; self.db = w.db; self.device = w.dev; self.db_path = DB_PATH; self.log = log; self.bands = []
+        self.scheduled = False                               # True: the receiver's tasks run by their time shares, not by their own clocks
 
     @property
     def settings(self): return self.w.settings
@@ -343,8 +345,11 @@ class Worker:
         self.band_last = {}                                   # band -> monotonic time of its last sweep
         self.times, self.cyc = {}, None                       # smoothed seconds per band sweep / per cycle
         self.unknown_at = float("-inf")                       # monotonic time of the last automatic capture
+        self.unknown_s = 0.0                                  # how long it took: not part of the sweeps' share
         self.stop = False
         self.ctx = Ctx(self)
+        self.clock, self.ledger = timeshare.Clock(), timeshare.Ledger(dev)
+        self.round, self.round_at, self.jobs_said, self.t_state = [], float("-inf"), None, 0.0
 
     # -- status (meta[status_key]) for the web page and touchscreen --
     def state(self, state, err=None, info=None):
@@ -581,7 +586,7 @@ class Worker:
         rtl433.learn(unknowns.rules(self.db)); self.rx.wanted = getattr(self, "wanted", None)       # a long recording stops when someone wants the receiver
         hush = BD.BANDS[b]["f_lo"] < SCREEN_NOISE_MHZ
         self.rx.hush = (lambda s: screenctl.hold(os.path.dirname(DB_PATH), self.dev, s)) if hush else None     # for a listener that takes longer than `secs`
-        skey = f"listen:{self.dev}:{b}:{name}"; state = None
+        skey = f"listen:{self.dev}:{b}:{name}"; state = None; t0 = time.monotonic()
         if later: state = dict(meta_get(self.db, skey, {}) or {}, decoded=meta_get(self.db, skey + ":decoded", {}) or {})
         try:
             if hush: self.rx.hush(secs + 5); time.sleep(HUSH_LEAD_S)     # let a redraw finish
@@ -591,6 +596,7 @@ class Worker:
             if hush: screenctl.release(os.path.dirname(DB_PATH), self.dev)
             if g0 is not None: self.rx.set_gain(g0)
             self.rx.set_bandwidth(self.rx.caps.bw_max)
+            if getattr(self, "ledger", None): self.ledger.add(f"listen:{b}:{name}", time.monotonic() - t0)
         if later:
             state.pop("decoded", None); meta_set(self.db, skey, state)         # the decoder process writes its own part, maybe right now
             if decs is not None: self.ctx.submit(listen_decode, self.dev, b, name, decs, secs, DB_PATH)
@@ -900,7 +906,7 @@ class Worker:
         if not k or self.wanted(): return
         self.unknown_at = time.monotonic()
         q = unknowns.request(self.db, k, self.rx.caps.bw_max, IQ_DIR, self.dev)
-        log.info("unknown signal %d at %.3f MHz on %s: capturing it", k["id"], k["center"], band)
+        log.info("unknown signal %d at %.3f MHz on %s: capturing it", k["id"], k["center"], band); t0 = time.monotonic()
         try:
             if not self.run_iq(q):
                 unknowns.release(self.db, q); unknowns.missed(self.db, k["id"])
@@ -911,6 +917,7 @@ class Worker:
         except (DeviceGone, NotAnswering): unknowns.release(self.db, q); raise
         except Exception as e:
             log.warning("unknown signal %d: %s", k["id"], e); unknowns.release(self.db, q); unknowns.missed(self.db, k["id"])
+        finally: self.unknown_s = time.monotonic() - t0; self.ledger.add("unknown", self.unknown_s)
 
     def run_iq(self, q):
         """Capture and hand over to the decoder process. False if an automatic capture caught nothing."""
@@ -1017,13 +1024,14 @@ class Worker:
         aq = self.audio_request(meta)
         if aq:
             if self.rx is None: self.connect(); self.state("ok", info=self.rx.info)
-            self.apply_settings()
+            self.apply_settings(); t_y = time.monotonic()
             try: self.run_audio(aq)
             except (DeviceGone, NotAnswering): raise
             except Exception as e:
                 log.warning("audio: %s", e)
                 meta_set(self.db, "audio_state", dict(id=aq.get("id"), rx=self.dev, state="error", error=str(e)[:200], ts=time.time()))
                 self.wait(2)
+            finally: self.ledger.add("you", time.monotonic() - t_y); self.ledger.flush(self.db, True)
             return
         mine = [b for b in BD.BAND_ORDER if BD.read_assign(meta).get(b) == self.dev]
         focus = self.read_focus(meta)
@@ -1037,43 +1045,121 @@ class Worker:
             self.connect(); self.state("ok", info=self.rx.info)
         self.apply_settings()
         if q:
+            t_y = time.monotonic()
             try: self.run_iq(q)
             except Exception as e:
                 log.warning("I/Q dwell failed: %s", e); self._iq_set(q, state="failed", error=str(e)[:200]); raise
+            finally: self.ledger.add("you", time.monotonic() - t_y)
         if focus:
-            self.sweep_focus(focus); self.state("ok"); return
+            t_y = time.monotonic(); self.sweep_focus(focus); self.state("ok"); self.ledger.add("you", time.monotonic() - t_y); self.ledger.flush(self.db); return
         if self.focus.get("key") is not None:
             self.focus.clear(); self.rx.set_bandwidth(self.rx.caps.bw_max); log.info("back to full scan")
+        jobs = self.time_jobs(mine); shares = timeshare.config(meta, self.dev); self.ctx.bands = mine; self.ctx.scheduled = bool(shares)
+        if shares: return self.share_step(mine, jobs, shares, meta)
+        self.round = []
         self.n += 1; t0 = time.monotonic(); nff = 0      # durations on the monotonic clock (NTP steps the wall clock after boot)
-        primary = [b for b in mine if b in PRIMARY]
-        extra = [b for b in mine if b not in PRIMARY]
-        every = int(self.settings.get("extra_every") or 0)
-        sweep = primary + (extra if extra and (not primary or (every and self.n % every == 0)) else [])
-        now_m = time.monotonic()                               # bands with every_s (the survey) only when they're due
-        sweep = [b for b in sweep if not BD.BANDS[b].get("every_s") or now_m - self.band_last.get(b, float("-inf")) >= BD.BANDS[b]["every_s"]]
-        times = {}
-        for band in sweep:
+        times = {}; self.ledger.add("round", 0)
+        for band in self.due_bands(mine):
             if times and self.audio_request(self._meta()): break       # someone pressed Play: don't make them wait a cycle
-            self.band_last[band] = time.monotonic()
-            ts = time.time(); t_b = time.monotonic()
-            m, x, nf = self.sweep_band(band, band in primary); nff += nf
-            store_band(self.db, band, ts, m, x, nf if band == "wifi" else 0)
-            times[band] = round(time.monotonic() - t_b, 2)
-            if band == "wifi5": self.sched.update_busy5(x)
-            self.capture_unknown(band, x); self.listen_own(mine)
-        self.ctx.bands = mine
-        replaced = False
-        for job in self.rx.jobs():
-            r = job(self.ctx)
-            if r and r[1]: replaced = True
-        if not replaced: self.raw_jobs(mine)
+            times[band], nf = self.sweep_one(band, mine); nff += nf; self.listen_own(mine)
+        self.between_sweeps(mine)
         if not self.audio_request(self._meta()): self.listen(mine)
         self.state("ok")
-        self.record_times(times, time.monotonic() - t0)
+        self.record_times(times, time.monotonic() - t0); self.ledger.flush(self.db)
         rest = MIN_CYCLE_S - (time.monotonic() - t0)
         if rest > 0: self.wait_s(rest)
         if self.n % 300 == 1:
             log.info("cycle %d ok (%s, %.1fs, %d FFTs)", self.n, "+".join(mine), time.monotonic() - t0, nff)
+
+    def due_bands(self, mine, every=None):
+        """The bands of this round (self.n) of sweeps. every: {band: sweep it every so many rounds}, where someone chose that."""
+        usual = self.sweep_every(mine); every = dict(usual, **{b: n for b, n in (every or {}).items() if b in usual}); now_m = time.monotonic()
+        out = [b for b in mine if every[b] and self.n % every[b] == 0]
+        return [b for b in out if not BD.BANDS[b].get("every_s") or now_m - self.band_last.get(b, float("-inf")) >= BD.BANDS[b]["every_s"]]      # (the survey) only when they're due
+
+    def sweep_every(self, mine):
+        """{band: every how many rounds it is swept}, 0 for never; the main bands first."""
+        primary = [b for b in mine if b in PRIMARY]; every = int(self.settings.get("extra_every") or 0) if primary else 1
+        return {b: 1 if b in primary else every for b in primary + [b for b in mine if b not in PRIMARY]}
+
+    def sweep_one(self, band, mine):
+        """Sweep a band, store it, and look into an unknown signal in it. -> (seconds the sweep took, FFTs)"""
+        self.band_last[band] = time.monotonic(); ts = time.time(); t_b = time.monotonic()
+        m, x, nf = self.sweep_band(band, band in PRIMARY)
+        store_band(self.db, band, ts, m, x, nf if band == "wifi" else 0)
+        took = time.monotonic() - t_b; self.ledger.add("sweep", took)
+        if band == "wifi5": self.sched.update_busy5(x)
+        self.capture_unknown(band, x)
+        return round(took, 2), nf
+
+    def between_sweeps(self, mine):
+        """After a round of sweeps: the receiver's own extras, and raw captures for the decoders."""
+        replaced = False
+        for job in self.rx.jobs():
+            t0 = time.monotonic(); r = job(self.ctx)
+            if r: self.ledger.add(f"task:{r[0]}" if r[0] in {t["id"] for t in self.rx.tasks(mine)} else "sweep", time.monotonic() - t0)
+            if r and r[1]: replaced = True
+        if not replaced: t0 = time.monotonic(); self.raw_jobs(mine); self.ledger.add("sweep", time.monotonic() - t0)
+
+    # -- time shares (timeshare.py): how the receiver's time is divided when someone set that --
+    def time_jobs(self, mine):
+        """What this receiver divides its time over. The page reads the list from meta time_jobs:<receiver>."""
+        n = lambda k: float(self.settings.get(k) or 0)
+        jobs = [dict(id="sweep", kind="sweep", ready=True, title="Sweeps", about="The charts, the list of signals and short captures for the decoders")]; shared = []
+        for b in mine:
+            for name, fn in receivers.LISTENERS.get(b, []):
+                s = getattr(fn, "schedule", None); t = getattr(fn, "titles", {}).get(b) or (getattr(fn, "title", None), getattr(fn, "about", "")); secs = n(s[0]) if s else n("listen_s"); every = n(s[1]) if s else 0
+                j = dict(id=f"listen:{b}:{name}", kind="listen", band=b, title=t[0] or f"{BD.BANDS[b]['label']} · {name}", about=t[1],
+                         turn_s=min(max(secs or 10, timeshare.TURN[0]), timeshare.TURN[1]), adjustable=True, ready=bool(getattr(fn, "available", lambda: True)()),
+                         usual=round(100 * secs / every, 1) if secs and every else 0.0)
+                if s and hasattr(fn, "every") and every: now = fn.every(self.db, every); j.update(boost=round(every / now, 2) if now else 1, boosts=True)
+                if not s: shared.append(j)
+                jobs.append(j)
+        for j in shared: j["usual"] = round(100 * n("listen_s") / max(n("listen_every_s"), 10) / len(shared), 1)
+        for t in self.rx.tasks(mine):
+            jobs.append(dict(id=f"task:{t['id']}", kind="task", title=t["title"], about=t.get("about", ""), turn_s=round(t["turn_s"], 1), ready=True,
+                             usual=round(100 * t["turn_s"] / t["every_s"], 1) if t.get("every_s") else 0.0))
+        said = json.dumps(dict(jobs=jobs, bands=[dict(id=b, title=BD.BANDS[b]["label"], every=e) for b, e in self.sweep_every(mine).items()]))
+        if said != self.jobs_said: meta_set(self.db, timeshare.jobs_key(self.dev), said); self.jobs_said = said
+        return jobs
+
+    def share_step(self, mine, jobs, cfg, meta):
+        """One turn of the job that is furthest behind its share."""
+        now = meta_get(self.db, "listen_now")
+        if now and now.get("band") in mine: return self._listen_now(now["band"], int(now.get("turns") or 1))
+        self.clock.configure(cfg.get("ts")); w = timeshare.weights(cfg, jobs); t0 = time.monotonic(); k = self.clock.pick(w, t0)
+        if k is None: self.wait_s(0.3); return
+        self.unknown_s = 0.0
+        try:
+            if k == "sweep": self.share_sweep(mine, cfg)
+            elif k.startswith("task:"):
+                t = next(t for t in self.rx.tasks(mine) if t["id"] == k[5:])
+                if t.get("ready") and not t["ready"](self.ctx): self.clock.rest(k, t0 + 2); return
+                try: t["run"](self.ctx)
+                finally: self.ledger.add(k, time.monotonic() - t0)
+            else:
+                _l, b, name = k.split(":", 2); fn = dict(receivers.LISTENERS[b])[name]; secs = (cfg.get("turns") or {}).get(k) or next(j["turn_s"] for j in jobs if j["id"] == k)
+                self._listen_to(b, name, fn, float(secs))
+                if time.monotonic() - t0 < 0.5: self.clock.rest(k, t0 + 5)       # it had to wait (the decoder is behind): its turn is kept
+        except (DeviceGone, NotAnswering): raise
+        except Exception:
+            if k == "sweep": raise
+            log.exception("%s", k); self.clock.rest(k, t0 + 60)                  # one job's fault doesn't stop the others
+        self.clock.used(k, time.monotonic() - t0 - self.unknown_s, w[k])
+        if time.monotonic() - self.t_state >= 2: self.t_state = time.monotonic(); self.state("ok")
+        self.ledger.flush(self.db)
+
+    def share_sweep(self, mine, cfg):
+        """The next band of the round; after the last one, what comes between rounds."""
+        if not self.round:
+            self.n += 1; self.ledger.add("round", 0); self.round_at = time.monotonic(); self.round = self.due_bands(mine, cfg.get("every")); self.round_times = {}
+        if self.round:
+            b = self.round.pop(0)
+            if b in mine: self.round_times[b], _nf = self.sweep_one(b, mine)
+        if self.round: return
+        if not self.wanted(): self.between_sweeps(mine)
+        self.record_times(self.round_times, time.monotonic() - self.round_at)
+        self.clock.rest("sweep", self.round_at + MIN_CYCLE_S)
 
     def record_times(self, times, cycle_s):
         """meta band_times: {band: {s: seconds per sweep (smoothed), rx, ts}} plus this receiver's cycle time, for the

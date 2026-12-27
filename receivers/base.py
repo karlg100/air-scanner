@@ -244,6 +244,12 @@ class Receiver:
         """On-device extras run between sweeps (e.g. the ESP32-C5's own Wi-Fi survey). Returns [callable(ctx) -> str|None]."""
         return []
 
+    def tasks(self, bands):
+        """Those of its extras that can be given a share of the receiver's time (timeshare.py): [dict(id, title, about, run=fn(ctx),
+        turn_s=how long one takes, every_s=how often jobs() runs it, ready=fn(ctx) -> bool)]. When ctx.scheduled is set they
+        are called one by one, and jobs() must leave them out. jobs() names the one it ran by its id in what it returns."""
+        return []
+
     def status(self):
         """Extra [label, value] rows for the hardware card."""
         return []

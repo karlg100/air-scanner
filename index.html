@@ -31,6 +31,7 @@
   <div class="tools">
     <button class="tool" id="listenbtn" aria-expanded="false" title="Listen to a frequency"><svg class="ic"><use href="#i-phones"/></svg><span>Listen</span></button>
     <button class="tool" id="antbtn" aria-haspopup="dialog" title="Antennas"><svg class="ic"><use href="#i-ant"/></svg><span id="ant-now">Antenna</span></button>
+    <button class="tool" id="timebtn" aria-haspopup="dialog" title="Scan time: how much of its time each receiver gives to what"><svg class="ic"><use href="#i-pie"/></svg><span>Scan time</span></button>
     <button class="tool" id="hwbtn" aria-haspopup="dialog" title="Receivers and hardware"><i class="stdot" id="hwdot"></i><span>Receivers</span></button>
   </div>
 </header>
@@ -277,6 +278,17 @@
   <p class="mutedc anote">Curves are estimates from each antenna's design, to compare bands. Real reach also depends on where it stands and its cable.</p>
 </dialog>
 
+<dialog tabindex="-1" class="dlg" id="timedlg" aria-labelledby="timedlg-t">
+  <div class="dlg-h"><h2 id="timedlg-t">Scan time</h2><div class="seg" id="t-rx" role="group" aria-label="Receiver"></div><button class="ibtn x" data-close aria-label="Close"><svg class="ic"><use href="#i-x"/></svg></button></div>
+  <div class="tbody">
+    <p class="tstate" id="t-state"></p>
+    <div class="tstack" id="t-stack" aria-hidden="true"></div>
+    <div id="t-jobs"></div>
+    <details class="tbands" id="t-bandbox"><summary>How often each band is swept</summary><p class="sub">Sweeps go round the bands. A band you don't need often can sit out some rounds, so the others come up sooner.</p><div id="t-bands"></div></details>
+  </div>
+  <div class="tfoot"><span class="tmsg" id="t-msg" role="status"></span><button class="btn" id="t-auto">Back to automatic</button><button class="btn" id="t-undo">Undo changes</button><button class="btn go" id="t-save">Save</button></div>
+</dialog>
+
 <dialog tabindex="-1" class="dlg narrow" id="hwdlg" aria-labelledby="hwdlg-t">
   <div class="dlg-h"><h2 id="hwdlg-t">Receivers and hardware</h2><button class="ibtn x" data-close aria-label="Close"><svg class="ic"><use href="#i-x"/></svg></button></div>
   <div class="hwbar" id="hwbar"><span class="mutedc">checking…</span></div>
@@ -290,6 +302,8 @@
 </dialog>
 
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<symbol id="i-pie" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 9 9h-9z"/><path d="M16 3.500A9 9 0 0 1 20.500 8H16z"/></symbol>
+<symbol id="i-pin" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></symbol>
 <symbol id="i-chev" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
 <symbol id="i-left" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
 <symbol id="i-right" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></symbol>
@@ -320,6 +334,7 @@
 <script src="/ui/antenna.js"></script>
 <script src="/ui/bands.js"></script>
 <script src="/ui/hardware.js"></script>
+<script src="/ui/time.js"></script>
 <script src="/ui/listen.js"></script>
 <script src="/ui/pages.js"></script>
 <script src="/ui/aircraft.js"></script>

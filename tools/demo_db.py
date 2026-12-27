@@ -179,6 +179,24 @@ def main():
             st = dict(state="ok", since=now - 86400, last_ok=now, updated=now, device=r, driver="demo", port_present=True, bands=RECEIVERS[r], gain=30.0)
             scanner.meta_set(db, BD.meta_keys(r)[0], st, commit=False)
 
+    import timeshare
+    timeshare.table(db)
+    L = lambda b, name, title, about, turn, usual: dict(id=f"listen:{b}:{name}", kind="listen", band=b, title=title, about=about, turn_s=turn, usual=usual, adjustable=True, ready=True)
+    T = lambda i, title, about, turn, usual: dict(id="task:" + i, kind="task", title=title, about=about, turn_s=turn, usual=usual, ready=True)
+    JOBS = {"rtl": [L("fm", "radio", "FM radio stations", "Station names, call signs and songs", 12, 13.3), L("adsb", "ADS-B", "Aircraft, 1090 MHz", "Position, altitude and callsign of airliners", 4, 13.3),
+                    L("ism433", "rtl_433", "433 MHz sensors", "Weather stations, doorbells, remotes, some tires", 10, 5.6), L("ism915", "rtl_433", "915 MHz sensors and meters", "Power and water meters, sensors", 10, 5.6),
+                    L("ism915", "LoRa", "LoRa, 915 MHz", "Meshtastic and LoRaWAN nodes", 5, 5.6)],
+            "sdr5": [T("survey", "Wi-Fi survey", "Network names, clients and signal strength, channel by channel", 10, 8.3), T("near", "Bluetooth and Zigbee listening", "Short recordings that show who talks to whom", 2.5, 4.2)], "sdr24": []}
+    for r, extra in JOBS.items():
+        scanner.meta_set(db, timeshare.jobs_key(r), dict(jobs=[dict(id="sweep", kind="sweep", title="Sweeps", about="The charts, the list of signals and short captures for the decoders", ready=True), *extra],
+                                                         bands=[dict(id=b, title=BD.BANDS[b]["label"], every=1 if b in scanner.PRIMARY or r == "rtl" else 5) for b in RECEIVERS[r]]))
+        for k in range(720):
+            t0 = int(time.time() // 120 - k) * 120; part = {j["id"]: j["usual"] * 1.2 for j in extra}; part["sweep"] = 100 - sum(part.values())
+            for j, p in part.items():
+                turn = next((q["turn_s"] for q in extra if q["id"] == j), 1.5); n = int(1.2 * p / turn + RNG.random())
+                if n: db.execute("INSERT OR REPLACE INTO rx_time VALUES (?,?,?,?,?,?)", (r, t0, j, n * turn, n, 120 / n * RNG.uniform(.9, 1.5)))
+            db.execute("INSERT OR REPLACE INTO rx_time VALUES (?,?,'round',0,?,20)", (r, t0, 6))
+
     def step(t, prev):
         decoded_rows(Quiet, t, prev)
         for b, s in SWEEP_S.items():
