@@ -149,6 +149,27 @@ def test_a_recording_that_hops_between_two_far_channels():
     assert not L.state()["half"] and L.state()["carriers"] == [5730.32, 5786.57] and tones(y, 440)[0] > .97
 
 
+def test_the_scanner_finds_the_second_channel_by_itself(tmp_path, monkeypatch):
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.bind(("127.0.0.1", 0)); s.settimeout(3); monkeypatch.setenv("AIRSCAN_AUDIO_PORT", str(s.getsockname()[1]))
+    monkeypatch.setattr(scanner, "DB_PATH", str(tmp_path / "t.db")); db = scanner.open_db(); scanner.meta_set(db, "audio", a := dict(id="hop", rx="sdr5", mhz=5731, mode="soundlink", channel=1, until=time.time() + 90))
+    far = 5786.57; l = Link(5, (5730.318, far)); song = l.song(400, cut=1.4e-3, copies=True, tuned=(5731, 5787)); hops = []; seen = []
+    class Rx:
+        caps = SimpleNamespace(features={"gapfree", "gapfree4", "gapfree_hop"}, rates={5: 4e6}, gain=(0, 83, 60), bw_max=48); gain = 60; at = None
+        def __getattr__(self, k): return lambda *v: None
+        def tune(self, f): self.at = f; seen.append(f)
+        def record(self, code, secs, sq, keep, bits, burst_us, on_frame=None, hop=None):
+            if not on_frame: return ([f[:2] for f in l.song(9, cut=1.4e-3, tuned=self.at)[1::2]] if abs(self.at - far) < 1.6 else [], {})
+            assert self.at == 5731; hops.append(hop); frames = [(*f, *([k % 2] if hop else [])) for k, f in enumerate(song) if hop or k % 2 == 0]
+            for f in frames: on_frame(*f)
+            if hop: time.sleep(3); scanner.meta_set(db, "audio", None)
+            end = time.monotonic() + 15
+            while keep() and time.monotonic() < end: time.sleep(.05)
+            assert time.monotonic() < end
+    w = SimpleNamespace(rx=Rx(), dev="sdr5", db=db, stop=False, state=lambda *a, **k: None); scanner.Worker.run_soundlink(w, a); s.close()
+    st = scanner.meta_get(db, "audio_state"); assert hops[0] is None and hops[1][0] == 5787 and abs(hops[1][1] - 4520) < 2 and len(hops) == 2
+    assert not st["half"] and abs(st["other"] - far) < .02 and st["carriers"] == [5730.32, 5786.57] and w.link_other == 5787 and seen[-1] == 5731
+
+
 def test_silence_before_the_music():
     z = np.zeros(48, int); quiet = [(int(k * LG.cycle * FS) + 1000, np.clip(np.round(np.stack([x.real, x.imag], 1) * 5), -8, 7).astype(np.int8), 0) for k in range(12) for x in [LG.burst(LG.packet(z, z, z[:16], (15, 15, 15)), k % 2, cut=596e-6)]]
     L, y = play(quiet + LG.song(60, start=int(12 * LG.cycle * FS) + 1000), 1); assert L.stat["bad_blocks"] == 0 and L.stat["packets"] > 60 and tones(y[len(y) // 3:], 440)[0] > .9

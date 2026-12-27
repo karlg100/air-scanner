@@ -10,6 +10,7 @@ channels are never on together."""
 import numpy as np
 
 MHZ, LO, HI = 5731, 5729.5, 5733.5                     # the channel pair heard so far: where to tune, and where Listen means this link
+SEEK_US = 1400                                         # as much of a burst as a whole packet can take
 BAND = (5725, 5875)                                    # other pairs can be here; Listen then tunes to the detection's own centre
 
 
@@ -182,6 +183,18 @@ def same_link(fs, tuned, frames, start):
         if n < SYMS / RATE * fs: continue
         z = np.concatenate(parts).astype(np.float32); z -= z.mean(0); got = l._burst(z[:, 0] + 1j * z[:, 1])
         if got and (got[1] == start).all(): return round(tuned + got[2] / 1e6, 3)
+    return None
+
+
+def find_other(rx, code, mhz, start, keep_going=lambda: True, first=None):
+    """Look for the link's other channel with short recordings all over the band. -> (whole MHz to tune to, the carrier) or None.
+    `first`: where it was last time. Leaves the receiver tuned elsewhere."""
+    fs = rx.caps.rates[code]; step = int(fs * .75e-6); places = [f for f in range(BAND[0] + step // 2, BAND[1] + 1, step) if abs(f - mhz) > step / 4]
+    for f in ([first] if first else []) + places:
+        if not keep_going(): return None
+        rx.tune(f); frames, _ = rx.record(code, .06, 6, keep_going, bits=4, burst_us=SEEK_US)
+        at = same_link(fs, f, frames, start)
+        if at and abs(at - mhz) > 3: return round(at), at
     return None
 
 

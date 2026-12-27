@@ -3,6 +3,8 @@
 The full narrative, with measurements and dead ends, is in [docs/history.md](docs/history.md).
 
 ## Unreleased
+- **The soundbar's speakers on two far channels.** When half of the packets are out of reach, Listen now looks for the other channel all over the band, which takes a few seconds,
+  and then follows both in turn. It needs ESP32-C5 firmware that can record on two frequencies (`RECHOP`). Tested on simulated signals only so far.
 - **The soundbar's channels no longer cancel each other.** Its two speakers get nearly the same sound upside down, so playing them together took most of the music
   out and left bass and noise. The mix now turns one of them round when they are opposite.
 - **The soundbar's bass plays right when half of its packets are out of reach.** The soundbar can send every second packet on a channel up to 56 MHz away. Listen
