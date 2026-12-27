@@ -206,13 +206,14 @@ class Reader:
 
 def samples(b):
     """A block's 456 bits -> (its kind, its samples as signed numbers on a 16-bit scale). The 12 bits after the
-    data say what is in it: the lowest four how many of 16 bits are left out at the top because the sound is quiet, 0x100 the subwoofer,
+    data say what is in it: the lowest five how many of 16 bits are left out at the top because the sound is quiet (16, silence, is assumed), 0x100 the subwoofer,
     0x800 (heard for the subwoofer only) that the numbers sit at the top of their words; what is left is the kind. A speaker's numbers get at most 8 bits
     here, and the lowest bits are dropped if that isn't enough."""
-    h = int(b[384:396] @ (1 << np.arange(11, -1, -1))); n = h & 15; w = 16 - n; sub = h & SUB; bits = b[:384].astype(int)
+    h = int(b[384:396] @ (1 << np.arange(11, -1, -1))); n = min(h & 31, 16); w = 16 - n; sub = h & SUB; bits = b[:384].astype(int)
+    if n == 16: return h & 0x7e0, np.zeros(BASS if sub else FRAMES, int)
     if sub: v = bits.reshape(-1, 24) @ (1 << np.arange(23, -1, -1)); drop = 0; v = v >> 8 + n if h & 0x800 else v
     else: v = bits.reshape(-1, 8) @ (1 << np.arange(7, -1, -1)); drop = max(0, w - 8); w -= drop
-    v = v & (1 << w) - 1; return h & 0x7f0, (v - (v >> w - 1 << w)) << drop
+    v = v & (1 << w) - 1; return h & 0x7e0, (v - (v >> w - 1 << w)) << drop
 
 
 class Resampler:
@@ -261,7 +262,7 @@ class Live:
 
     def __init__(self, fs, tuned=MHZ, out=31250):
         self.fs, self.tuned, self.out, self.learner, self.reader = fs, tuned, out, Learner(fs, tuned), None; self.idx = self.last = None; self.parts = []; self.n = self.unread = 0
-        self.stat = dict(packets=0, missed=0, bad_blocks=0, mended_bits=0, lost=0); self.channel = 0; self.level_db = None; self.channels = []; self.names = []; self.gain = self.power = self.anchor = None; self.count = 0
+        self.stat = dict(packets=0, missed=0, bad_blocks=0, mended_bits=0, lost=0); self.channel = 0; self.level_db = None; self.channels = []; self.names = []; self.gain = self.power = self.anchor = None; self.count = self.odd = 0
 
     def feed(self, idx, iq, lost=0):
         """One frame (first sample number, int8 pairs) -> the sound of the burst that ended before it, or None."""
@@ -279,6 +280,10 @@ class Live:
             if (not self.reader or self.unread < 20 or self.unread % 10 == 0) and (link := self.learner.add(t, z)): self._learned(link)
             return None
         self.unread = 0; bits, ok, mended = got; blocks = [samples(bits[456 * k:456 * k + 456]) if ok[k] else None for k in range(BLOCKS)]; cycle = self.reader.link["cycle"]
+        if self.channels and not mended and all(ok) and [b[0] for b in blocks] != [c.kind for c in self.channels]:       # an error-free packet is right about what it holds
+            self.odd += 1
+            if self.odd > 3: self.channels = []
+        else: self.odd = 0
         if not self.channels:
             self.anchor = None
             if not all(ok) or mended: return None                            # the first one has to be beyond doubt

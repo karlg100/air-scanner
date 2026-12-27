@@ -115,6 +115,14 @@ def test_numbers_of_any_size():
     a, b, c = read(x // 8, x // 90, s // 10000, (11, 14, 13), top=True); assert (a[1] == x // 8).all() and (b[1] == x // 90).all() and (c[1] == s // 10000).all() and c[0] == 0x100       # very quiet
 
 
+def test_silence_before_the_music():
+    z = np.zeros(48, int); quiet = [(int(k * LG.cycle * FS) + 1000, np.clip(np.round(np.stack([x.real, x.imag], 1) * 5), -8, 7).astype(np.int8), 0) for k in range(12) for x in [LG.burst(LG.packet(z, z, z[:16], (15, 15, 15)), k % 2, cut=596e-6)]]
+    b = LG.packet(z, z, z[:16], (15, 15, 15)) ^ LG.mask; b[[391, 456 + 391, 912 + 391]] = 1; b[[395, 456 + 395, 912 + 395]] = 0; assert not any(S.samples(b[:456])[1]) and [S.samples(q)[0] for q in b.reshape(3, 456)] == [0, 0x80, 0x100]        # 16 bits left out
+    L, y = play(quiet + LG.song(60, start=int(12 * LG.cycle * FS) + 1000), 1); assert L.stat["bad_blocks"] == 0 and L.stat["packets"] > 60 and tones(y[len(y) // 3:], 440)[0] > .9
+    L = S.Live(FS); [L.feed(*f) for f in quiet]; [setattr(c, "kind", 0x40) for c in L.channels]; y = np.concatenate([p for f in LG.song(60, start=int(12 * LG.cycle * FS) + 1000) if (p := L.feed(*f)) is not None])
+    assert [c.kind for c in L.channels] == [0, 0x80, 0x100] and L.stat["bad_blocks"] < 20                                    # misjudged at first, put right by the packets after it
+
+
 def test_a_lost_block_is_bridged():
     c = S.Channel(0, 4.52e-3, 31250); x = np.round(100 * np.sin(np.arange(480) / 12)); y = np.concatenate([c.add(None if k == 5 else x[48 * k:48 * k + 48].astype(int)) for k in range(10)]); assert np.abs(np.diff(y)).max() < 12
 
