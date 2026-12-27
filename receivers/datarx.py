@@ -26,7 +26,7 @@ def samples(rec):
     return a.view(np.complex64)
 
 
-def _listener(module, windows, rate, look_s=None, every_s=0, available=None, schedule=None):
+def _listener(module, windows, rate, look_s=None, every_s=0, available=None, schedule=None, title=None, about=""):
     """fn(rx, band, seconds, state) records, fn.decode(recordings, state) decodes in the decoder process while the receiver sweeps on."""
     def listen(rx, band, seconds, state=None):
         state = state if state is not None else {}; each = look_s or seconds; out = []
@@ -43,7 +43,7 @@ def _listener(module, windows, rate, look_s=None, every_s=0, available=None, sch
             for d in module.decode(x, fs, fc):
                 f = d.pop("freq"); out.append(dict(d, ts=t0 + float(d.pop("t", 0)), freq_mhz=round(float(f), 5)))
         return out
-    listen.decode = decode; listen.every_s = every_s
+    listen.decode = decode; listen.every_s = every_s; listen.title, listen.about = title, about
     if available: listen.available = available
     if schedule: listen.schedule = schedule
     return listen
@@ -58,12 +58,12 @@ def balloons_up(now=None):
 LORA = [f for other in (903.3, 913.8, 911.4, 919.8, 909.0, 904.9, 915.5, 924.1, 926.0, 927.1) for f in (906.6, other)]
 
 LISTENERS = [
-    ("ham2m", "APRS", _listener(aprs, [144.34], 250e3)),
-    ("sonde", "RS41", _listener(sonde, [401.1, 403.0, 404.9], 2.4e6, LOOK_S, every_s=600, available=balloons_up)),
-    ("pager", "pagers", _listener(pager, [929.95, 931.05], 2.4e6, LOOK_S, every_s=1800)),
-    ("ism915", "LoRa", _listener(lora, LORA, 2.4e6, 5.0, every_s=180, available=fast)),
-    ("marine", "AIS", _listener(ais, [162.0], 250e3, every_s=600)),
-    ("airband", "ACARS", _listener(acars, [130.6], 2.4e6, LOOK_S, schedule=("acars_s", "acars_every_s"))),
+    ("ham2m", "APRS", _listener(aprs, [144.34], 250e3, title="Amateur radio positions, 2 m", about="APRS: vehicles, weather stations, messages")),
+    ("sonde", "RS41", _listener(sonde, [401.1, 403.0, 404.9], 2.4e6, LOOK_S, every_s=600, available=balloons_up, title="Weather balloons", about="Radiosondes near 403 MHz, around launch times")),
+    ("pager", "pagers", _listener(pager, [929.95, 931.05], 2.4e6, LOOK_S, every_s=1800, title="Pagers", about="Hospital, restaurant and service pages at 929 to 932 MHz")),
+    ("ism915", "LoRa", _listener(lora, LORA, 2.4e6, 5.0, every_s=180, available=fast, title="LoRa, 915 MHz", about="Meshtastic and LoRaWAN nodes")),
+    ("marine", "AIS", _listener(ais, [162.0], 250e3, every_s=600, title="Ships", about="AIS at 162 MHz: position, name, course")),
+    ("airband", "ACARS", _listener(acars, [130.6], 2.4e6, LOOK_S, schedule=("acars_s", "acars_every_s"), title="Airliner text messages", about="ACARS near 131 MHz")),
 ]
 
 

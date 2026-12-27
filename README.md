@@ -113,7 +113,7 @@ The server runs two ways:
 | Listening and pictures | `list_media`, `play_on_pi_speaker`, `stop_audio`, `list_pictures`, `get_picture`, `list_recordings`, `schedule_recording`, `delete_recording` |
 | Police & Fire | `find_safety_agencies`, `watch_safety_agency`, `list_safety_channels`, `follow_safety_channels` |
 | Notes | `list_events`, `add_event`, `delete_event` |
-| Control | `configure_receiver`, `assign_band`, `add_scan_range` / `delete_scan_range` (your own bands), `hardware_action`, `quiet_pi_radio`, `label_network` |
+| Control | `configure_receiver`, `set_scan_time`, `assign_band`, `add_scan_range` / `delete_scan_range` (your own bands), `hardware_action`, `quiet_pi_radio`, `label_network` |
 
 Tools that change something are marked that way in their metadata, so clients can ask you before running them.
 Flashing firmware also needs an explicit `confirm`. The full list is in [docs/mcp.md](docs/mcp.md).

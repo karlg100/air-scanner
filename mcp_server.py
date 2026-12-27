@@ -551,6 +551,23 @@ def t_config(a):
     return api("POST", "/api/hw/config", body=dict(device=a["device"], key=a["key"], value=a["value"]))
 
 
+@tool("get_scan_time", "How receivers divide their time", "For each receiver: the jobs it divides its time over (sweeps, listening for sensors, aircraft, radio "
+      "stations, surveys...), each one's share in percent, whether shares are set (on) or it runs by its own clocks, and what each job really got in the last "
+      "hour: percent, seconds between turns, longest wait.", dict(), [])
+def t_time(a):
+    return api("GET", "/api/time")
+
+
+@tool("set_scan_time", "Divide a receiver's time", "Give jobs of a receiver a share of its time, in percent (job ids from get_scan_time, e.g. {\"listen:ism315:rtl_433\": 30}). "
+      "Jobs you leave out divide the rest in the proportion they had. Works at once and stays after a restart. on=false goes back to the receiver's own clocks and keeps the numbers.",
+      dict(receiver=dict(type="string"), shares=dict(type="object", description="{job id: percent}; 0 stops a job; sweeps need at least 5"),
+           turns=dict(type="object", description="{job id: seconds per turn, 3-30}, for listening jobs"),
+           sweep_every=dict(type="object", description="{band: sweep it every N rounds}"), on=dict(type="boolean")),
+      ["receiver"], read_only=False, idempotent=True)
+def t_time_set(a):
+    return api("POST", "/api/time", body={k: v for k, v in dict(rx=a["receiver"], shares=a.get("shares"), turns=a.get("turns"), every=a.get("sweep_every"), on=a.get("on", True)).items() if v is not None})
+
+
 @tool("assign_band", "Assign a band", "Give a band to a receiver (it moves from the receiver that had it), or stop a receiver sweeping it.",
       dict(device=dict(type="string"), band=BAND, on=dict(type="boolean", description="true: sweep it here; false: stop")),
       ["device", "band", "on"], read_only=False, idempotent=True)

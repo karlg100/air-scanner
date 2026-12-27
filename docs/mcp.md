@@ -124,6 +124,8 @@ can see when each was last used and revoke one without touching the others.
 | `capture_iq` | Capture and analyse I/Q on a range; waits for the result. `gapfree`: seconds on end without a break (ESP32-C5), with exact burst times | yes |
 | `get_video_still` | One black-and-white picture of an analog video signal at 2.4 or 5 GHz, or why there is none | yes |
 | `configure_receiver` | Any receiver setting, on/off, bands; the Bluetooth scan on/off | yes |
+| `get_scan_time` | How each receiver divides its time: its jobs, their shares, and what they got in the last hour | |
+| `set_scan_time` | Give jobs a share of a receiver's time, set the length of turns and how often each band is swept, or go back to automatic | yes |
 | `assign_band` | Move a band to a receiver, or stop sweeping it | yes |
 | `hardware_action` | Identify, flash (needs `confirm`), reset, restart, USB power-cycle, ignore, plugin actions | yes |
 | `quiet_pi_radio` | The Pi's Wi-Fi and Bluetooth off for a while, or back on | yes |

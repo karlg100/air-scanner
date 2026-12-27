@@ -85,6 +85,7 @@ hardware card and the touchscreen.
 | `iq_plan(lo, hi)` | LO, rate and filter for a **Capture I/Q** selection |
 | `focus_plan(lo, hi)` | Fine-resolution sweep of a focus range |
 | `jobs()` | On-device extras run between sweeps: `[fn(ctx) -> (tag, replaces_raw) or None]` |
+| `tasks(bands)` | Those extras that can have a share of the receiver's time: `[dict(id, title, about, run, turn_s, every_s, ready)]`. While `ctx.scheduled` is set, `jobs()` leaves them out |
 | `stream(fc, rate, seconds, chunk)` | Continuous I/Q for listeners: yields `(samples, raw_int16 or None)`. The default strings captures together; override it if the device can stream (the RTL-SDR plugin does). |
 | `record(rate, seconds, squelch_db, keep_going, max_samples, bits, burst_us, on_frame)` | Optional, with `"gapfree"` in `caps.features`: a recording without gaps that leaves the silence out, for **Record without gaps** (`iqrec.py`). `bits=4` and `burst_us` only with `"gapfree4"` |
 | `status()` | Extra `[label, value]` rows for the hardware card |
@@ -191,6 +192,7 @@ Optional attributes of the function:
 | Attribute | Effect |
 | --- | --- |
 | `fn.schedule = ("air_s", "air_every_s")` | Its own clock instead of a turn in the shared rotation. Names two receiver settings: seconds per turn, and seconds between turns. 0 or missing turns it off. Checked between bands; it gives way to anyone who wants the receiver. |
+| `fn.title`, `fn.about` | What it is called and what it brings in, for the Scan time dialog; `fn.titles = {band: (title, about)}` where one function serves several bands |
 | `fn.every(db, usual)` | Seconds until the next turn, in place of the second setting: lightning listens more often during a storm. |
 | `fn.store(db, device, band, decodes, source)` | Keeps the decodes itself, in place of the usual rows in `decodes`. |
 | `fn.gain = "own"` | It sets the gain itself. Otherwise the receiver's `listen_gain` is used. The sweep gain is restored either way. |

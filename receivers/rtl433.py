@@ -211,6 +211,9 @@ def store(db, device, band, decodes, source="rtl_433"):
 
 
 listen.available = available
+listen.titles = {"ism433": ("433 MHz sensors", "Weather stations, doorbells, remotes, some tires"), "ism868": ("868 MHz sensors", "European sensors and alarms"),
+                 "ism915": ("915 MHz sensors and meters", "Power and water meters, sensors"), "ism315": ("315 MHz tires and remotes", "Tire pressure sensors of cars, garage remotes"),
+                 "sec345": ("345 MHz security sensors", "Door, window and motion sensors")}
 
 
 def register(api):

@@ -62,7 +62,7 @@ The worker knows nothing about the hardware; everything goes through the `Receiv
    - Captures rotate round-robin across the assigned bands: BLE/Wi-Fi/802.15.4 at 2.4 GHz, busy channels first at 5 GHz,
      DECT, n41 slices, and burst inventory plus plugin decoders anywhere else.
    - Captures are skipped while the decoder has work pending.
-8. **Listeners** (`receivers.LISTENERS`, e.g. rtl_433 on the ISM bands): `listen_s` seconds of continuous I/Q every
+8. **Listeners** (`receivers8. **Listeners** (`receivers.LISTENERS`, e.g. rtl_433 on the ISM bands): `listen_s` seconds of continuous I/Q every
    `listen_every_s`, one assigned band per turn; decodes go to the `decodes` table.
 9. At least `AIRSCAN_MIN_CYCLE_S` (2 s) per cycle, so a fast receiver doesn't flood the database.
 
@@ -71,6 +71,9 @@ The worker knows nothing about the hardware; everything goes through the `Receiv
   fresh one.
 - A receiver that drops off USB for 60 s gets a USB power-cycle from the supervisor. Never while another receiver is
   working (the Pi 3's USB power is ganged), and at most 3 tries.
+
+With **time shares** set for the receiver (`meta.time_shares`, `timeshare.py`), steps 5 to 8 don't run in a fixed order. Each pass runs one job, the one furthest behind its share: one band of the round of sweeps (extras
+and raw captures follow the last one), one listener's turn, or one of the receiver's `tasks()`. Either way the worker writes its jobs to `meta["time_jobs:<id>"]` and the time each took to `rx_time`.
 
 ## File map
 
@@ -88,6 +91,7 @@ The worker knows nothing about the hardware; everything goes through the `Receiv
 | `espsdr.py` | (used by the esp_sdr plugin) ESP-SDR serial client: SYNC/INFO/CAPS, `cmd`, `cap16` (raw I/Q with CRC), `spec_run` (on-chip FFT, mirror-corrected). |
 | `bands.py` | The single definition of bands (built in, and those plugins add), the receiver table (`load_receivers` from what the supervisor found), support, default assignment, plans and the focus-mode owner. |
 | `modem.py` | Host side of the C5 modem layer: `survey`, `zsurvey`, `capsniff`; parsing; `label_bursts` (matches I/Q bursts to decoded frames); `z_networks` (802.15.4 PANs). |
+| `timeshare.py` | How a receiver's time is divided: which job is next, the record of what each got, the shares set on the page |
 | `air24.py`, `nearby.py` | Bluetooth and 802.15.4 from raw samples, and the one list of devices nearby made from that, the Bluetooth chip and the 802.15.4 radio ([decoded.md](decoded.md)). |
 | `iqrec.py` | Recordings without gaps: joins the stretches of signal, finds the kinds of burst and their periods, hands samples of them to `iqanalyse.py`, writes the SigMF file. |
 | `videostill.py` | One still picture from analog video: a quarter second of FM video with gaps, laid together by its line and field sync. |
@@ -136,6 +140,7 @@ The worker knows nothing about the hardware; everything goes through the `Receiv
 | `rawcap(ts, kind, target, freq, result)` | decoder worker | Raw-capture decode results (JSON) |
 | `modem_survey(ts, channel, dwell_ms, result, device)` | scanner | Wi-Fi survey per channel (BSSs, addresses, totals, noise floor) |
 | `modem_zsurvey(ts, channel, result, device)` | scanner | 802.15.4 survey per channel (energy detect, frames) |
+| `rx_time(rx, t0, job, secs, turns, gap)` | scanner | What a receiver's time went to, per job and 2 minutes, kept a day; `gap`: the longest wait before a turn |
 | `modem_label(ts, channel, result, device)` | decoder worker | Labelled CAPSNIFF results |
 | `pi_link(ts, state, freq, channel, …)` | supervisor | Changes in the Pi's own Wi-Fi link |
 | `net_labels(kind, key, owner, name, updated)` | web | Your labels: kind `bssid` or `ssid`; owner `mine` / `neighbour` / NULL (automatic); a name |
