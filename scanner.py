@@ -41,6 +41,7 @@ PRIMARY = ("wifi", "wifi5")                                          # swept eve
 FOCUS_CODE = 900
 IQ_DIR = os.path.join(os.path.dirname(DB_PATH), "iqdwell")
 IMG_DIR = os.path.join(os.path.dirname(DB_PATH), "images")         # decoded pictures (fax, SSTV, satellite)
+CALL_DIR = os.path.join(os.path.dirname(DB_PATH), "calls")         # recorded walkie-talkie conversations
 BB_DIR = os.path.join(os.path.dirname(DB_PATH), "baseband")        # raw I/Q recordings (satellite passes)
 BB_KEEP = int(os.environ.get("AIRSCAN_BASEBAND_KEEP", "3"))        # recordings kept (they're ~450 MB per pass)
 IQ_KEEP = 40                    # captures made on the web page
@@ -691,39 +692,41 @@ class Worker:
             log.info("audio: stopped after %.0f s", n_out / audio.FS_AUDIO)
 
     def run_follow(self, a):
-        """Follow the picked police/fire/EMS channels (follow.py): sound to the browser and/or the speaker, calls to ps_call."""
-        import channels, digital, follow, socket
+        """Follow the picked police/fire/EMS channels or the walkie-talkie channels (follow.py): sound to the browser and/or the
+        speaker, calls to that source's log and, for walkie-talkies, to WAV files."""
+        import channels, digital, follow, socket, walkies
+        src = walkies.Source(CALL_DIR, a.get("record", True), a.get("only")) if a.get("what") == "walkies" else channels.Source()
         sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); dst = ("127.0.0.1", int(os.environ.get("AIRSCAN_AUDIO_PORT", "8091")))
         head = b"ASA1" + str(a["id"]).encode()[:16].ljust(16); play = pi_speaker() if a.get("pi") else None
         can = lambda f: any(lo <= f <= hi for lo, hi in self.rx.caps.ranges)
-        channels.table(self.db); self.db.commit()
-        box = dict(rows=channels.selected(self.db), n=0); self.db.commit(); done = []
-        st = dict(id=a["id"], rx=self.dev, mode="follow", state="scanning", pi=bool(play), started=time.time(), calls=0)
+        src.load(self.db); self.db.commit(); box = dict(n=0); done = []
+        st = dict(id=a["id"], rx=self.dev, mode="follow", what=a.get("what"), state="scanning", pi=bool(play), started=time.time(), calls=0)
         def tick(c):                                       # on the watch's thread and connection: store calls, pick up changed channels
-            while done: channels.call_add(c, done[0]); c.commit(); done.pop(0)
+            while done: src.add(c, done[0]); c.commit(); done.pop(0)
             box["n"] += 1
-            if box["n"] % 3 == 0: box["rows"] = channels.selected(c); c.commit()
+            if box["n"] % 3 == 0: src.load(c); c.commit()
         def on_audio(pcm):
             nonlocal play
-            b = pcm.tobytes()
+            src.audio(pcm); b = pcm.tobytes()
             for i in range(0, len(b), 8192): sock.sendto(head + b[i:i + 8192], dst)
             if play:
                 try: play.stdin.write(b); play.stdin.flush()
                 except (BrokenPipeError, OSError): play = None
         def on_call(k):
-            done.append(k); st["calls"] += 1; st["last_call"] = dict(k, name=channels.who(box["rows"], k["mhz"], k["tone"], k.get("info")),
-                                                          text=digital.describe(k["kind"], k["info"]) if k.get("info") else None)
+            src.ended(k)
+            if k.get("error"): log.warning("follow: %s", k["error"])
+            done.append(k); st["calls"] += 1; st["last_call"] = dict(k, text=digital.describe(k["kind"], k["info"]) if k.get("info") else None)
         def on_state(**k):
-            if k.get("mhz") and (k.get("tone") or k.get("info")): k["name"] = channels.who(box["rows"], k["mhz"], k["tone"], k.get("info"))
+            if k.get("mhz") and (k.get("tone") or k.get("info")): k["name"] = src.name(k["mhz"], k["tone"], k.get("info"))
             st.update(k, ts=time.time())
         watch = SessionWatch(self, a, st, tick=tick)
-        self.state("listening", info="following police & fire channels"); log.info("follow: started on %s", self.dev)
+        self.state("listening", info=f"following {src.what}"); log.info("follow: %s, started on %s", src.what, self.dev)
         try:
-            follow.Follower(self.rx, lambda: channels.follow_list(box["rows"], can), on_audio, on_call, on_state,
-                            stop=lambda: self.stop or watch.ended, skip=lambda: watch.now.get("skip")).run()
+            follow.Follower(self.rx, lambda: src.chans(can), on_audio, on_call, on_state,
+                            stop=lambda: self.stop or watch.ended, skip=lambda: watch.now.get("skip"), on_drop=src.drop, **src.options).run()
         finally:
             watch.close(); sock.close()
-            for k in done: channels.call_add(self.db, k)    # a call cut short by Stop ends after the watch has
+            for k in done: src.add(self.db, k)    # a call cut short by Stop ends after the watch has
             self.db.commit()
             if play:
                 try: play.stdin.close(); play.wait(timeout=3)

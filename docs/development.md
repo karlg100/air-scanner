@@ -60,6 +60,7 @@ The tests need the packages in `requirements.txt`, a C compiler for the fake lib
 | `test_catalogue.py` | the band catalogue, 902–928 MHz detectors, the rtl_433 rotation |
 | `test_channels.py` | Police & Fire: the FCC list builder, finding agencies, ranges, activity (all data invented) |
 | `test_follow.py` | follow mode against a simulated band: voices with tones, a digital channel, noise |
+| `test_walkies.py` | walkie-talkie channels, CTCSS and DCS codes, scanning by code, recordings and their limits, the page's requests |
 | `test_timeshare.py` | time shares: every job gets its part, no catching up, the record of what was done, the settings, the scanner following them |
 | `test_audio.py`, `test_imaging.py` | demodulators, weather fax and SSTV from synthetic signals |
 | `test_decoded.py` | decoded data: storing, grouping, history, and the names it gives signals |

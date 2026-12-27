@@ -659,6 +659,29 @@ def t_follow(a):
     return api("POST", "/api/audio/start", body=dict(mode="follow", minutes=a.get("minutes") or 60, pi=pi, quiet=not pi))
 
 
+@tool("list_walkie_talkies", "Walkie-talkie conversations", "Conversations heard on handheld radios' channels (FRS/GMRS, MURS, business handhelds and your own), newest first: "
+      "channel, start, length, privacy code (CTCSS tone or DCS number, which tells groups on one channel apart), whether someone spoke and whether it was "
+      "recorded. Also which channels are scanned, and a running scan. They're only heard while scan_walkie_talkies or the page's Scan runs. "
+      "The recordings are played on the web page; there is no transcript.",
+      dict(limit=dict(type="number", description="1-500, default 50"), mhz=dict(type="number", description="Only this frequency")), [])
+def t_walkies(a):
+    r = api("GET", "/api/walkies", {k: v for k, v in dict(limit=int(a.get("limit") or 50), mhz=a.get("mhz")).items() if v is not None})
+    return dict(following=r["following"], recording=r["settings"]["record"], groups=[{k: g[k] for k in ("key", "title", "on")} for g in r["groups"]],
+                channels=[dict({k: c[k] for k in ("mhz", "title", "receiver")}, left_out=c["muted"], only_codes=c["codes"], codes_heard=c["heard_codes"], times_heard=c["n"], last_heard=iso(c["last"]) if c["last"] else None) for c in r["channels"] if c["on"]],
+                conversations=[dict({k: c[k] for k in ("mhz", "name", "secs", "code", "kind", "voice", "played", "text")}, at=iso(c["start"]), recorded=bool(c["file"])) for c in r["calls"]])
+
+
+@tool("scan_walkie_talkies", "Scan the walkie-talkie channels", "Keep the dongle on the walkie-talkie channels and stop on whoever talks. Conversations are logged and, unless "
+      "record is false, recorded on the scanner (see list_walkie_talkies). output 'pi_speaker' also plays them at the Pi. The receiver's other bands pause until it ends or "
+      "stop_audio is called. With mhz it stays on that one channel, and with code plays and records only radios using that privacy code.",
+      dict(minutes=dict(type="number", description="1-1440, default 60"), output=dict(type="string", enum=["silent", "pi_speaker"]), record=dict(type="boolean"),
+           mhz=dict(type="number", description="Only this channel"), code=dict(type="string", description="With mhz: a CTCSS tone such as 67.0, or a DCS code such as DCS 023")), [],
+      read_only=False, idempotent=False)
+def t_scan_walkies(a):
+    pi = a.get("output") == "pi_speaker"
+    return api("POST", "/api/audio/start", body=dict(mode="follow", what="walkies", minutes=a.get("minutes") or 60, pi=pi, quiet=not pi, record=a.get("record"), mhz=a.get("mhz"), code=a.get("code")))
+
+
 @tool("find_safety_agencies", "Police, fire and EMS agencies nearby", "Agencies licensed near the location set on the Police & Fire page (US, "
       "from FCC licences), nearest first, with their channels and which are already watched. Add one with watch_safety_agency.",
       dict(search=dict(type="string", description="Part of an agency or town name, or a frequency"),

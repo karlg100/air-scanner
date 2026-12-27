@@ -348,3 +348,19 @@ def tones_heard(c):
     out = {}
     for f, t, n in c.execute("SELECT mhz, tone, COUNT(*) FROM ps_call WHERE tone IS NOT NULL GROUP BY mhz, tone ORDER BY COUNT(*) DESC"): out.setdefault(f, []).append([t, n])
     return out
+
+
+class Source:
+    """What follow mode scans and where its calls go (scanner.run_follow): the picked channels here, walkies.Source for walkie-talkies."""
+    what = "police & fire channels"; options = {}
+
+    def __init__(self): self.rows = []
+    def load(self, c): self.rows = selected(c)
+    def chans(self, can): return follow_list(self.rows, can)
+    def name(self, mhz, tone=None, info=None): return who(self.rows, mhz, tone, info)
+    def audio(self, pcm): pass
+
+    def drop(self): pass
+    def ended(self, k): k["name"] = self.name(k["mhz"], k["tone"], k.get("info"))
+
+    def add(self, c, k): call_add(c, k)

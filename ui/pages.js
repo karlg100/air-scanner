@@ -297,14 +297,14 @@ $("#s-fol").addEventListener("click", async e => {
     await loadSafety();
   } catch(err) { b.disabled = false; const m = $("#s-folmsg"); if (m) { m.textContent = err.message; m.classList.add("bad"); } }
 });
-async function followStart(o){
+async function followStart(o, what, more){
   if (o === "here") soundOn(); else soundOff();
   await listenStop(false);
   let s;
-  try { s = await postJSON("/api/audio/start", {mode: "follow", pi: o === "pi", quiet: o.startsWith("log"), minutes: o === "log8" ? 480 : 60}); }
+  try { s = await postJSON("/api/audio/start", {...more, mode: "follow", what, pi: o === "pi", quiet: o.startsWith("log"), minutes: o === "log8" ? 480 : 60}); }
   catch(e) { soundOff(); throw e; }
   if (o !== "here") { P.sess = null; $("#pbar").hidden = true; return; }
-  P.sess = s; $("#pbar").hidden = false; $("#p-what").textContent = "Police & Fire"; $("#p-sub").textContent = "starting…";
+  P.sess = s; $("#pbar").hidden = false; $("#p-what").textContent = s.label; $("#p-sub").textContent = "starting…";
   P.poll = setInterval(listenPoll, 1000);
   playStream(s).catch(e => { if (e.name !== "AbortError") $("#p-sub").textContent = "stopped: " + e.message; });
 }

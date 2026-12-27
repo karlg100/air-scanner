@@ -185,6 +185,24 @@ comes on the air, waits 2.5 s for a reply, and moves on. Play it in this browser
 Outside the US, or for anything missing, use **Add your own**: a frequency and a name, or a CSV file with a frequency column
 (exports from scanner and radio programs work; name, tag, mode and tone columns are used when present).
 
+### Walkies page
+**Walkies** is for handheld radios. **▶ Scan** checks their channels several times a second, stops on one where someone talks, waits 2.5 s for the
+answer, and moves on. Play it in this browser or on the Pi, or let it run without sound for 1 or 8 hours and read the list afterwards.
+
+- **Channels:** FRS/GMRS 1 to 22, the inputs of GMRS repeaters, MURS, and the frequencies business handhelds come with. Amateur calling channels and
+  European PMR446 can be switched on. Tap a channel to leave it out; add your own at the bottom.
+- **Recordings:** each conversation is saved as a WAV file, answers included. **Play**, **Save** or delete it in the list. They stay on the scanner for 30
+  days, up to 500 MB. Untick **Record conversations** to keep only the list.
+- **Privacy codes:** radios can send a low tone (CTCSS) or a repeating number (DCS) under the speech, and stay silent for others. It hides nothing. The list
+  shows each conversation's code. **Only this code** stays on that channel and plays only radios using it, from their first words. **Use this code in scans** makes scans do the same on
+  that channel; several codes can be chosen. Conversations with other codes are listed, but not played or recorded.
+- **Code numbers:** 1 to 38 are the same tones on most radios. From 39 on, makers number the DCS codes differently, and some radios send them inverted, which reads as another DCS
+  number. Scan with any code first, and pick yours from the ones heard.
+- **Left alone:** a channel that is busy without speech (interference, a held button) is left for half a minute, then longer. Short tones and data are listed, not recorded.
+- **Not heard:** the first instant of a conversation, two at once, radios that hop between frequencies (900 MHz ones), encrypted ones, and CB in scans (use **Listen** in AM). DMR
+  is listed without sound.
+- The receiver does nothing else meanwhile. Handhelds are weak, so the antenna and its height decide how far you hear.
+
 ### Pictures: weather fax, SSTV and weather satellites
 
 Some stations send pictures. Everything received is on the **Pictures** page, stills from analog video too. **What can be received here** says for
