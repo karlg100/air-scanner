@@ -174,6 +174,7 @@ def test_the_web_page_picks_the_right_receiver(tmp_path, monkeypatch):
     monkeypatch.setattr(web, "_audio_request", lambda req, force=False: got.update(req))
     c = sqlite3.connect(tmp_path / "w.db"); c.execute("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT)"); c.commit(); monkeypatch.setattr(web, "db", lambda: sqlite3.connect(tmp_path / "w.db"))
     assert [web.audio_ranges(R[k]) for k in "ab"] == [[[24, 6000]], [[S.LO, S.HI]]] and web.audio_ranges(dict(rx=[(1850, 2850)], features=["gapfree4"])) == []
+    assert [web.audio_ranges(R[k], link=True) for k in "ab"] == [[], [[5725, 5875]]]             # a recognised link can be anywhere in the band
     assert web.audio_receivers(5731) == ["b"] and web.audio_receivers(5800) == ["a"]
     r = web.audio_start(dict(mhz=5730.35, mode="auto")); assert r["rx"] == "b" and got["mode"] == "soundlink" and got["mhz"] == 5731 and r["label"] == "Soundbar link" and json.dumps(got)
     assert r["channel"] == 0 and web.audio_start(dict(mhz=5790, mode="soundlink", channel=2))["mhz"] == 5790 and got["channel"] == 2

@@ -645,10 +645,11 @@ def _audio_meta(c=None):
     return req, st
 
 
-def audio_ranges(R):
+def audio_ranges(R, link=False):
     """Where a receiver can play sound: [[lo, hi]...]. All it tunes if it streams continuous I/Q (host-spectrum receivers: RTL-SDR...);
-    only a soundbar's wireless link if it records without gaps (an ESP32-C5)."""
+    only a soundbar's wireless link if it records without gaps (an ESP32-C5). link: where it can play such a link that was recognised."""
     import soundlink
+    if link: return [[max(a, soundlink.BAND[0]), min(b, soundlink.BAND[1])] for a, b in R.get("rx", []) if a < soundlink.BAND[1] and b > soundlink.BAND[0]] if "gapfree4" in (R.get("features") or []) else []
     if R.get("spectrum") == "host": return [list(r) for r in R.get("rx", [])]
     lo, hi = soundlink.LO, soundlink.HI
     return [[lo, hi]] if "gapfree4" in (R.get("features") or []) and any(a <= lo and hi <= b for a, b in R.get("rx", [])) else []
@@ -903,8 +904,9 @@ def media_page():
     _load_rx(m)
     assign = BD.read_assign(m); now = time.time()
     plays = {d: r for d, R in BD.RECEIVERS.items() if (r := audio_ranges(R))}
-    def tuners(lo, hi):
-        return [d for d, r in plays.items() if any(a <= lo and hi <= b for a, b in r)]
+    links = {d: r for d, R in BD.RECEIVERS.items() if (r := audio_ranges(R, link=True))}
+    def tuners(lo, hi, mode=None):
+        return [d for d, r in (links if mode == "soundlink" else plays).items() if any(a <= lo and hi <= b for a, b in r)]
     def bands_over(lo, hi):
         return [k for k, B in BD.BANDS.items() if B["f_lo"] <= lo and hi <= B["f_hi"] and k not in ("survey", "hfsurvey")]
     c = db()
@@ -914,7 +916,7 @@ def media_page():
         e = min((e for e in names if abs(e["freq"] - f) < 0.03), key=lambda e: abs(e["freq"] - f), default=None)
         return e and dict(title=e["title"], line=e["line"], line_ts=e["line_ts"])
     heard = [dict(type=t, mode=mo, decoder=de, mhz=f, band=b, label=l, first=a, last=z, times=n, peak_db=p,
-                  live=z > now - 400, receivers=tuners(f, f), station=near(f)) for t, mo, de, f, b, l, a, z, n, p in seen]
+                  live=z > now - 400, receivers=tuners(f, f, mo), station=near(f)) for t, mo, de, f, b, l, a, z, n, p in seen]
     keep = []                                                 # one FM station, however its centre was measured: the frequency it was seen on most
     for h in sorted(heard, key=lambda h: -h["times"]):
         k = next((k for k in keep if h["mode"] == "wfm" and k["mode"] == "wfm" and abs(k["mhz"] - h["mhz"]) < 0.15
