@@ -73,6 +73,7 @@ FAX = [("NMF Boston", f) for f in (4235, 6340.5, 9110, 12750)] + \
 
 # What a detection must look like to carry audio: these classifier kinds, and no wider than this (MHz)
 KINDS = {"known", "cw", "unknown_burst", "tv"}
+MAX_SOUNDLINK = 8.0            # MHz: the soundbar's two channels look 3 to 5 MHz wide in the sweeps, depending on its level
 MAX_W = {"audio": 0.4, "pictures": 0.3, "video": 10.0}
 MIN_ANALOG_VIDEO = 1.5         # MHz: FM video spreads over many MHz, so a thin steady line at 5.8 GHz is a carrier or interference
 
@@ -106,9 +107,9 @@ def lookup(mhz, width=0.0):
         return dict(type="pictures", mode="usb", decoder="wefax", mhz=round((f - 1.9) / 1000, 6), label=f"Weather fax {st} {f:g} kHz",
                     what="Weather charts by radio fax", playable=True)
     for lo, hi, typ, mode, label, grid, what in RANGES:
-        if not (lo <= mhz <= hi) or width > (4 if mode == "soundlink" else MAX_W[typ]): continue
+        if not (lo <= mhz <= hi) or width > (MAX_SOUNDLINK if mode == "soundlink" else MAX_W[typ]): continue
         mode, _, dec = mode.partition("/")
-        f = _snap(mhz, grid)
+        f = 5731 if mode == "soundlink" else _snap(mhz, grid)                                # both its channels at once
         if typ == "audio" and mode == "wfm" and abs(f - mhz) > 0.04: f = _snap(mhz, 0.05)    # EU 50 kHz raster
         return dict(type=typ, mode=mode or None, decoder=dec or None, mhz=f, label=_fill(label, f), what=what,
                     playable=typ != "video")
@@ -118,10 +119,10 @@ def lookup(mhz, width=0.0):
 def tag(dets, band=None):
     """Add `media` to detections that sit where audio, pictures or video are carried."""
     for d in dets:
-        if d.get("kind") not in KINDS | {"learned"}: continue
+        if d.get("kind") not in KINDS | {"learned", "wideband"}: continue
         m = lookup(d.get("center", (d["lo"] + d["hi"]) / 2), d["hi"] - d["lo"])
+        if d["kind"] in ("learned", "wideband") and m and m["mode"] != "soundlink": continue
         if m and m["type"] == "video" and m["mhz"] > 5000 and d["hi"] - d["lo"] < MIN_ANALOG_VIDEO: continue
-        if d["kind"] == "learned" and m and m["mode"] != "soundlink": continue
         if m and m["mode"] == "wfm" and "carrier" in d.get("label", ""): continue          # a bare carrier in the FM band is no station
         if m: d["media"] = m
     return dets

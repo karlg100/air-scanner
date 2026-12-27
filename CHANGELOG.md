@@ -3,6 +3,8 @@
 The full narrative, with measurements and dead ends, is in [docs/history.md](docs/history.md).
 
 ## Unreleased
+- **The soundbar's link has its Listen button.** The sweeps show the link a little wider than the page expected, so its detection had no button. It now
+  has one however the link is named, and so do the Media page, a selected range and a clicked frequency there.
 - **A still picture from analog video.** Click a video signal at 2.4 or 5.8 GHz, or drag across it, and choose **Try for a picture**. An
   ESP32-C5 records a quarter second, and the scanner puts the video fields in it together into one black-and-white picture (NTSC or PAL). For analog
   drones and wireless cameras; digital video can't be shown. Over MCP: `get_video_still`. Tested on simulated cameras so far, not on a real one.

@@ -2,6 +2,7 @@
 // hears there, and the same bands as a list, lowest frequency first.
 let BCAT = null, OV = null;                                  // /api/bands and /api/overview
 const rxList = () => BCAT ? BCAT.receivers : [];
+const canListen = f => rxList().some(r => r.plays.some(q => q[0] <= f && f <= q[1]));   // a receiver here can play sound at this frequency
 const antProfile = v => BCAT && BCAT.antennas.find(a => a.value === v);
 const FIT_C = {good: "#22a55b", usable: "#e0a100", poor: "#dc4a4a"}, FIT_T = {good: "suits it", usable: "usable", poor: "poor"};
 const ZONES = [["HF", .1, 30, "Shortwave"], ["VHF", 30, 300, "FM, aircraft, marine"], ["UHF", 300, 3000, "Sensors, TV, phones, Wi-Fi"], ["SHF", 3000, 6500, "5 GHz Wi-Fi"]];

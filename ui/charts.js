@@ -525,7 +525,7 @@ new ResizeObserver(() => { layout(); settle(300); }).observe($("#plot"));
 function showSel(){
   const bar = $("#selbar"), a = Math.min(SEL.a, SEL.b), b = Math.max(SEL.a, SEL.b), scan = bar.querySelector('[data-a="scan"]'); bar.hidden = false;
   scan.disabled = b - a > 300 || b - a < .5; scan.title = scan.disabled ? "A focus scan covers 0.5 to 300 MHz" : "Sweep only this range, more finely; every other band pauses";
-  const r = rxList().filter(x => x.streams && x.ranges.some(q => q[0] <= a && b <= q[1])); bar.querySelector('[data-a="listen"]').hidden = !r.length;
+  bar.querySelector('[data-a="listen"]').hidden = !canListen((a + b) / 2);
   bar.querySelector('[data-a="rec"]').hidden = b - a > 9 || !rxList().some(x => x.gapfree && x.ranges.some(q => q[0] <= a && b <= q[1]));
   bar.querySelector('[data-a="still"]').hidden = b - a > 40 || !canStill((a + b) / 2);
   bar.style.left = clamp((X(a) + X(b)) / 2 - bar.offsetWidth / 2, 4, G.w - bar.offsetWidth - 4) + "px"; bar.style.top = G.wy0 + 10 + "px";
