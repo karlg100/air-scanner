@@ -30,7 +30,8 @@ before it. Only its first 64 bits could differ between soundbars. They follow fr
 give 108 equations for the 64 unknowns, and the 44 left over prove that it is such a packet.
 
 **Blocks.** 384 bits of data, 12 of header, 24 not known (probably another checksum), and 36 check bits: a shortened BCH code (511, 475) over x⁹ + x⁴ + 1 that mends
-up to 4 wrong bits. The lowest four header bits, *n*, say how many of 16 bits are left out at the top because the sound is quiet. Numbers are signed.
+up to 4 wrong bits. The lowest four header bits, *n*, say how many of 16 bits are left out at the top because the sound is quiet. Numbers are signed. In complete silence *n* seems to reach 16,
+with the next header bit; that is assumed, not yet recorded.
 
 | Block | Header, after unscrambling | Content |
 |---|---|---|
