@@ -3,6 +3,11 @@
 The full narrative, with measurements and dead ends, is in [docs/history.md](docs/history.md).
 
 ## Unreleased
+- **One Pictures page.** It replaces Recordings and has every picture received: video stills, weather fax, SSTV and satellites. It says which kinds your
+  receivers and antennas can get, what's missing for the others, and how each try ended, with the reason when there was no picture.
+- **SSTV works when you tune in late.** The decoder needed the short signal before a picture. It now also recognises a picture by its line timing. The
+  buttons for SSTV tuned to the edge of each range; they now go to the calling frequency. While you listen, the player says what the decoder is doing.
+- **A whistle no longer starts a fax picture.**
 - **Decide what a receiver spends its time on.** The new **Scan time** button shows, for each receiver, how its time is divided over sweeping, listening for sensors and tires, aircraft,
   radio stations, lightning and surveys, and what each really got in the last hour: its part, how often it came up, and the longest wait. Move a slider to give a job more; the rest shrink to fit.
   You can also set how long a turn lasts and how often each band is swept. The shares work at once and hold after a restart. Until you set them, a receiver divides its time as before.

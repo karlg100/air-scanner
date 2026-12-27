@@ -36,7 +36,7 @@ Each endpoint clamps the window to its own limits.
 | `GET /api/channels/near` | – | Agencies near the location with their channels, nearest first |
 | `POST /api/channels/<what>` | JSON | `data` downloads the US list; `location` {`q` or `station`, `miles`, `clear`}; `pick` {`agency`, `state`, `mhz`?, `on`}; `add` {`mhz`, `agency`, `cat`, `modes`, `tone`}; `import` {`csv`}; `remove` {`ids` or `all`}; `set` {`id`, `mute`} or {`id`, `tone`, `gate`} |
 | `POST /api/audio/start` {`mode`: `follow`} | JSON | Follow the picked channels: `pi` plays on the Pi, `quiet` only logs, both for `minutes`; otherwise stream it like any session. `POST /api/audio/skip` leaves the current channel for a minute. State and `calls` are in `GET /api/channels` |
-| `GET /api/pictures` | – | Decoded pictures, newest first: id, kind (`wefax`, `sstv`, `satellite`, `video`), mode, mhz, started, lines, state (`receiving`, `done`, `partial`), file |
+| `GET /api/pictures` | – | `pictures`: decoded pictures, newest first: id, kind (`wefax`, `sstv`, `satellite`, `video`), mode, mhz, started, lines, state (`receiving`, `done`, `partial`), file. `tries`: the last tries for a picture, newest first (ts, kind, mhz, seconds, got, why when there was none). `sources`: each kind of picture with `state` (`ready`, `weak`: the antenna doesn't suit it, `no`) and `need` |
 | `GET /api/picture` | `file` | One picture (PNG) |
 | `GET /api/recordings` | – | The schedule (with each one's next start), presets, station settings, upcoming satellite passes, orbit ages |
 | `GET /api/baseband` | – | Raw I/Q recordings: file, mhz, fs, seconds, bytes, state (`recording`, `recorded`, `decoding`, `decoded`, `failed`), whether the file is still kept; `satdump` installed or not |

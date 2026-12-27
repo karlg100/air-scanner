@@ -700,12 +700,13 @@ def t_list_media(a):
 
 @tool("list_pictures", "List decoded pictures", "Pictures the scanner has decoded from the air: HF weather fax charts (wefax), "
       "slow-scan TV (sstv, e.g. from the ISS) and weather-satellite images (satellite, via SatDump) and stills from analog video (video, see get_video_still). Newest first, with mode, "
-      "frequency, time, size in lines and state (receiving / done / partial). Use get_picture to look at one.",
+      "frequency, time, size in lines and state (receiving / done / partial). Also the last tries and why they gave no picture, and which kinds "
+      "can be received here. Use get_picture to look at one.",
       dict(limit=dict(type="integer", description="default 20")), [])
 def t_list_pictures(a):
-    ps = api("GET", "/api/pictures")["pictures"][: int(a.get("limit") or 20)]
+    r = api("GET", "/api/pictures"); ps = r["pictures"][: int(a.get("limit") or 20)]
     keep = ("id", "kind", "mode", "mhz", "started", "ended", "lines", "width", "state", "file", "label")
-    return dict(pictures=[{k: p.get(k) for k in keep} for p in ps])
+    return dict(pictures=[{k: p.get(k) for k in keep} for p in ps], last_tries=r["tries"][:12], can_receive=r["sources"])
 
 
 @tool("get_picture", "Look at a decoded picture", "Returns a decoded picture (PNG) so you can see it: describe a weather chart, "

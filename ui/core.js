@@ -160,7 +160,8 @@ function armed(btn, text, ms = 5000){
 // ---------- which page is showing ----------
 const PAGED = "(max-width:599px), (max-width:860px) and (max-height:699px)";     // too small for charts and side panel at once: the panel is a page
 let VIEW = "charts";
-const VIEW_HASH = {dec: "#decoded", safety: "#safety", media: "#media", rec: "#recordings"};
+const VIEW_HASH = {dec: "#decoded", safety: "#safety", media: "#media", rec: "#pictures"};
+if (location.hash === "#recordings") history.replaceState(null, "", "#pictures");      // the page's old address
 const VIEW_OPEN = {};                                        // view -> function run when it opens
 function setView(v, fromHash){
   if (v === "signals" && !matchMedia(PAGED).matches) v = "charts";

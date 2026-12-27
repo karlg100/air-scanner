@@ -165,7 +165,7 @@ def test_end_to_end_against_a_running_scanner(tmp_path):
         jpost(f"http://127.0.0.1:{port}/api/recordings/delete", dict(id=r["id"]))
         st_ = jpost(f"http://127.0.0.1:{port}/api/station", dict(lat=10.0, lon=20.0, sats=True, min_el=30))
         assert st_ == dict(lat=10.0, lon=20.0, sats=True, min_el=30.0)
-        assert json.load(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/pictures", timeout=30)) == dict(pictures=[])
+        assert json.load(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/pictures", timeout=30))["pictures"] == []
         jpost(f"http://127.0.0.1:{port}/api/station", dict(sats=False))
 
         # the Media page: every place sound/pictures/video can be, which receiver tunes it, and what's been heard

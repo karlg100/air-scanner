@@ -93,6 +93,7 @@ and raw captures follow the last one), one listener's turn, or one of the receiv
 | `modem.py` | Host side of the C5 modem layer: `survey`, `zsurvey`, `capsniff`; parsing; `label_bursts` (matches I/Q bursts to decoded frames); `z_networks` (802.15.4 PANs). |
 | `timeshare.py` | How a receiver's time is divided: which job is next, the record of what each got, the shares set on the page |
 | `air24.py`, `nearby.py` | Bluetooth and 802.15.4 from raw samples, and the one list of devices nearby made from that, the Bluetooth chip and the 802.15.4 radio ([decoded.md](decoded.md)). |
+| `pictures.py` | What the Pictures page says besides the pictures: which kinds can be received here, and how each try ended. |
 | `iqrec.py` | Recordings without gaps: joins the stretches of signal, finds the kinds of burst and their periods, hands samples of them to `iqanalyse.py`, writes the SigMF file. |
 | `videostill.py` | One still picture from analog video: a quarter second of FM video with gaps, laid together by its line and field sync. |
 | `iqanalyse.py` | "Capture I/Q" analysis: burst measurement, modulation features, guesses, decoders, spectrogram images, SigMF writer. |
@@ -121,7 +122,7 @@ and raw captures follow the last one), one listener's turn, or one of the receiv
 | `ui/onair.js` | The side panel. |
 | `ui/decoded.js` | The Decoded page, and the same cards in the side panel. |
 | `ui/bands.js`, `ui/antenna.js` | The band dialog with its frequency map, and the antenna dialog. `ui/antmodel.js` is the antenna estimate, the same as `antennas.py`. |
-| `ui/hardware.js`, `ui/listen.js`, `ui/pages.js`, `ui/start.js` | Receivers and alerts; the player; Police & Fire, Media and Recordings; start-up, channel chips, keys and refresh times. |
+| `ui/hardware.js`, `ui/listen.js`, `ui/pages.js`, `ui/start.js` | Receivers and alerts; the player; Police & Fire, Media and Pictures; start-up, channel chips, keys and refresh times. |
 | `tft.py` | PiTFT UI: pygame drawn offscreen, written to `/dev/fb1` as RGB565, touch through evdev. |
 | `ble_scan.py` | Passive BLE scanner over raw HCI (root). Writes `ble_dev` and `ble_stats`. |
 | `espflash.py` | (used by the esp_sdr plugin and `scripts/flash.py`) identification (esptool) and ESP-SDR flashing (chunked for native USB). |

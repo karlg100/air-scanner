@@ -128,7 +128,12 @@ class Recorder:
         runs = {k: v for k, v in runs.items() if v > now - 3 * 86400}
         runs[c["key"]] = now; self._s("rec_runs", runs)
         if not rx:
-            log.warning("recording %s: no streaming receiver that is on and plugged in tunes %.4f MHz", c.get("label") or c["key"], c["mhz"]); return
+            log.warning("recording %s: no streaming receiver that is on and plugged in tunes %.4f MHz", c.get("label") or c["key"], c["mhz"])
+            if c.get("decoder") or c["mode"] == "iq":
+                import pictures
+                self._s("pic_tries", ([dict(kind=c.get("decoder") or "satellite", mhz=c["mhz"], label=c.get("label"), ts=now, got=0, seconds=0,
+                                           why=f"no receiver that is switched on and plugged in tunes {c['mhz']:g} MHz")] + (self._g("pic_tries", []) or []))[:pictures.KEEP])
+            return
         req = dict(id=_uid(), rx=rx, mhz=round(c["mhz"], 6), mode=c["mode"], pi=False, squelch=None, until=c["end"],
                    started=now, kind="rec", rec=c.get("rec"), label=c.get("label"), decoder=c.get("decoder"),
                    rate=c.get("rate"), pipeline=c.get("pipeline"), sat=c.get("sat"))

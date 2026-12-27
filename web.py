@@ -905,7 +905,9 @@ def media_page():
     for e in media.catalogue():
         bs = bands_over(e["lo"], e["hi"])
         scanned = [dict(band=k, rx=assign.get(k)) for k in bs if assign.get(k)]
-        places.append(dict(e, receivers=tuners(e["lo"], e["hi"]), bands=bs, scanned=scanned,
+        ds = tuners(e["lo"], e["hi"])
+        weak = bool(ds) and (antennas.fit(antenna_of(m, ds[0]), e["lo"], e["hi"], antenna_cm(m, ds[0])) or {}).get("fit") == "poor"
+        places.append(dict(e, receivers=ds, weak=weak, bands=bs, scanned=scanned,
                            heard=sum(1 for h in heard if e["lo"] - 0.002 <= h["mhz"] <= e["hi"] + 0.002)))
     pics = pictures(limit=6)["pictures"]
     return dict(heard=heard, places=places, pictures=pics, ts=now,
@@ -1112,6 +1114,23 @@ def pictures(limit=200):
         if m.get("state") == "receiving" and time.time() - (m.get("updated") or m.get("started") or 0) > 120: m["state"] = "stopped"
     imgs.sort(key=lambda m: m.get("started") or 0, reverse=True)
     return dict(pictures=imgs[:limit])
+
+
+def pictures_page():
+    """The Pictures page: the pictures, how the last tries for one ended, and which kinds can be received here (pictures.py)."""
+    import pictures as P, scanner
+    c = db()
+    try: m = dict(c.execute("SELECT key, value FROM meta"))
+    finally: c.close()
+    _load_rx(m)
+    try: off = {d for d, on in json.loads(m.get("rx_enabled") or "{}").items() if on is False}
+    except ValueError: off = set()
+    off |= {g["id"] for g in json.loads(m.get("rx_inventory") or "{}").get("absent") or [] if not g.get("running")}
+    rx = {d: (R.get("name", d), R.get("rx", [])) for d, R in BD.RECEIVERS.items() if d not in off}
+    streams = {d: v for d, v in rx.items() if BD.RECEIVERS[d].get("spectrum") == "host"}
+    gapfree = {d: v for d, v in rx.items() if "gapfree" in (BD.RECEIVERS[d].get("features") or ())}
+    fit = lambda d, lo, hi: antennas.fit(antenna_of(m, d), lo, hi, antenna_cm(m, d))
+    return dict(pictures(), tries=P.tries(m), sources=P.sources(streams, gapfree, fit, json.loads(m.get("station") or "{}"), bool(scanner.satdump_bin())))
 
 
 def picture_delete(body):
@@ -2998,7 +3017,7 @@ class H(BaseHTTPRequestHandler):
                     try: res = channels_near()
                     except ValueError as e: return self.send(400, json.dumps(dict(error=str(e))), "application/json")
                 elif u.path == "/api/pictures":
-                    res = pictures()
+                    res = pictures_page()
                 elif u.path == "/api/recordings":
                     res = recordings_get()
                 elif u.path == "/api/baseband":
