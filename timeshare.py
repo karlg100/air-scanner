@@ -118,6 +118,15 @@ def even(shares):
     t = sum(shares.values()); return {k: round(100 * v / t, 2) for k, v in shares.items()} if t > 0 else {k: round(100 / len(shares), 2) for k in shares}
 
 
+def current(jobs, cfg, day, span):
+    """{job: percent, together 100}: the shares set, or without any how the time goes by itself. day, span: usage() of the last day."""
+    S = cfg.get("shares") or {}
+    if cfg.get("on") and S: out = {j["id"]: S.get(j["id"], NEW_SHARE) for j in jobs}
+    elif span >= 1200: out = {j["id"]: (day.get(j["id"]) or {}).get("pct", 0) for j in jobs}
+    else: out = {j["id"]: j.get("usual") or 0 for j in jobs if j["id"] != "sweep"}; out["sweep"] = max(MIN_SWEEP, 100 - sum(out.values()))
+    return even(out)
+
+
 def summary(db, meta, names):
     """What the Scan time dialog shows, per receiver that has jobs."""
     now = time.time(); out = []
@@ -130,11 +139,7 @@ def summary(db, meta, names):
         if rx not in names or not J.get("jobs"): continue
         c = cfgs.get(rx) or {}; on = bool(c.get("on")); since = max(now - 3600, float(c.get("ts") or 0))
         U, span = usage(db, rx, since, now); day, dspan = usage(db, rx, now - 86400, now); jobs = J["jobs"]; S = c.get("shares") or {}
-        if on: start = {j["id"]: S.get(j["id"], NEW_SHARE) for j in jobs}
-        elif dspan >= 1200: start = {j["id"]: (day.get(j["id"]) or {}).get("pct", 0) for j in jobs}      # as it has been going by itself
-        else:
-            start = {j["id"]: j.get("usual") or 0 for j in jobs if j["id"] != "sweep"}; start["sweep"] = max(MIN_SWEEP, 100 - sum(start.values()))
-        start = even(start); jobs = [dict(j, share=start[j["id"]], turn_s=(c.get("turns") or {}).get(j["id"], j.get("turn_s")), own=j["id"] in (c.get("turns") or {}),
+        start = current(jobs, c, day, dspan); jobs = [dict(j, share=start[j["id"]], turn_s=(c.get("turns") or {}).get(j["id"], j.get("turn_s")), own=j["id"] in (c.get("turns") or {}),
                                           used=U.get(j["id"]), typical_s=((day.get(j["id"]) or {}).get("turn_s") if j["id"] not in (c.get("turns") or {}) else None)) for j in jobs]
         bands = [dict(b, own=b["id"] in (c.get("every") or {}), every=(c.get("every") or {}).get(b["id"], b["every"])) for b in J.get("bands") or []]
         out.append(dict(id=rx, name=names[rx], on=on, set_before=bool(S), jobs=jobs, bands=bands, round=U.get("round"), measured_s=round(min(span, now - since), 0),
@@ -164,7 +169,7 @@ def save(db, body, known):
             S = {j: _num(v, 0, 100, f"the share of {j}") for j, v in body["shares"].items()}
             missing = [j for j in ids if j not in S]
             if missing and sum(S.values()) < 100:                      # those not named divide what's left, as they did before
-                old = {j: float((c.get("shares") or {}).get(j, ids[j].get("usual") or NEW_SHARE)) for j in missing}; left = 100 - sum(S.values()); t = sum(old.values()) or 1
+                now = current(list(ids.values()), c, *usage(db, rx, time.time() - 86400)); old = {j: now[j] for j in missing}; left = 100 - sum(S.values()); t = sum(old.values()) or 1
                 S.update({j: left * v / t for j, v in old.items()} if sum(old.values()) else {j: left / len(old) for j in old})
             elif missing: S.update({j: 0.0 for j in missing})
             S = even(S)
