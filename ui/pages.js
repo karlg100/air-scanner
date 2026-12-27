@@ -37,7 +37,7 @@ function renderSources(S){
     if (s.state === "no") return "";
     if (s.kind === "video") return `<button class="btn" data-go="wifi5">Open the 5 GHz chart</button>`;
     if (s.kind === "wefax") return `<button class="btn" data-fax>Record ${esc(s.next.name)} at ${new Date(s.next.at * 1000).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"})}</button>`;
-    if (s.kind === "sstv") return `<button class="btn" data-play="145.8" data-mode="nfm" data-dec="sstv">Listen for one now</button>`;
+    if (s.kind === "sstv") return `<button class="btn" data-play="${s.mhz}" data-mode="${s.mode}" data-dec="sstv">Listen at ${fmtMHz(s.mhz)}</button>`;
     return ""; };
   const how = s => s.kind === "video" ? "Click a wide signal there, or drag across it, and choose Try for a picture." : s.kind === "wefax" ? "Sweeps on that receiver pause for 20 minutes. The US weather service may be ending these broadcasts." : "";
   put($("#pic-src"), S.map(s => `<div class="src"><div class="row"><b>${esc(s.title)}</b><span class="mst ${T[s.state][0]}">${T[s.state][1]}</span></div><p>${esc(s.what)}</p>

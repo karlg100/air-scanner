@@ -14,6 +14,9 @@ KEEP = 40
 FAX_STATION = dict(name="Boston", mhz=6.3386, starts=("02:30", "07:45", "14:00", "17:20"), minutes=20)
 
 
+SSTV = ((145.8, "nfm"), (14.23, "usb"), (7.171, "lsb"), (21.34, "usb"), (28.68, "usb"), (3.845, "lsb"))         # MHz and mode, best first
+
+
 def note(c, **t):
     """Add a finished try to the list: kind, mhz, got (how many pictures), why (when none), seconds, label."""
     c.execute("BEGIN IMMEDIATE")                       # two processes write this list
@@ -62,8 +65,9 @@ def sources(streams, gapfree, antenna, station, satdump, now=None):
     F = FAX_STATION
     fax = row("wefax", "Weather fax", streams, 4.2, 12.8, "Weather charts sent by coast stations on shortwave, at set times.", "Needs a receiver that tunes shortwave (4 to 13 MHz)",
               next=dict(F, at=next_start(now, F["starts"])))
-    sstv = row("sstv", "Slow-scan TV", streams, 145.79, 145.81, "Color pictures from the space station on 145.800 MHz, only on announced event days, and now and then from radio amateurs.",
-               "Needs a receiver that tunes 145.8 MHz")
+    f, mode = next((x for x in SSTV if on(streams, x[0], x[0])), SSTV[0])             # the space station's, else a shortwave calling frequency
+    sstv = row("sstv", "Slow-scan TV", streams, f - 0.005, f + 0.005, "Color pictures from the space station on 145.800 MHz, only on announced event days, and now and then from radio amateurs.",
+               "Needs a receiver that tunes 145.8 MHz or shortwave", mhz=f, mode=mode)
     sat = row("satellite", "Weather satellites", streams, 137.05, 137.95, "Pictures of the clouds from the Meteor-M satellites as they pass over, at 137.9 MHz.", "Needs a receiver that tunes 137 MHz")
     if sat["state"] != "no":
         if not satdump: sat["need"].append("The program that turns a pass into a picture (SatDump) isn't installed")

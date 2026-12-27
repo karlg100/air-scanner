@@ -17,6 +17,8 @@ def test_what_can_be_received_depends_on_receivers_and_antenna():
     assert any("SatDump" in n for n in s["satellite"]["need"])
     s = by_kind(RTL, {}, fit("longwire"), dict(sats=True), True)
     assert s["wefax"]["state"] == "ready" and not s["wefax"]["need"] and s["video"]["state"] == "no"
+    up = by_kind({"u": ("upconverter", [(0.1, 65)])}, {}, fit("longwire"), {}, False)["sstv"]
+    assert (up["state"], up["mhz"], up["mode"]) == ("ready", 14.23, "usb") and s["sstv"]["mhz"] == 145.8
     assert by_kind({"r": ("no HF", [(24, 1766)])}, {}, fit("vhf"), {}, False)["wefax"]["state"] == "no"
 
 
