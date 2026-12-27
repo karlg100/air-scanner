@@ -9,7 +9,7 @@ import aircraft
 import antennas
 import channels
 import unknowns
-import decoded, nearby, cars
+import decoded, nearby, cars, timeshare
 
 DB_PATH = os.environ.get("AIRSCAN_DB", os.path.expanduser("~/air-scanner/data/airscan.db"))
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -522,6 +522,28 @@ def bands_catalogue():
                               cycle_s=((bt.get("_cycle") or {}).get(d) or {}).get("s")))
     return dict(bands=bands, receivers=receivers, groups=BD.GROUP_ORDER, now=time.time(), antenna_options=antennas.options(),
                 antennas=antennas.profiles())
+
+
+def _time_names(m):
+    """The receivers with something to do."""
+    _load_rx(m); a = set(BD.read_assign(m).values())
+    return {d: R.get("name", d) for d, R in BD.RECEIVERS.items() if d in a}
+
+
+def scan_time():
+    """How each receiver divides its time: its jobs, their shares, and what they really got (timeshare.py)."""
+    c = db()
+    try: m = dict(c.execute("SELECT key, value FROM meta")); return timeshare.summary(c, m, _time_names(m))
+    finally: c.close()
+
+
+def scan_time_set(body):
+    m = dict(dbq("SELECT key, value FROM meta")); rx = body.get("rx"); names = _time_names(m)
+    if rx not in names: raise ValueError("rx: one of " + ", ".join(names))
+    c = db_rw()
+    try: timeshare.save(c, body, json.loads(m.get(timeshare.jobs_key(rx)) or "null"))
+    finally: c.close()
+    return scan_time()
 
 
 _OV = {}
@@ -2979,6 +3001,8 @@ class H(BaseHTTPRequestHandler):
                     res = scan_get()
                 elif u.path == "/api/tokens":
                     res = token_list()
+                elif u.path == "/api/time":
+                    res = scan_time()
                 elif u.path == "/api/bands":
                     res = bands_catalogue()
                 elif u.path == "/api/audio":
@@ -3098,6 +3122,7 @@ class H(BaseHTTPRequestHandler):
             if u.path in ("/api/tokens", "/api/tokens/revoke"):
                 body = self._json_body()
                 return self.send(200, json.dumps(token_create(body) if u.path == "/api/tokens" else token_revoke(body)), "application/json")
+            if u.path == "/api/time": return self.send(200, json.dumps(scan_time_set(self._json_body())), "application/json")
             if u.path == "/api/cars": return self.send(200, json.dumps(cars_set(self._json_body())), "application/json")
             if u.path == "/api/netlabel":
                 body = self._json_body()

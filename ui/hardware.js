@@ -79,7 +79,7 @@ function renderHwPop(){
     <table>${d.details.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join("")}</table>
     ${d.config.length ? `<h4>Settings</h4>` + d.config.map(c => c.type === "pills"
       ? `<div class="hwcfg hwbands"><span>${esc(c.label)}</span><div class="bandpills">${c.options.filter(o => o.on).map(o => `<span class="bpill" aria-pressed="true" title="${esc((o.title || o.label) + " · " + (o.range || ""))}">${esc(o.label)}</span>`).join("") || `<span class="mutedc">none</span>`}
-          <button class="btn sm go" data-openbands>Choose bands…</button></div><div class="hwhelp">Every band this receiver can hear, and your own ranges, are in the band dialog.${c.options.some(o => o.on && o.note) ? "<br>" + c.options.filter(o => o.on && o.note).map(o => esc(o.label + ": " + o.note)).join("<br>") : ""}</div></div>`
+          <button class="btn sm go" data-openbands>Choose bands…</button> <button class="btn sm" data-opentime="${esc(d.id)}">Divide its time…</button></div><div class="hwhelp">Every band this receiver can hear, and your own ranges, are in the band dialog.${c.options.some(o => o.on && o.note) ? "<br>" + c.options.filter(o => o.on && o.note).map(o => esc(o.label + ": " + o.note)).join("<br>") : ""}</div></div>`
       : c.type === "select"
       ? `<div class="hwcfg"><label for="hwc-${c.key}">${esc(c.label)}</label><select id="hwc-${c.key}" data-cfgsel="${c.key}">${c.options.map(o => `<option value="${esc(o.value)}" ${o.value === c.value ? "selected" : ""}>${esc(o.label)}</option>`).join("")}</select><span></span><div class="hwhelp">${esc(c.help || "")}</div></div>`
       : c.type === "toggle"
@@ -105,6 +105,7 @@ function renderHwPop(){
     catch(e) { msg("Couldn't save: " + e.message); }
     b.disabled = false; document.activeElement && document.activeElement.blur(); setTimeout(() => refreshHw(true), 1500);
   });
+  pop.querySelectorAll("[data-opentime]").forEach(b => b.onclick = () => { $("#hwdlg").close(); openTime(b.dataset.opentime); });
   pop.querySelectorAll("[data-openbands]").forEach(b => b.onclick = () => { $("#hwdlg").close(); openBands(); });
   pop.querySelectorAll("[data-act]").forEach(b => b.onclick = async () => {
     if (b.dataset.confirm && !b.dataset.armed) {               // destructive: tap twice

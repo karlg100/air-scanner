@@ -555,6 +555,9 @@ class EspSdrReceiver(Receiver):
     def jobs(self):
         return [self.modem.step] if self.modem else []
 
+    def tasks(self, bands):
+        return self.modem.tasks(bands) if self.modem else []
+
     def status(self):
         rows = [["Port", self.cand.address], ["Firmware", self.info or "–"],
                 ["Gain", f"{self.gain} (manual, max {self.gain_max if self.gain_max is not None else '?'})"],
@@ -624,11 +627,23 @@ class EspModem:
                 try: self.cfg[k] = min(max(int(settings[k]), lo), hi)
                 except (TypeError, ValueError): pass
 
+    def tasks(self, bands):
+        """The surveys and the 2.4 GHz recordings, for time shares."""
+        if not ({"wifi", "wifi5"} & set(bands)): return []
+        C, F = self.cfg, self.rx.caps.features
+        out = [dict(id="survey", title="Wi-Fi survey", about="Network names, clients and signal strength, channel by channel", run=self.survey, turn_s=36 * C["survey_ms"] / 1000 + 1, every_s=C["survey_every_s"])]
+        if "z154_survey" in F: out.append(dict(id="zsurvey", title="Zigbee and Thread survey", about="Networks and devices on channels 11 to 26", run=self.zsurvey,
+                                               turn_s=(16 * C["zsurvey_ms"] + 4 * C["zsurvey_focus_ms"]) / 1000, every_s=C["zsurvey_every_s"]))
+        if "gapfree4" in F: out.append(dict(id="near", title="Bluetooth and Zigbee listening", about="Short recordings that show who talks to whom", run=self.near, turn_s=C["near_s"] + 0.5,
+                                            every_s=C["near_every_s"], ready=lambda ctx: ctx.pending() < 2 and not ctx.wanted()))
+        return out
+
     def step(self, ctx):
         """One modem job if one is due. Returns (tag, replaces_raw) or None."""
         if not ({"wifi", "wifi5"} & set(ctx.bands)): return None
         S, C = self.state, self.cfg
         S["n"] += 1
+        if ctx.scheduled: return ("label", True) if C["label_caps"] and S["n"] % C["label_every"] == 0 and self.label(ctx) else None
         if C["survey_every_s"] and time.monotonic() - S["last_survey"] >= C["survey_every_s"]:
             self.survey(ctx); return ("survey", False)
         if ("z154_survey" in self.rx.caps.features and C["zsurvey_every_s"]

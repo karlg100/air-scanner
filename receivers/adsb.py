@@ -44,6 +44,7 @@ def listen(rx, band, seconds):
     return TRACK.report(now)
 
 
+listen.title, listen.about = "Aircraft, 1090 MHz", "Position, altitude and callsign of airliners"
 listen.schedule = ("air_s", "air_every_s")
 
 

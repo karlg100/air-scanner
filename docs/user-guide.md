@@ -309,6 +309,20 @@ receiver's own radio has heard (an ESP32-C5 receiver is needed for this), and wh
 An old `ap_names.json` (BSSID bytes 2–5 → name) is imported once as names. Labels are stored in the database
 (`net_labels`), not in a file.
 
+### Scan time
+
+A receiver does one thing at a time. The **Scan time** button at the top shows how each receiver divides its time: sweeping its bands, listening for tires and other sensors, aircraft, radio
+stations, lightning and pagers, and, on an ESP32-C5, its surveys.
+
+- By itself, a receiver runs every job by a clock of its own (its settings under **Receivers**). With many jobs, one can wait a long time for its turn.
+- Move a slider, or type a percentage, and choose **Use these shares**. The rest shrink to fit, and the lock shows which ones you set. 0 turns a job off. Sweeps need at least 5%, since the charts come from them.
+- Each row says what the share comes to ("10 s about every 33 s") and, below it, what the job really got in the last hour and its longest wait.
+- **Turn** is how long the receiver stays each time. Shorter turns come round more often, longer ones catch senders that transmit rarely.
+- **How often each band is swept** lets a band sit out some rounds, so the others come up sooner.
+- What you listen to, record or capture yourself still goes first, and so do recordings of unknown signals. The shares divide the rest. A job that can't run just now (weather balloons outside launch hours, for
+  instance) leaves its time to the others. Lightning gets more than its share for 20 minutes after a flash.
+- The shares work at once and hold after a restart. **Back to automatic** keeps your numbers for next time.
+
 ### Receivers, settings and power
 **Receivers** (top right) opens the hardware dialog. Click a device to see its details, settings and actions. Each receiver shows the frequencies it can tune
 (e.g. *1.85–2.85 GHz*); its details list them under **Can scan**, with the bands that fall inside under **Bands it can

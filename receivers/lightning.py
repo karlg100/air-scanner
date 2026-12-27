@@ -247,6 +247,7 @@ def store(db, device, band, flashes, source="lightning"):
     db.commit()
 
 
+listen.title, listen.about = "Lightning", "Flashes heard as static at 53 MHz"
 listen.schedule = ("lightning_s", "lightning_every_s")
 listen.gain = "own"
 listen.every = every
