@@ -35,3 +35,10 @@ def test_catalogue_covers_sound_pictures_and_video():
     kinds = {c["type"] for c in cat}
     assert kinds == {"audio", "pictures", "video"} and all("{" not in c["label"] for c in cat)
     assert any(c["decoder"] == "wefax" and abs(c["lo"] - 6.3386) < 1e-6 for c in cat)
+
+
+def test_a_thin_line_at_5_8_ghz_is_not_called_video():
+    thin = [dict(kind=k, lo=5864.766, hi=5865.234, center=5865.0, label="?") for k in ("cw", "unknown_burst")]
+    wide = dict(kind="unknown_burst", lo=5861.0, hi=5869.0, center=5865.0, label="?")
+    M.tag(thin + [wide])
+    assert not any("media" in d for d in thin) and wide["media"]["type"] == "video"

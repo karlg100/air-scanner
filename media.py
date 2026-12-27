@@ -75,6 +75,7 @@ FAX = [("NMF Boston", f) for f in (4235, 6340.5, 9110, 12750)] + \
 KINDS = {"known", "cw", "unknown_burst", "tv"}
 MAX_SOUNDLINK = 8.0            # MHz: the soundbar's two channels look 3 to 5 MHz wide in the sweeps, depending on its level
 MAX_W = {"audio": 0.4, "pictures": 0.3, "video": 10.0}
+MIN_ANALOG_VIDEO = 1.5         # MHz: FM video spreads over many MHz, so a thin steady line at 5.8 GHz is a carrier or interference
 
 
 def _snap(f, grid):
@@ -121,6 +122,7 @@ def tag(dets, band=None):
         if d.get("kind") not in KINDS | {"learned", "wideband"}: continue
         m = lookup(d.get("center", (d["lo"] + d["hi"]) / 2), d["hi"] - d["lo"])
         if d["kind"] in ("learned", "wideband") and m and m["mode"] != "soundlink": continue
+        if m and m["type"] == "video" and m["mhz"] > 5000 and d["hi"] - d["lo"] < MIN_ANALOG_VIDEO: continue
         if m and m["mode"] == "wfm" and "carrier" in d.get("label", ""): continue          # a bare carrier in the FM band is no station
         if m: d["media"] = m
     return dets
