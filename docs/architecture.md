@@ -90,6 +90,7 @@ The worker knows nothing about the hardware; everything goes through the `Receiv
 | `modem.py` | Host side of the C5 modem layer: `survey`, `zsurvey`, `capsniff`; parsing; `label_bursts` (matches I/Q bursts to decoded frames); `z_networks` (802.15.4 PANs). |
 | `air24.py`, `nearby.py` | Bluetooth and 802.15.4 from raw samples, and the one list of devices nearby made from that, the Bluetooth chip and the 802.15.4 radio ([decoded.md](decoded.md)). |
 | `iqrec.py` | Recordings without gaps: joins the stretches of signal, finds the kinds of burst and their periods, hands samples of them to `iqanalyse.py`, writes the SigMF file. |
+| `videostill.py` | One still picture from analog video: a quarter second of FM video with gaps, laid together by its line and field sync. |
 | `iqanalyse.py` | "Capture I/Q" analysis: burst measurement, modulation features, guesses, decoders, spectrogram images, SigMF writer. |
 | `soundlink.py` | An LG soundbar's wireless speaker link as sound ([soundbar-link.md](soundbar-link.md)) |
 | `pskdemod.py` | DQPSK bursts in a capture: symbol rate, exact carrier and bits. `iqdemod.py` uses it. |

@@ -1685,7 +1685,7 @@ def iq_pick_device(lo, hi, m, feature=None):
         if on(d) and covers(d): return d
     return None
 
-def iq_request(q, case=None, steady=False):
+def iq_request(q, case=None, steady=False, still=None):
     lo, hi = sorted((float(q["lo"]), float(q["hi"])))
     if hi - lo < 0.05: lo, hi = (lo + hi) / 2 - 0.5, (lo + hi) / 2 + 0.5        # a click: 1 MHz around it
     n = min(max(int(q.get("n", 24)), 2), 60); secs = min(max(float(q.get("seconds", 20)), 3), 120)
@@ -1698,6 +1698,7 @@ def iq_request(q, case=None, steady=False):
         if bits == 4:
             if (msps or 8) > 8: raise ValueError("4-bit samples go up to 8 million samples a second")
             rec["bits"] = 4
+        if still: rec.update(still=True, mhz=round(still, 4))
     c = db_rw()
     try:
         unknowns.ensure(c); c.commit(); c.execute("BEGIN IMMEDIATE")         # held until the request is stored (unknowns.free_id)
@@ -1705,15 +1706,23 @@ def iq_request(q, case=None, steady=False):
         cur = json.loads(m["iq_req"]) if m.get("iq_req") else {}
         if cur.get("state") in ("queued", "capturing") and time.time() - cur.get("ts", 0) < 300:
             raise ValueError("an I/Q capture is already running")
-        dev = iq_pick_device(lo, hi, m, ("gapfree4" if rec.get("bits") == 4 else "gapfree") if rec else None)
+        dev = iq_pick_device(still or lo, still or hi, m, ("gapfree4" if rec.get("bits") == 4 else "gapfree") if rec else None)     # a video signal may reach over the end of the receiver's range
+        if not dev and still: raise ValueError(f"no switched-on receiver can record video at {still:g} MHz: it takes an ESP32-C5 with the current firmware, which covers 2.4 and 5 GHz")
         if not dev and rec: raise ValueError(f"no switched-on receiver can record {lo:.1f}-{hi:.1f} MHz without gaps; an ESP32-C5 with the current firmware can, at 2.4 and 5 GHz")
         if not dev: raise ValueError(f"no switched-on receiver can tune {lo:.1f}-{hi:.1f} MHz")
-        if hi - lo > BD.RECEIVERS[dev]["bw_max"] * 0.85: raise ValueError(f"too wide for one capture with the {BD.RECEIVERS[dev]['name']} (max about {BD.RECEIVERS[dev]['bw_max'] * 0.85:.3g} MHz)")
+        if not still and hi - lo > BD.RECEIVERS[dev]["bw_max"] * 0.85: raise ValueError(f"too wide for one capture with the {BD.RECEIVERS[dev]['name']} (max about {BD.RECEIVERS[dev]['bw_max'] * 0.85:.3g} MHz)")
         req = dict(id=unknowns.free_id(c, IQ_DIR, time.time()), ts=time.time(), lo=round(lo, 4), hi=round(hi, 4), n=n, seconds=secs, device=dev, state="queued", **(dict(msps=msps) if msps else {}), **rec, **(dict(case=case, steady=steady) if case else {}), **({} if q.get("by") == "page" else dict(program=True)))
         c.execute("INSERT OR REPLACE INTO meta VALUES ('iq_req', ?)", (json.dumps(req),)); c.commit()
         return req
     finally:
         c.close()
+
+def video_still(body):
+    """Record a quarter second around mhz and try to make a picture of it, if it's analog video (videostill.py)."""
+    import videostill
+    f = float(body.get("mhz") or 0)
+    if not 0 < f < 1e5: raise ValueError("mhz: the middle of the signal")
+    return iq_request(dict(lo=f - videostill.HALF_MHZ, hi=f + videostill.HALF_MHZ, gapfree=1, squelch_db=0, seconds=videostill.SECONDS, msps=videostill.RATE, by=body.get("by")), still=f)
 
 def iq_list():
     c = db()
@@ -1726,7 +1735,7 @@ def iq_list():
             if not f.endswith(".json"): continue
             try: j = json.load(open(os.path.join(IQ_DIR, f)))
             except Exception: continue
-            out.append({k: j.get(k) for k in ("id", "ts", "lo", "hi", "fc", "fs", "device", "captures", "active_captures", "verdict", "error", "case", "program")})
+            out.append({k: j.get(k) for k in ("id", "ts", "lo", "hi", "fc", "fs", "device", "captures", "active_captures", "verdict", "error", "case", "program", "still")})
     return dict(request=req, sessions=out)
 
 def iq_result(i):
@@ -3077,6 +3086,7 @@ class H(BaseHTTPRequestHandler):
                 return self.send(200, json.dumps(res), "application/json")
             if u.path == "/api/iq":
                 return self.send(200, json.dumps(iq_request(q)), "application/json")
+            if u.path == "/api/video/still": return self.send(200, json.dumps(video_still(self._json_body())), "application/json")
             if u.path in ("/api/unknowns/capture", "/api/unknowns/state"):
                 body = self._json_body()
                 res = unknown_capture(body) if u.path == "/api/unknowns/capture" else \

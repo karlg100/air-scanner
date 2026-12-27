@@ -9,6 +9,16 @@ function playBtn(md){                                        // a detection's me
   const txt = md.mode === "iq" ? "Record pass" : md.decoder ? (md.decoder === "wefax" ? "▶ Fax" : "▶ SSTV") : "▶ Listen";
   return `<button class="playb" data-play="${md.mhz}" data-mode="${md.mode || "auto"}" data-dec="${md.decoder || ""}" title="${esc(md.label)} · ${esc(md.what)}${md.decoder && md.mode !== "iq" ? " · plays and decodes the pictures" : ""}">${txt}</button>`;
 }
+// A still picture from analog video (videostill.py): the ESP32-C5 records a quarter second and the Pi looks for TV lines in it
+const canStill = f => rxList().some(x => x.gapfree && x.ranges.some(q => q[0] <= f && f <= q[1]));
+const stillBtn = d => { const f = (d.lo + d.hi) / 2; return canStill(f) && (d.media && d.media.type === "video" || d.kind === "wideband" || d.kind === "unknown_burst" && d.hi - d.lo > 3) ? `<button class="btn sm" data-still="${f.toFixed(3)}" title="Record a quarter second and try to make a picture of it. Works for analog cameras and drones, not for digital video">Try for a picture</button>` : ""; };
+async function takeStill(f){ const r = await postJSON("/api/video/still", {mhz: +f.toFixed(3), by: "page"}); IQOPEN.add(r.id); showTab("signals", true); refreshIQ(); }
+document.addEventListener("click", async e => {
+  const b = e.target.closest("[data-still]"); if (!b) return; e.stopPropagation(); e.preventDefault();
+  const was = b.textContent; b.disabled = true; b.textContent = "Starting…";
+  try { await takeStill(+b.dataset.still); unpin(); } catch(err) { b.textContent = "Failed: " + err.message; await new Promise(r => setTimeout(r, 4000)); }
+  b.disabled = false; b.textContent = was;
+}, true);
 document.addEventListener("click", e => {
   const b = e.target.closest("[data-play]"); if (!b) return; e.stopPropagation(); e.preventDefault();
   if (b.dataset.mode === "iq") return setView("rec");
@@ -268,11 +278,11 @@ function renderIQ(){
   const box = $("#iqbox"), B = bandOf(BAND); if (!IQ || !B) return;
   const [fa, fb] = fullWin(BAND), mine = s => (s.lo + s.hi) / 2 >= fa && (s.lo + s.hi) / 2 <= fb, req = IQ.request; let h = "";
   const ss = (IQ.sessions || []).filter(mine).slice(0, 8);
-  if (iqBusy() && mine(req)) h += `<div class="iqs iqrun"><b>${fmtRange(req.lo, req.hi)}</b><div class="mutedc">${req.state === "queued" ? "waiting for the receiver…" : req.state === "capturing" ? req.gapfree ? `recording ${req.seconds} s without gaps…` : `capturing: ${req.got || 0} with activity of ${req.tried || 0} tried (want ${req.n}, up to ${req.seconds} s)` : "analysing on the Pi…"}</div></div>`;
+  if (iqBusy() && mine(req)) h += `<div class="iqs iqrun"><b>${fmtRange(req.lo, req.hi)}</b><div class="mutedc">${req.state === "queued" ? "waiting for the receiver…" : req.state === "capturing" ? req.still ? "recording a quarter second…" : req.gapfree ? `recording ${req.seconds} s without gaps…` : `capturing: ${req.got || 0} with activity of ${req.tried || 0} tried (want ${req.n}, up to ${req.seconds} s)` : req.still ? "looking for a picture in it…" : "analysing on the Pi…"}</div></div>`;
   else if (req && req.state === "failed" && mine(req) && nowS() - req.ts < 600) h += `<div class="iqs">Capture failed: ${esc(req.error || "")}</div>`;
   for (const s of ss) { const open = IQOPEN.has(s.id), v = s.verdict;
-    h += `<div class="iqs" data-id="${esc(s.id)}"><button class="iqh" aria-expanded="${open}"><b>${fmtRange(s.lo, s.hi)}</b><span class="mutedc">${tstr(s.ts)} · ${s.active_captures ?? 0} of ${s.captures ?? 0} with activity</span></button>
-      <div class="iqv">${s.error ? esc(s.error) : v ? `<b>${esc(v.label)}</b> ${confTag(v.conf)} <span class="mutedc">${esc(v.why)}</span>` : '<span class="mutedc">nothing above the noise</span>'}</div>${open ? (IQRES[s.id] ? iqDetail(IQRES[s.id]) : '<div class="mutedc">loading…</div>') : ""}</div>`; }
+    h += `<div class="iqs" data-id="${esc(s.id)}"><button class="iqh" aria-expanded="${open}"><b>${fmtRange(s.lo, s.hi)}</b><span class="mutedc">${tstr(s.ts)} · ${s.still ? s.still.found ? "picture found" : "tried for a picture" : `${s.active_captures ?? 0} of ${s.captures ?? 0} with activity`}</span></button>
+      <div class="iqv">${s.error ? esc(s.error) : v ? `<b>${esc(v.label)}</b> ${confTag(v.conf)} <span class="mutedc">${esc(v.why)}</span>` : `<span class="mutedc">${s.still ? "no picture" : "nothing above the noise"}</span>`}</div>${open ? (IQRES[s.id] ? iqDetail(IQRES[s.id]) : '<div class="mutedc">loading…</div>') : ""}</div>`; }
   if (!put(box, h ? `<h3>I/Q captures</h3>` + h : "")) return;
   for (const el of box.querySelectorAll(".iqs[data-id]")) { const r = IQRES[el.dataset.id]; if (r && IQOPEN.has(r.id) && !r.error) iqPictures(el, r); }
 }
@@ -289,7 +299,7 @@ function iqPictures(el, r){
   if (ci) iqImg(el.querySelector(".iqcaps"), ci, {h: clamp(ci.rows * 5, 60, 150), axes: (g, L, w, h) => { const Xq = f => L + (f - lo) / (hi - lo) * w; dash(g, f => { g.moveTo(Xq(f), 0); g.lineTo(Xq(f), h); }); g.textAlign = "left"; g.fillText(lo.toFixed(1), L, h + 12); g.textAlign = "right"; g.fillText(hi.toFixed(1) + " MHz", L + w, h + 12); g.fillText("#1", L - 3, 10); g.fillText("#" + ci.rows, L - 3, h - 2); }});
 }
 function iqImg(cv, im, opt){
-  if (!im) return;
+  if (!im || !cv) return;
   const W = cv.clientWidth || 400, H = opt.h; cv.width = Math.round(W * devicePixelRatio); cv.height = Math.round(H * devicePixelRatio); cv.style.height = H + "px";
   const g = cv.getContext("2d"); g.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
   const q = Uint8Array.from(atob(im.b64), ch => ch.charCodeAt(0));
@@ -303,6 +313,7 @@ function iqImg(cv, im, opt){
   g.fillStyle = css("--muted"); g.font = "10px system-ui";
   opt.axes(g, L, w, h, H);
 }
+const v0 = r => r.verdict ? `Digital and encrypted video can't be shown. By its shape this looks like: ${esc(r.verdict.label)}` : "Nothing stood out from the noise there: is the camera on?";
 function iqDetail(r){
   if (r.error) return `<div class="iqv">${esc(r.error)}</div>`;
   const fmin = r.fc - r.fs / 2e6, fmax = r.fc + r.fs / 2e6;
@@ -318,13 +329,17 @@ function iqDetail(r){
   const R = r.recording, each = k => k.every_ms ? `every ${k.every_ms.toFixed(2)} ms (${k.on_time_pct}% on time, ±${k.jitter_us} µs)` : "no fixed rhythm";
   // recordings from before these two were stored: the share comes from the time heard, and when it began isn't known
   const lostN = R ? (1 - R.heard_pct / 100) * R.seconds * r.fs : 0, lostPct = !R ? 0 : 100 - (R.signal_kept_pct ?? (lostN ? 100 * R.kept_samples / (R.kept_samples + lostN) : 100));
-  const rec = !R ? "" : `<div class="iqv">${R.seconds} s recorded${R.complete_s < R.seconds ? `, but only the first ${R.complete_s.toFixed(1)} s without gaps: there was more signal than the ESP32 can pass on, and ${lostPct.toFixed(0)}% of it was lost. The table covers the part without gaps` : lostPct > 0 ? `, ${lostPct < 0.1 ? "under 0.1" : lostPct.toFixed(1)}% of the signal lost` : " without gaps"} · ${R.bursts} burst${R.bursts === 1 ? "" : "s"} in the selection${R.bits === 4 ? " · 4-bit samples" : ""}${R.ended ? ` · ended early: ${esc(R.ended)}` : ""}</div>` +
+  const T = r.still, still = !T ? "" : T.found ? `<a class="still" href="/api/picture?file=${encodeURIComponent(T.file)}" target="_blank" rel="noopener"><img alt="Still picture from the video at ${r.fc} MHz" src="/api/picture?file=${encodeURIComponent(T.file)}"></a>
+    <div class="iqv">${esc(T.standard)}, ${T.interlaced ? "interlaced" : "not interlaced"}, from ${T.fields} fields · ${T.snr_db} dB signal to noise${T.moving ? " · the scene was moving, so only a few fields were used" : ""}${T.covered_pct < 99 ? ` · ${T.covered_pct}% of it received, the rest filled in` : ""}</div>`
+    : `<div class="iqv"><b>No picture:</b> ${esc(T.why)}. ${v0(r)}</div>`;
+  const rec = T ? "" : !R ? "" : `<div class="iqv">${R.seconds} s recorded${R.complete_s < R.seconds ? `, but only the first ${R.complete_s.toFixed(1)} s without gaps: there was more signal than the ESP32 can pass on, and ${lostPct.toFixed(0)}% of it was lost. The table covers the part without gaps` : lostPct > 0 ? `, ${lostPct < 0.1 ? "under 0.1" : lostPct.toFixed(1)}% of the signal lost` : " without gaps"} · ${R.bursts} burst${R.bursts === 1 ? "" : "s"} in the selection${R.bits === 4 ? " · 4-bit samples" : ""}${R.ended ? ` · ended early: ${esc(R.ended)}` : ""}</div>` +
     (R.complete_s < R.seconds && R.bits !== 4 && r.fs <= 8e6 && rxList().some(x => x.gapfree4 && x.ranges.some(q => q[0] <= r.lo && r.hi <= q[1])) ? `<button class="btn sm" data-rec4="${esc(r.id)}" title="Half the bits a sample: a busy signal lasts two to three times as long before the ESP32's memory is full, but each sample is coarser">Record again with 4-bit samples</button>` : "") +
     (R.kinds.length ? `<table><tr><th>Bursts</th><th>Where</th><th>Length</th><th>Repeats</th></tr>${R.kinds.slice(0, 8).map(k => `<tr><td>${k.count}</td><td>${k.center_mhz.toFixed(2)} MHz<br>${k.level_db} dB over noise</td><td>${k.dur_us} µs</td><td>${each(k)}</td></tr>`).join("")}</table>` : "");
-  return `${rec}<canvas class="iqsg"></canvas><div class="mutedc">Spectrogram of the busiest capture (${r.img_spectrogram ? r.img_spectrogram.dur_us : "?"} µs) · dashed = your selection</div>
+  const plain = T && (T.found || !r.img_spectrogram);         // a picture says it all, and so does silence
+  return `${still}${rec}${plain ? "" : `<canvas class="iqsg"></canvas><div class="mutedc">Spectrogram of the busiest capture (${r.img_spectrogram ? r.img_spectrogram.dur_us : "?"} µs) · dashed = your selection</div>
     <canvas class="iqcaps"></canvas><div class="mutedc">Each row = one capture (average spectrum), newest at the bottom</div>
     ${grp ? `<table><tr><th>What</th><th>Where</th><th>Bursts</th><th>Level</th></tr>${grp}</table>` : `<div class="iqv mutedc">No bursts above the noise in the selection.</div>`}
-    ${dl.length ? `<div class="iqv">Decoded: ${dl.join(" · ")}</div>` : `<div class="mutedc">No packets decoded (the decoders cover Wi-Fi, BLE advertising, 802.15.4 and DECT).</div>`}
+    ${dl.length ? `<div class="iqv">Decoded: ${dl.join(" · ")}</div>` : `<div class="mutedc">No packets decoded (the decoders cover Wi-Fi, BLE advertising, 802.15.4 and DECT).</div>`}`}
     <div class="mutedc">LO ${r.fc} MHz · ${r.fs / 1e6} MS/s · ${R ? `${r.captures} stretches of signal, ${R.looked_at} analysed` : `${r.active_captures} active of ${r.meta && r.meta.tried || r.captures} captures, ${r.cap_us} µs each`} · gain ${r.meta ? r.meta.gain : "?"} · analysed in ${r.analyse_s} s</div>
     <div class="iqdl">Samples (SigMF, int8 I/Q, opens in inspectrum / URH / GNU Radio / SDR++): <a href="/api/iq/file?id=${r.id}&ext=sigmf-meta" download>.sigmf-meta</a><a href="/api/iq/file?id=${r.id}&ext=sigmf-data" download>.sigmf-data</a></div>`;
 }

@@ -97,6 +97,8 @@ def test_end_to_end_against_a_running_scanner(tmp_path):
         assert not err and iq["captures"] >= 1 and len(json.dumps(iq)) < 20000 and "img_spectrogram" not in iq
         err, dm = call("demodulate", id=iq["id"]); assert not err and dm["mode"] and dm["envelope_trace"], dm
         err, sm = call("get_iq_samples", id=iq["id"], max_samples=64); assert not err and len(sm["iq"]) == sm["samples"] <= 64
+        err, vs = call("get_video_still", mhz=5865)                  # the simulated receiver sends no video there
+        assert not err and vs["still"]["found"] is False and "no TV lines" in vs["still"]["why"] and "_image" not in vs, vs
         err, msg = call("demodulate", id="nope"); assert err and "bad capture id" in msg
         with pytest.raises(urllib.error.HTTPError) as e:
             rpc("ping", headers={"Origin": "http://evil.example"})

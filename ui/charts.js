@@ -527,6 +527,7 @@ function showSel(){
   scan.disabled = b - a > 300 || b - a < .5; scan.title = scan.disabled ? "A focus scan covers 0.5 to 300 MHz" : "Sweep only this range, more finely; every other band pauses";
   const r = rxList().filter(x => x.streams && x.ranges.some(q => q[0] <= a && b <= q[1])); bar.querySelector('[data-a="listen"]').hidden = !r.length;
   bar.querySelector('[data-a="rec"]').hidden = b - a > 9 || !rxList().some(x => x.gapfree && x.ranges.some(q => q[0] <= a && b <= q[1]));
+  bar.querySelector('[data-a="still"]').hidden = b - a > 40 || !canStill((a + b) / 2);
   bar.style.left = clamp((X(a) + X(b)) / 2 - bar.offsetWidth / 2, 4, G.w - bar.offsetWidth - 4) + "px"; bar.style.top = G.wy0 + 10 + "px";
 }
 function hideSel(){ if (!SEL && $("#selbar").hidden) return; SEL = null; $("#selbar").hidden = true; drawOver(); }
@@ -538,7 +539,8 @@ $("#selbar").addEventListener("click", async e => {
   if (act === "scan" && !armed(btn, `Pause everything else and scan ${a.toFixed(1)}–${b.toFixed(1)}?`)) return;
   const was = btn.textContent; btn.disabled = true; btn.textContent = "Starting…";
   try {
-    if (act === "iq" || act === "rec") { const r = await postJSON(`/api/iq?lo=${a.toFixed(4)}&hi=${b.toFixed(4)}${act === "rec" ? "&gapfree=1" : ""}&by=page`, {}); IQOPEN.add(r.id); hideSel(); showTab("signals", true); refreshIQ(); }
+    if (act === "still") { hideSel(); await takeStill((a + b) / 2); }
+    else if (act === "iq" || act === "rec") { const r = await postJSON(`/api/iq?lo=${a.toFixed(4)}&hi=${b.toFixed(4)}${act === "rec" ? "&gapfree=1" : ""}&by=page`, {}); IQOPEN.add(r.id); hideSel(); showTab("signals", true); refreshIQ(); }
     else { await postJSON(`/api/scan?mode=focus&lo=${a.toFixed(3)}&hi=${b.toFixed(3)}`, {}); hideSel(); await refreshLive(); }
     btn.textContent = was;
   } catch(err) { btn.textContent = "Failed: " + err.message; setTimeout(() => btn.textContent = was, 4000); }
@@ -548,7 +550,7 @@ $("#selbar").addEventListener("click", async e => {
 // ---------- one signal, picked on the chart or in the list ----------
 function pin(d, x, y){
   AIRF = null; PIN = {key: boxKey(d), band: d.band}; HILITE = {band: d.band, lo: d.lo, hi: d.hi, color: d.color}; renderAir(); drawOver();
-  const pop = $("#detpop"); pop.innerHTML = `<button class="ibtn x" data-unpin aria-label="Close">${icon("x")}</button>` + detDetailsHTML(d) + `<div class="popact"><button class="btn sm" data-zoomto="${d.lo}|${d.hi}">Zoom to it</button></div>`; pop.style.setProperty("--cc", d.color); pop.hidden = false;
+  const pop = $("#detpop"); pop.innerHTML = `<button class="ibtn x" data-unpin aria-label="Close">${icon("x")}</button>` + detDetailsHTML(d) + `<div class="popact"><button class="btn sm" data-zoomto="${d.lo}|${d.hi}">Zoom to it</button>${stillBtn(d)}</div>`; pop.style.setProperty("--cc", d.color); pop.hidden = false;
   if (x == null) { x = X((d.lo + d.hi) / 2); y = G.wy0 + 20; }
   pop.style.left = clamp(x + 16, 4, Math.max(4, G.w - pop.offsetWidth - 6)) + "px"; pop.style.top = clamp(y - 10, 4, Math.max(4, G.h - pop.offsetHeight - 6)) + "px";
 }

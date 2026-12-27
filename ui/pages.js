@@ -3,7 +3,7 @@
 
 // ---------- pictures: weather fax, SSTV, satellites ----------
 let PICS = [];
-const PICKIND = {wefax: "Weather fax", sstv: "SSTV", satellite: "Satellite"};
+const PICKIND = {wefax: "Weather fax", sstv: "SSTV", satellite: "Satellite", video: "Video still"};
 async function refreshPictures(){
   let p, a;
   try { [p, a] = await Promise.all([j("/api/pictures"), j("/api/audio")]); } catch(e) { return; }
@@ -124,7 +124,7 @@ function renderMedia(){
        <td>${h.live ? `<span class="mst on">now</span>` : agoT(h.last)}</td><td>${playBtn(md(h))}</td></tr>`).join("") + "</tbody>"
     : `<tbody><tr><td class="mutedc">Nothing yet. As bands are swept, stations the scanner finds where sound or pictures are carried are listed here.</td></tr></tbody>`);
   put($("#m-pics"), (MED.pictures || []).map(m => `<div class="pic"><a class="im" href="/api/picture?file=${encodeURIComponent(m.file)}" target="_blank" rel="noopener">${m.ready ? `<img loading="lazy" alt="" src="/api/picture?file=${encodeURIComponent(m.file)}">` : ""}</a>
-      <div class="pm"><b>${esc(PICKIND[m.kind] || m.kind)}${m.mode ? " · " + esc(m.mode) : ""}</b><span>${esc(tstr(m.started))}</span></div></div>`).join("") || `<span class="mutedc" style="grid-column:1/-1">None yet: use ▶ on a fax or SSTV signal, or schedule one under Recordings.</span>`);
+      <div class="pm"><b>${esc(PICKIND[m.kind] || m.kind)}${m.mode ? " · " + esc(m.mode) : ""}</b><span>${esc(tstr(m.started))}</span></div></div>`).join("") || `<span class="mutedc" style="grid-column:1/-1">None yet: use ▶ on a fax or SSTV signal, or schedule one under Recordings. For an analog camera or drone at 2.4 or 5.8 GHz, click its signal on the chart and choose Try for a picture.</span>`);
   const places = MED.places.filter(mfilter);
   const order = {audio: 0, pictures: 1, video: 2}, title = {audio: "♪ Sound", pictures: "▣ Pictures", video: "TV Video"};
   let html = "", last = null;

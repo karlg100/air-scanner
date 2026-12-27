@@ -1134,7 +1134,28 @@ def rec_store(q, ref, fs, fc, meta, info, device, db_path):
     base = os.path.join(IQ_DIR, q["id"]); segs = json.load(open(base + ".sigmf-meta"))["captures"]
     data = np.fromfile(base + ".sigmf-data", np.int8).reshape(-1, 2); ends = [c["core:sample_start"] for c in segs[1:]] + [len(data)]
     S = [(c["core:global_index"], data[c["core:sample_start"]:e]) for c, e in zip(segs, ends)]
-    iq_finish(q, lambda: iqrec.analyse(S, ref, fs, fc, q["lo"], q["hi"], meta, info), len(S), fs, fc, device, db_path)
+    def go():
+        res = iqrec.analyse(S, ref, fs, fc, q["lo"], q["hi"], meta, info)
+        if q.get("still"): video_still(q, S, fs, fc, device, res)
+        return res
+    iq_finish(q, go, len(S), fs, fc, device, db_path)
+
+
+def video_still(q, S, fs, fc, device, res):
+    """Try for a picture in the recording (videostill.py). It goes to the gallery, and what was found into res["still"]; the rest of
+    res then says what the signal is if it isn't video."""
+    import imaging, videostill
+    try: r = videostill.decode(S, fs)
+    except Exception as e: log.exception("video still"); r = dict(found=False, why=f"the decoder failed: {e}")
+    pic = r.pop("picture", None); res["still"] = r
+    if pic is None: return
+    os.makedirs(IMG_DIR, exist_ok=True); name = f"video-{q['id']}"; r["file"] = name + ".png"
+    imaging.write_png(os.path.join(IMG_DIR, name + ".png"), pic)
+    mode = r["standard"] + (" (inverted)" if r["inverted"] else "")
+    with open(os.path.join(IMG_DIR, name + ".json"), "w") as f:
+        json.dump(dict(id=name, kind="video", label="Analog video", mode=mode, mhz=q.get("mhz") or fc, width=pic.shape[1], lines=pic.shape[0], started=q["ts"], ended=time.time(),
+                       state="done", file=name + ".png", rx=device), f)
+    res["verdict"] = dict(label=f"Analog video, {r['standard']}", conf="decoded", why=f"line and field sync found, and a picture made from {r['fields']} fields")
 
 
 def iq_finish(q, analyse, captures, fs, fc, device, db_path):
