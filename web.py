@@ -726,6 +726,12 @@ def walkies_page(limit=100, mhz=None):
     return dict(out, following=_following("walkies"), ts=time.time())
 
 
+def walkies_expire():
+    c = db_rw()
+    try: walkies.table(c); walkies.prune(c, CALL_DIR); c.commit()
+    finally: c.close()
+
+
 def walkies_post(what, body):
     """set {group, on} · {mhz, mute} · {mhz, code, on} · {add, name} · {remove} · {record}; delete {ids | all}"""
     if what == "set": return dict(ok=True, settings=walkies.settings(_meta_rw("walkies", lambda s: walkies.change(s, body))))
@@ -3284,6 +3290,9 @@ def _warm_timelines():
                         except Exception as e: print(f"screen_watch {band}:", e, flush=True)
             try: channels_watch()
             except Exception as e: print("channels:", e, flush=True)
+            if n % 60 == 1:                              # old walkie-talkie recordings go even when no scan adds new ones
+                try: walkies_expire()
+                except Exception as e: print("walkies:", e, flush=True)
             trim()
             time.sleep(60)
     threading.Thread(target=run, daemon=True, name="warm").start()

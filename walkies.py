@@ -202,10 +202,11 @@ class Source:
     def audio(self, pcm):
         if self.record: self.buf.append(pcm)
 
+    def drop(self): self.buf = []
+
     def ended(self, k):
         """A conversation just ended: save its sound. Runs on the radio's thread, between two streams."""
         buf, self.buf = self.buf, []
-        if not k: return
         k["name"] = self.name(k["mhz"])
         if self.record and k["played"] and k.get("voice"):
             try: k["file"] = save_wav(self.folder, k, buf, 31250)

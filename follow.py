@@ -126,10 +126,10 @@ def public(i):
 
 class Follower:
     """run() until stop() is true. chans() -> [{mhz, name, modes, tones: set or None (CTCSS tones as numbers, DCS codes as '023')}] may change while it runs; on_audio gets int16 PCM,
-    on_call a finished call, on_state what it's doing. skip() returns a value that changes when someone presses Skip.
+    on_call a finished call, on_drop when a stop at a channel wasn't one (too short, nobody speaking), on_state what it's doing. skip() returns a value that changes when someone presses Skip.
     stuck_s: leave a channel that stays on this long. voice_only: leave one where nobody speaks within VOICE_S (interference, a stuck radio)."""
-    def __init__(self, rx, chans, on_audio, on_call=None, on_state=None, stop=lambda: False, skip=lambda: None, stuck_s=STUCK_S, voice_only=False):
-        self.stuck_s, self.voice_only = stuck_s, voice_only
+    def __init__(self, rx, chans, on_audio, on_call=None, on_state=None, stop=lambda: False, skip=lambda: None, stuck_s=STUCK_S, voice_only=False, on_drop=lambda: None):
+        self.stuck_s, self.voice_only, self.on_drop = stuck_s, voice_only, on_drop
         self.rx, self.chans, self.on_audio, self.stop, self.skip = rx, chans, on_audio, stop, skip
         self.on_call = on_call or (lambda c: None); self.on_state = on_state or (lambda **k: None)
         r = sorted(((k, v) for k, v in rx.caps.rates.items() if v > 5e5), key=lambda kv: (kv[1] > 2.5e6, -kv[1] if kv[1] <= 2.5e6 else kv[1]))
@@ -202,7 +202,7 @@ class Follower:
         finally:
             gen.close()
         if why == "carrier":                             # nobody is speaking there: the same, and longer
-            self.strikes[f] = k = min(self.strikes.get(f, 0) + 1, 6); self.rest(f, 15 * 2 ** k); self.on_call(None); return
+            self.strikes[f] = k = min(self.strikes.get(f, 0) + 1, 6); self.rest(f, 15 * 2 ** k); self.on_drop(); return
         if why == "no voice":                            # noise, data or a digital mode it doesn't know: come back to it less and less
             self.strikes[f] = k = min(self.strikes.get(f, 0) + 1, 5); self.rest(f, 3 * 2 ** k); return
         self.strikes.pop(f, None)
@@ -214,6 +214,7 @@ class Follower:
             self.on_call(dict(mhz=f, start=t_start, secs=round(talked if kind else opened / FS, 1), tone=None if kind else tone.tone, dcs=None if kind else tone.dcs,
                               voice=bool(kind and ok) or spoke or varies(loud), kind=kind or "analog",
                               up=round(up, 1), played=ok, why=why, info=i))
+        else: self.on_drop()
 
     @staticmethod
     def digital_done(i, idle, n, talked):

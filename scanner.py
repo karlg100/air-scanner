@@ -714,7 +714,6 @@ class Worker:
                 except (BrokenPipeError, OSError): play = None
         def on_call(k):
             src.ended(k)
-            if not k: return
             if k.get("error"): log.warning("follow: %s", k["error"])
             done.append(k); st["calls"] += 1; st["last_call"] = dict(k, text=digital.describe(k["kind"], k["info"]) if k.get("info") else None)
         def on_state(**k):
@@ -724,7 +723,7 @@ class Worker:
         self.state("listening", info=f"following {src.what}"); log.info("follow: %s, started on %s", src.what, self.dev)
         try:
             follow.Follower(self.rx, lambda: src.chans(can), on_audio, on_call, on_state,
-                            stop=lambda: self.stop or watch.ended, skip=lambda: watch.now.get("skip"), **src.options).run()
+                            stop=lambda: self.stop or watch.ended, skip=lambda: watch.now.get("skip"), on_drop=src.drop, **src.options).run()
         finally:
             watch.close(); sock.close()
             for k in done: src.add(self.db, k)    # a call cut short by Stop ends after the watch has

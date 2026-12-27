@@ -15,9 +15,8 @@ def scan(scene, chans, secs, tmp, **k):
     """Follow mode as scanner.run_follow wires it, on the simulated band."""
     rx = Rx(scene); src = W.Source(str(tmp)); src.L = chans; calls, states = [], []
     def on_call(c):
-        src.ended(c)
-        if c: calls.append(c)
-    fo = F.Follower(rx, lambda: src.chans(lambda f: True), src.audio, on_call, lambda **s: states.append(s), stop=lambda: rx.t > secs, **src.options)
+        src.ended(c); calls.append(c)
+    fo = F.Follower(rx, lambda: src.chans(lambda f: True), src.audio, on_call, lambda **s: states.append(s), stop=lambda: rx.t > secs, on_drop=src.drop, **src.options)
     old, F.time = F.time, types.SimpleNamespace(monotonic=lambda: rx.t, time=lambda: rx.t, sleep=lambda s: None)
     try: fo.run()
     finally: F.time = old
@@ -87,6 +86,13 @@ def test_conversations_are_recorded_and_interference_is_not(tmp_path):
     with wave.open(str(tmp_path / said[0]["file"])) as w:
         x = np.frombuffer(w.readframes(w.getnframes()), "<i2"); s = len(x) / w.getframerate(); assert w.getframerate() == 15625
     assert 6.8 < s < 8 and np.abs(x).max() > 8000 and len(os.listdir(tmp_path)) == 2, s
+
+
+def test_a_click_is_not_added_to_the_next_recording(tmp_path):
+    ch = [c for c in W.channels(None) if c["mhz"] == 462.5625]
+    calls, _, src = scan([(462.5625, 0.5, 0.75, voice), (462.5625, 6, 9, voice)], ch, 13, tmp_path)
+    assert len(calls) == 1 and not src.buf
+    with wave.open(str(tmp_path / calls[0]["file"])) as w: assert 2.7 < w.getnframes() / w.getframerate() < 3.5
 
 
 def test_long_talk_is_one_recording_and_a_stuck_button_ends_it(tmp_path):

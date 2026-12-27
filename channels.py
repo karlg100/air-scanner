@@ -360,7 +360,7 @@ class Source:
     def name(self, mhz, tone=None, info=None): return who(self.rows, mhz, tone, info)
     def audio(self, pcm): pass
 
-    def ended(self, k):
-        if k: k["name"] = self.name(k["mhz"], k["tone"], k.get("info"))
+    def drop(self): pass
+    def ended(self, k): k["name"] = self.name(k["mhz"], k["tone"], k.get("info"))
 
     def add(self, c, k): call_add(c, k)
