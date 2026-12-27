@@ -60,7 +60,7 @@ class Link:
         r = 48 / self.cycle; t = np.arange(48 * n) / r; a, b = (np.round(100 * np.sin(2 * np.pi * f * t)).astype(int) for f in (440, 660)); c = np.round(900 * np.sin(2 * np.pi * 100 * t[::3])).astype(int); out = []
         for k in range(n):
             if k in drop: continue
-            x = self.burst(self.packet(a[48 * k:48 * k + 48], b[48 * k:48 * k + 48], c[16 * k:16 * k + 16], copy=(c[16 * k - 16:16 * k] if k else c[:16]) if copies and k % 4 else np.zeros(16, int) if copies else None), k % len(self.carriers), noise, cut, tuned=tuned); x = np.stack([x.real, x.imag], 1) * 5 + .5
+            x = self.burst(self.packet(a[48 * k:48 * k + 48], b[48 * k:48 * k + 48], c[16 * k:16 * k + 16], copy=(c[16 * k - 16:16 * k] if k else c[:16]) if copies and k % 4 else np.zeros(16, int) if copies else None), k % len(self.carriers), noise, cut, tuned=tuned[k % 2] if isinstance(tuned, tuple) else tuned); x = np.stack([x.real, x.imag], 1) * 5 + .5
             out.append((int(k * self.cycle * FS) + start, np.clip(np.round(x), -8, 7).astype(np.int8), 0))
         return out
 
@@ -138,6 +138,15 @@ def test_half_of_the_packets_on_a_channel_out_of_reach():
         L, y = play(frames[::2], ch); assert L.half > .4 and L.state()["half"] and abs(L.reader.link["cycle"] - LG.cycle) < 1e-6 and tones(y, 100)[0] > .97
     L, y = play(frames, 1); assert not L.state()["half"] and tones(y, 440)[0] > .97
     L, y = play([f for k, f in enumerate(frames) if k < 80 or k % 2], 3); assert L.half > .4 and tones(y, 100)[0] > .97                 # it moves away while we listen
+
+
+def test_a_recording_that_hops_between_two_far_channels():
+    l = Link(4, (5730.318, 5786.57)); frames = [(i, x, n, k % 2) for k, (i, x, n) in enumerate(l.song(160, cut=1.4e-3, copies=True, tuned=(S.MHZ, 5787)))]
+    L = S.Live(FS); [L.feed(*f[:3]) for f in frames[:80:2]]; assert L.half > .4                                # hears one channel only
+    far = [f[:3] for f in frames[1:12:2]]; start = L.reader.link["start"]; at = S.same_link(FS, 5787, far, start); assert abs(at - 5786.57) < .02
+    assert S.same_link(FS, 5787, LG.song(3, tuned=5731), start) is None
+    L.hop(5787); L.channel = 1; y = np.concatenate([p for f in frames if (p := L.feed(*f)) is not None]); y = y[len(y) // 3:]
+    assert not L.state()["half"] and L.state()["carriers"] == [5730.32, 5786.57] and tones(y, 440)[0] > .97
 
 
 def test_silence_before_the_music():
