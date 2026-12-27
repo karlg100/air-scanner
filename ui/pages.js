@@ -78,7 +78,7 @@ function renderRec(){
   const r = REC;
   $("#rec-list").innerHTML = r.recordings.length ? r.recordings.map(x => `<tr><td><b>${esc(x.label)}</b><br><span class="mutedc">${esc(x.mode)}${x.decoder ? " · decode " + esc(x.decoder) : ""}</span></td>
     <td>${(+x.mhz).toFixed(x.mhz < 30 ? 4 : 3)} MHz</td><td>${x.daily ? "daily " + localHM(x.daily) : "once " + tstr(x.at)} · ${x.minutes} min</td>
-    <td>${x.enabled === false ? "off" : x.next ? tstr(x.next) : "–"}</td>
+    <td>${x.enabled === false ? "off" : x.next ? tstr(x.next) : x.at ? "done" : "–"}</td>
     <td><button data-ren="${esc(x.id)}" data-on="${x.enabled === false ? 1 : 0}">${x.enabled === false ? "Turn on" : "Turn off"}</button> <button class="del" data-rdel="${esc(x.id)}">Delete</button></td></tr>`).join("")
     : `<tr><td colspan="5" class="mutedc">Nothing scheduled. Pick a preset below or add your own.</td></tr>`;
   $("#rec-presets").innerHTML = r.presets.map((p, i) => `<button class="btn" data-preset="${i}" title="${esc(p.note || "")}">${esc(p.label)}</button>`).join("");
