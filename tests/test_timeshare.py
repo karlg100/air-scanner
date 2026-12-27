@@ -66,6 +66,9 @@ def test_setting_shares_over_the_api(tmp_path, monkeypatch):
     r, = web.scan_time_set(dict(rx="rtl0", shares={"sweep": 40, "listen:ism315:x": 30}, turns={"listen:ism315:x": 15}, every={"fm": 5}))["receivers"]
     S = {j["id"]: j["share"] for j in r["jobs"]}; assert r["on"] and S["listen:ism315:x"] == 30 and S["listen:fm:x"] == S["listen:adsb:x"] == 15 and abs(sum(S.values()) - 100) < .1
     assert next(j for j in r["jobs"] if j["id"] == "listen:ism315:x")["turn_s"] == 15 and r["bands"][0]["every"] == 5
+    web.scan_time_set(dict(rx="rtl0", on=False)); r, = web.scan_time_set(dict(rx="rtl0", shares={"listen:ism315:x": 28}))["receivers"]     # from automatic: the others keep their proportions
+    assert {j["id"]: j["share"] for j in r["jobs"]} == {"sweep": 54, "listen:ism315:x": 28, "listen:fm:x": 9, "listen:adsb:x": 9}
+    web.scan_time_set(dict(rx="rtl0", shares={"sweep": 40, "listen:ism315:x": 30}))
     for bad in (dict(shares={"listen:nope:x": 5}), dict(shares={"sweep": 0}), dict(shares={"sweep": -5}), dict(shares={"sweep": "x"}), dict(shares={"sweep": float("nan")}), dict(shares=[1]), dict(turns={"listen:fm:x": 300}), dict(every={"fm": 0}), dict(every={"wifi": 2})):
         with pytest.raises(ValueError): web.scan_time_set(dict(rx="rtl0", **bad))
     with pytest.raises(ValueError): web.scan_time_set(dict(rx="sdr5", on=True))
