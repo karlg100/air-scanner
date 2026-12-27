@@ -188,6 +188,14 @@ def test_flex_decoder_reads_the_message_and_reaches_the_decodes(db):
     U.delete_rule(db, r["id"])
 
 
+def test_a_tire_read_from_a_capture_is_in_the_log_of_cars(db, monkeypatch):
+    import cars
+    demod = U.demodulate; tire = dict(type="TPMS", model="Ford", id="abc123", pressure_kPa=220.6, mic="CHECKSUM"); cars._CACHE.clear()
+    monkeypatch.setattr(U, "demodulate", lambda *a: (demod(*a)[0], [tire, dict(tire, id="bad", mic="PARITY")]))
+    k, _ = capture(db, a_case(db), pwm()); c, = cars.items(db)
+    assert c["n"] == 1 and c["data"]["visits"] == 1 and c["data"]["listened_h"]["today"] == 0 and [r[0] for r in db.execute("SELECT dev_id FROM decodes")] == ["abc123"]
+
+
 @need_rtl433
 def test_bad_flex_specs_are_refused(db):
     for flex, why in (("m=NOPE,s=1", "refuses"), ("m=OOK_PWM,s=1;reboot", "flex: an"), ("m=OOK_PWM,s=225,l=415,r=4000,zz=1", "refuses")):
