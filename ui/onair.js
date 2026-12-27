@@ -75,7 +75,7 @@ let DETS = [];
 function renderAir(){
   const all = signalList(), f = AIRF && AIRF.band === BAND ? AIRF.f : null, tol = Math.max(.5, (fWin()[1] - fWin()[0]) * .004), B = bandOf(BAND);
   DETS = (all || []).filter(d => f == null || d.lo <= f + Math.min(tol, .5) && d.hi >= f - Math.min(tol, .5));
-  const af = $("#airfocus"); af.hidden = f == null; if (f != null) put(af, `<span>At <b>${f.toFixed(fDp())} MHz</b></span><span class="ab">${rxList().some(r => r.streams && r.ranges.some(q => q[0] <= f && f <= q[1])) ? `<button class="btn sm" data-lis="${f.toFixed(4)}">Listen</button>` : ""}<button class="btn sm" data-all>Show all</button></span>`);
+  const af = $("#airfocus"); af.hidden = f == null; if (f != null) put(af, `<span>At <b>${f.toFixed(fDp())} MHz</b></span><span class="ab">${canListen(f) ? `<button class="btn sm" data-lis="${f.toFixed(4)}">Listen</button>` : ""}<button class="btn sm" data-all>Show all</button></span>`);
   const n = $('#tabs [data-t="signals"]'); put(n, `Signals${all && all.length ? ` <i>${all.length}</i>` : ""}`);
   put($("#dets"), DETS.length ? DETS.map((d, i) => `<div class="det${PIN && PIN.key === boxKey(d) ? " on" : ""}" data-i="${i}" tabindex="0"><i style="background:${d.color}"></i><div><div class="dt"><b>${esc(d.label)}</b>${confTag(d.confidence)}</div>
       <div class="mutedc">${fmtF(d.lo, d.hi)} · ${seen(d)}${d.src_band ? " · found in " + esc((bandOf(d.src_band) || {}).short || d.src_band) : ""}</div><div class="ev">${esc(d.evidence)}</div>${d.media ? `<div class="md"><span class="mtag ${d.media.type}" title="${esc(d.media.what)}">${MEDIA_ICON[d.media.type]} ${esc(d.media.label)}</span>${playBtn(d.media)}</div>` : ""}</div></div>`).join("")

@@ -7,6 +7,8 @@ The full narrative, with measurements and dead ends, is in [docs/history.md](doc
   radio stations, lightning and surveys, and what each really got in the last hour: its part, how often it came up, and the longest wait. Move a slider to give a job more; the rest shrink to fit.
   You can also set how long a turn lasts and how often each band is swept. The shares work at once and hold after a restart. Until you set them, a receiver divides its time as before.
   Over MCP: `get_scan_time` and `set_scan_time` ([docs/user-guide.md](docs/user-guide.md#scan-time)).
+- **The soundbar's link has its Listen button.** The sweeps show the link a little wider than the page expected, so its detection had no button. It now
+  has one however the link is named, and so do the Media page, a selected range and a clicked frequency there.
 - **A still picture from analog video.** Click a video signal at 2.4 or 5.8 GHz, or drag across it, and choose **Try for a picture**. An
   ESP32-C5 records a quarter second, and the scanner puts the video fields in it together into one black-and-white picture (NTSC or PAL). For analog
   drones and wireless cameras; digital video can't be shown. Over MCP: `get_video_still`. Tested on simulated cameras so far, not on a real one.
