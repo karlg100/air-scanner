@@ -18,8 +18,8 @@ def place(mhz):
     return MHZ if LO <= mhz <= HI else round(mhz, 3) if BAND[0] <= mhz <= BAND[1] else None
 
 
-RATE = 1.5e6; BLOCKS = 3; SYMS = 228 * BLOCKS          # only the first three blocks are needed for the sound
-FRAMES = 48; BASS = 16; SUB = 0x100                                 # samples in a packet: speakers, subwoofer
+RATE = 1.5e6; BLOCKS = 3; SYMS = 228 * BLOCKS; MOST = 8          # the first three blocks hold the sound, one of up to five more the last packet's bass
+FRAMES = 48; BASS = 16; SUB = 0x100; COPY = 0x120                                 # samples in a packet: speakers, subwoofer
 GRAY = np.array([[0, 0], [0, 1], [1, 1], [1, 0]], np.uint8)       # steps of 45, 135, 225 and 315 degrees
 
 
@@ -86,7 +86,7 @@ def repair(bits, doubt):
 # 64 bits (the start) are all that can differ. The check bits of an error-free packet are linear in them: 108 equations for 64
 # unknowns, so one packet gives the start, and the 44 equations left over prove that it is such a packet and where its sound begins.
 def _register():
-    r = np.zeros((456 * BLOCKS, 64), np.uint8); r[:64] = np.eye(64, dtype=np.uint8)
+    r = np.zeros((456 * MOST, 64), np.uint8); r[:64] = np.eye(64, dtype=np.uint8)
     for i in range(64, len(r)): r[i] = r[i - 4] ^ r[i - 22] ^ r[i - 24] ^ r[i - 30] ^ r[i - 36] ^ r[i - 64]
     return r
 
@@ -102,7 +102,7 @@ def _solver(A):
     return W[:m, m:], W[m:, m:]
 
 
-REGISTER = _register(); START, PROOF = (x.T.astype(np.float32) for x in _solver(_checks(REGISTER.T).T))
+REGISTER = _register(); START, PROOF = (x.T.astype(np.float32) for x in _solver(_checks(REGISTER[:456 * BLOCKS].T).T))
 
 
 def scramble(start): return (REGISTER @ np.asarray(start, np.uint8) & 1).astype(np.uint8)
@@ -179,41 +179,58 @@ class Reader:
     def __init__(self, fs, tuned, link):
         self.fs, self.h, self.link = fs, _taps(fs), link; self.ref = np.exp(-1j * np.radians(45 + 90 * link["steps"])) * link["on"]; self.weight = link["on"].sum()
         n = np.arange(int(3e-3 * fs)); self.mix = [np.exp(-2j * np.pi * (c - tuned) * 1e6 / fs * n) for c in link["carriers"]]
-        self.mask = scramble(link["start"]); self.last = 0                                                                # the channel of the last packet
+        self.mask = scramble(link["start"]); self.more = []; self.last = 0                                                                # the channel of the last packet
 
     def _find(self, z, ch):
         y = np.convolve(z * self.mix[ch][:len(z)], self.h, "same"); n = int((len(z) - 2) * RATE / self.fs) - 1; best = (0,)
+        m = min(n - SYMS - self.link["off"], 160)                         # where the packet can begin
+        if m < 1: return best
         for ph in range(self.PH):
-            s = _symbols(y, (np.arange(n) + ph / self.PH) * self.fs / RATE); d = s[1:] * np.conj(s[:-1]); d /= np.maximum(np.abs(d), 1e-9); m = n - 1 - SYMS - self.link["off"] + 1
-            if m < 1: return best
-            g = np.correlate(d[:m + 63], np.conj(self.ref), "valid"); j = int(np.abs(g).argmax()); v = abs(g[j]) / self.weight
-            if v > best[0]: best = (v, d, j, np.angle(g[j]), s)
+            d = _symbols(y, (np.arange(m + 64) + ph / self.PH) * self.fs / RATE); d = d[1:] * np.conj(d[:-1]); d /= np.maximum(np.abs(d), 1e-9)
+            g = np.correlate(d, np.conj(self.ref), "valid"); j = int(np.abs(g).argmax()); v = abs(g[j]) / self.weight
+            if v > best[0]: best = (v, j, np.angle(g[j]), y, ph, n)
         return best
 
-    def bits(self, z):
-        """-> (the bits (1368), which blocks are right, how many bits were mended), or None if it isn't a packet with sound."""
-        z = z[:len(self.mix[0])]; best = (0,); n = len(self.mix)
+    def bits(self, z, more=True):
+        """-> (the bits (1368), which blocks are right, how many bits were mended), or None if it isn't a packet with sound.
+        `more` then has the error-free ones of the blocks after them, as far as the burst was kept
+        (more=False leaves them alone, in half the time)."""
+        z = z[:len(self.mix[0]) if more else int((self.link["off"] + 160 + SYMS + 8) * self.fs / RATE)]; best = (0,); n = len(self.mix)
         for i in range(1, n + 1):                                        # normally the next channel's turn
             ch = (self.last + i) % n; b = self._find(z, ch)
             if b[0] > best[0]: best, at = b, ch
             if best[0] >= .8: break
         if best[0] < .5: return None
-        self.last = at; _, d, j, turn, s = best; a = j + self.link["off"]
+        self.last = at; _, j, turn, y, ph, n = best; a = j + self.link["off"]; k = min((n - 1 - a) // 228, MOST if more else BLOCKS)
+        s = _symbols(y, (np.arange(n) + ph / self.PH) * self.fs / RATE); d = s[1:] * np.conj(s[:-1]); d /= np.maximum(np.abs(d), 1e-9)
         e = d[j:a + SYMS] * np.exp(-1j * turn); turn += np.angle(-(e ** 4).sum()) / 4                                      # the exact carrier, from all symbols
-        st, doubt = _slice(s[j:a + SYMS + 1], turn); st, doubt = st[a - j:], doubt[a - j:]
-        return repair(GRAY[st].ravel() ^ self.mask, doubt)
+        st, doubt = _slice(s[j:a + 228 * k + 1], turn); st, doubt = st[a - j:], doubt[a - j:]; b = GRAY[st].ravel() ^ self.mask[:456 * k]
+        self.more = [q for q in b[456 * BLOCKS:].reshape(-1, 456) if not any(syndromes(q))]; return repair(b[:456 * BLOCKS], doubt[:SYMS])
+
+
+def header(b): return int(b[384:396] @ (1 << np.arange(11, -1, -1)))
 
 
 def samples(b):
-    """A block's 456 bits -> (its kind, its samples as signed numbers on a 16-bit scale). The 12 bits after the
-    data say what is in it: the lowest five how many of 16 bits are left out at the top because the sound is quiet (16, silence, is assumed), 0x100 the subwoofer,
-    0x800 (heard for the subwoofer only) that the numbers sit at the top of their words; what is left is the kind. A speaker's numbers get at most 8 bits
-    here, and the lowest bits are dropped if that isn't enough."""
-    h = int(b[384:396] @ (1 << np.arange(11, -1, -1))); n = min(h & 31, 16); w = 16 - n; sub = h & SUB; bits = b[:384].astype(int)
-    if n == 16: return h & 0x7e0, np.zeros(BASS if sub else FRAMES, int)
+    """A block's 456 bits -> (its kind, its samples as signed numbers on a 16-bit scale). The 12 bits after the data say what is in
+    it: the lowest four how many of 16 bits are left out at the top because the sound is quiet, 0x30 which part of a channel's data it
+    is (0: the sound), 0x080 the second speaker, 0x100 the subwoofer, 0x800 (heard for the subwoofer only) that the numbers sit at the
+    top of their words. The kind is all but the size and the last. A speaker's numbers get at most 8 bits here, and the lowest bits
+    are dropped if that isn't enough."""
+    h = header(b); n = h & 15; w = 16 - n; sub = h & SUB; bits = b[:384].astype(int)
     if sub: v = bits.reshape(-1, 24) @ (1 << np.arange(23, -1, -1)); drop = 0; v = v >> 8 + n if h & 0x800 else v
     else: v = bits.reshape(-1, 8) @ (1 << np.arange(7, -1, -1)); drop = max(0, w - 8); w -= drop
-    v = v & (1 << w) - 1; return h & 0x7e0, (v - (v >> w - 1 << w)) << drop
+    v = v & (1 << w) - 1; return h & 0x7f0, (v - (v >> w - 1 << w)) << drop
+
+
+def bass_before(blocks):
+    """The bass of the packet before, which a packet repeats in one of its later blocks (after two numbers of 16 - n bits), or None. All
+    zeros mean that the soundbar left it out."""
+    for b in blocks:
+        h = header(b); at = 2 * (16 - (h & 15))
+        if h & 0xff0 == COPY and at <= 8:
+            v = b[:384].astype(int).reshape(-1, 24)[:, at:at + 16] @ (1 << np.arange(15, -1, -1)); v = v - (v >> 15 << 16); return v if v.any() else None
+    return None
 
 
 class Resampler:
@@ -223,7 +240,7 @@ class Resampler:
     def __init__(self, step): self.step, self.pos, self.old = step, 0., np.zeros(self.N)
 
     def __call__(self, x):
-        y = np.r_[self.old, x]; t = np.arange(self.pos, len(x), self.step); self.pos = float(t[-1]) + self.step - len(x); self.old = y[-self.N:]
+        y = np.r_[self.old, x]; t = np.arange(self.pos, len(x), self.step); t = t[t < len(x)]; self.pos += len(t) * self.step - len(x); self.old = y[-self.N:]
         i = t.astype(int); u = np.arange(self.N) - (t - i)[:, None] - self.N / 2 + 1; k = np.sinc(u * .95) * .95 * np.cos(np.pi * u / (self.N + 1)) ** 2
         return (y[i[:, None] + 1 + np.arange(self.N)] * k).sum(1)
 
@@ -245,12 +262,15 @@ class Channel:
         self.kind, self.sub = kind, bool(kind & SUB); self.n = BASS if self.sub else FRAMES; rate = self.n / cycle; self.last = self.slope = self.off = 0.; self.lost = True
         self.high = HighPass(25 if self.sub else 90, rate); self.up = Resampler(rate / out)
 
-    def add(self, v):
+    def add(self, v, after=None):
         n = self.n
-        if v is None: x = self.last + np.cumsum(self.slope * .7 ** np.arange(1, n + 1)); self.lost = True
+        if v is None and after is not None:                              # a hole with sound on both sides: a curve that meets both
+            a, b = self.last, float(after[0]); u = np.arange(1, n + 1) / (n + 1); p, q = self.slope * (n + 1), float(after[1] - after[0]) * (n + 1)
+            x = a * (1 + 2 * u) * (1 - u) ** 2 + p * u * (1 - u) ** 2 + b * u * u * (3 - 2 * u) + q * u * u * (u - 1); self.slope = float(x[-1] - x[-2])
+        elif v is None: x = self.last + np.cumsum(np.clip(self.slope, -40, 40) * .7 ** np.arange(1, n + 1)); self.lost = True
         else:
-            x = v.astype(float); s = float(np.clip(x[-1] - x[-2], -40, 40))
-            if self.lost: x = x + (self.last + self.slope * .7 - x[0]) * np.maximum(0, 1 - np.arange(n) / (n / 2)); self.lost = False       # back from a bridge without a step
+            x = v.astype(float); s = float(x[-1] - x[-2])
+            if self.lost: x = x + (self.last + np.clip(self.slope, -40, 40) * .7 - x[0]) * np.maximum(0, 1 - np.arange(n) / (n / 2)); self.lost = False       # back from a bridge without a step
             self.slope = s
         self.last = float(x[-1]); return self.up(self.high(x))
 
@@ -262,7 +282,7 @@ class Live:
 
     def __init__(self, fs, tuned=MHZ, out=31250):
         self.fs, self.tuned, self.out, self.learner, self.reader = fs, tuned, out, Learner(fs, tuned), None; self.idx = self.last = None; self.parts = []; self.n = self.unread = 0
-        self.stat = dict(packets=0, missed=0, bad_blocks=0, mended_bits=0, lost=0); self.channel = 0; self.level_db = None; self.channels = []; self.names = []; self.gain = self.power = self.anchor = None; self.count = self.odd = 0
+        self.stat = dict(packets=0, missed=0, bad_blocks=0, mended_bits=0, lost=0); self.channel = 0; self.level_db = None; self.channels = []; self.names = []; self.gain = self.power = self.anchor = None; self.count = self.odd = self.other = 0; self.bass = None; self.half = 0.; self.turns = 0
 
     def feed(self, idx, iq, lost=0):
         """One frame (first sample number, int8 pairs) -> the sound of the burst that ended before it, or None."""
@@ -274,12 +294,13 @@ class Live:
     def _burst(self):
         if self.n < SYMS / RATE * self.fs: return None                       # too short for sound: the soundbar's own packets
         z = np.concatenate(self.parts).astype(np.float32); z -= z.mean(0); z = z[:, 0] + 1j * z[:, 1]; t = self.idx / self.fs       # the board's DC offset sits beside a carrier
-        got = self.reader.bits(z) if self.reader else None; running = self.last is not None and t - self.last < 0.1
+        self.turns += 1; more = self.last is None or self.reader is None or self.turns % 16 < 5 or t - self.last > 1.2 * self.reader.link["cycle"]        # the repeated bass is of use after a missed packet, and to notice a channel out of reach
+        got = self.reader.bits(z, more) if self.reader else None; running = self.last is not None and t - self.last < 0.1
         if got is None or sum(got[1]) < (1 if running else 2):               # not a packet: its check bits don't fit
             self.unread += 1
             if (not self.reader or self.unread < 20 or self.unread % 10 == 0) and (link := self.learner.add(t, z)): self._learned(link)
             return None
-        self.unread = 0; bits, ok, mended = got; blocks = [samples(bits[456 * k:456 * k + 456]) if ok[k] else None for k in range(BLOCKS)]; cycle = self.reader.link["cycle"]
+        self.unread = 0; bits, ok, mended = got; blocks = [samples(bits[456 * k:456 * k + 456]) if ok[k] else None for k in range(BLOCKS)]; link = self.reader.link; copy = bass_before(self.reader.more); self._hidden(copy, t); cycle = link["cycle"]
         if self.channels and not mended and all(ok) and [b[0] for b in blocks] != [c.kind for c in self.channels]:       # an error-free packet is right about what it holds
             self.odd += 1
             if self.odd > 3: self.channels = []
@@ -299,9 +320,21 @@ class Live:
             self.reader.link["cycle"] = cycle = (t - self.anchor) / self.count
             for c in self.channels: c.up.step = c.n / cycle / self.out
         s = self.stat; s["packets"] += 1; s["missed"] += gap; s["mended_bits"] += mended
+        self.half += .02 * (min(gap, 1) - self.half)
         got = [b[1] if b is not None and b[0] == c.kind else None for b, c in zip(blocks, self.channels)]           # about 1 in 30 broken blocks passes for a mended one
         s["bad_blocks"] += sum(v is None for v in got)
-        return np.concatenate([self._pcm([c.add(v) for c, v in zip(self.channels, row)]) for row in [[None] * BLOCKS] * gap + [got]])
+        rows = [[(None, None)] * BLOCKS for _ in range(gap)] + [[(v, None) for v in got]]
+        if gap:                                                          # what is known about the last packet that was missed
+            rows[-2] = [(copy if c.sub else None, v if gap == 1 else None) for c, v in zip(self.channels, got)]
+        self.bass = next((v for c, v in zip(self.channels, got) if c.sub), None)
+        return np.concatenate([self._pcm([c.add(*q) for c, q in zip(self.channels, row)]) for row in rows])
+
+    def _hidden(self, copy, t):
+        """A soundbar can send every second packet on a channel too far away to be heard. What is heard then looks regular, only twice as
+        slow. But the bass that a packet repeats isn't that of the last packet heard."""
+        if copy is None or self.bass is None or self.last is None or t - self.last > 1.2 * self.reader.link["cycle"]: return
+        self.other = 0 if (copy == self.bass).all() else self.other + 1
+        if self.other >= 4: self.reader.link["cycle"] /= 2; self.channels = []; self.other = 0; self.half = 1.
 
     def _learned(self, link):
         """Start reading, or go on with one more channel of the same soundbar, or with another soundbar."""
@@ -322,18 +355,20 @@ class Live:
         self.alike += .02 * (np.array([d @ d[0], (d ** 2).sum(1)]) - self.alike); c = self.alike[0] / np.sqrt(self.alike[1] * self.alike[1][0] + 1e-9)
         for i, v in zip(sp, c):
             if abs(v) > .25: self.sign[i] = np.sign(v)
+            if self.half > .4: self.sign[i] = 0                          # sound with holes in half of it would only spoil the bass
+            elif not self.sign[i]: self.sign[i] = 1
         self.turn = self.turn + np.clip(self.sign - self.turn, -.05, .05); return self.turn                                   # a change glides over 0.2 s
 
     def _pcm(self, x):
         """One packet's sound goes out when the next is known, so that the slow automatic level (one for each choice) can glide to what that needs."""
         n = min(map(len, x)); x = np.array([a[:n] for a in x]); self.power += .02 * ((x ** 2).mean(1) - self.power)
         x = np.vstack([(np.array([self.MIX[c.sub] for c in self.channels]) * self._signs(x)) @ x, x]); held, self.held = self.held, x; was = self.gain
-        self.gain = np.maximum(np.maximum(np.abs(x).max(1) * 1.1, was * .9995), 12.)
+        self.gain = np.maximum(np.maximum(np.abs(x).max(1) * 1.1, was * .9995), 40.)
         if held is None: return np.zeros(0, np.int16)
         k = self.channel if 0 <= self.channel <= BLOCKS else 0; p = held[k] / np.linspace(was[k], self.gain[k], held.shape[1])
         self.level_db = round(10 * np.log10(float(np.mean(p ** 2)) + 1e-9), 1); return np.round(np.clip(p, -1, 1) * 28000).astype(np.int16)
 
     def state(self):
         """For the page: the channels and how loud each is, in dB below the loudest a 16-bit number can be."""
-        return dict(self.stat, channels=[dict(id=i + 1, name=n, db=round(10 * float(np.log10(p + 1e-3)) - 90.3, 1)) for i, (n, p) in enumerate(zip(self.names, self.power if self.power is not None else []))],
+        return dict(self.stat, half=self.half > .4, channels=[dict(id=i + 1, name=n, db=round(10 * float(np.log10(p + 1e-3)) - 90.3, 1)) for i, (n, p) in enumerate(zip(self.names, self.power if self.power is not None else []))],
                     carriers=[round(c, 2) for c in self.reader.link["carriers"]] if self.reader else [])

@@ -5,6 +5,9 @@ The full narrative, with measurements and dead ends, is in [docs/history.md](doc
 ## Unreleased
 - **The soundbar's channels no longer cancel each other.** Its two speakers get nearly the same sound upside down, so playing them together took most of the music
   out and left bass and noise. The mix now turns one of them round when they are opposite.
+- **The soundbar's bass plays right when half of its packets are out of reach.** The soundbar can send every second packet on a channel up to 56 MHz away. Listen
+  then played what was left at half speed. It now notices, restores the bass from the copy each packet carries, and leaves the speakers out of the mix, because half of their
+  sound is missing. Silent channels are no longer turned up until their noise is loud.
 - **Walkie-talkies: listen, scan and record.** The new **Walkies** page scans the channels handheld radios use (FRS/GMRS 1-22 and repeater inputs, MURS, business handhelds, and
   your own), stops on whoever talks, and records each conversation. Interference and stuck buttons are left alone. Every conversation shows its privacy code, a CTCSS tone or a
   DCS number. Listen to one channel with one code, or keep scans to the codes you choose. Over MCP: `list_walkie_talkies` and `scan_walkie_talkies`.
