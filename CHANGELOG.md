@@ -3,6 +3,8 @@
 The full narrative, with measurements and dead ends, is in [docs/history.md](docs/history.md).
 
 ## Unreleased
+- **Fewer clicks in the soundbar's sound.** A Wi-Fi beacon right before a packet hid it, about three times a second. The decoder now also looks where the packet is due: 2,207 of
+  2,207 packets read in a 10 s recording, 2,173 before.
 - **The soundbar's speakers on two far channels.** When half of the packets are out of reach, Listen now looks for the other channel all over the band, which takes a few seconds,
   and then follows both in turn. It needs ESP32-C5 firmware that can record on two frequencies (`RECHOP`). Tested on simulated signals only so far.
 - **The soundbar's channels no longer cancel each other.** Its two speakers get nearly the same sound upside down, so playing them together took most of the music

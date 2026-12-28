@@ -334,6 +334,10 @@ class Live:
         z = np.concatenate(self.parts).astype(np.float32); z -= z.mean(0); z = z[:, 0] + 1j * z[:, 1]; t = self.idx / self.fs       # the board's DC offset sits beside a carrier
         self.turns += 1; more = self.last is None or self.reader is None or self.turns % 16 < 5 or t - self.last > 1.2 * self.reader.link["cycle"]        # the repeated bass is of use after a missed packet, and to notice a channel out of reach
         got = self.reader.bits(z, more, self.side) if self.reader else None; running = self.last is not None and t - self.last < 0.1
+        if running and self.reader and (got is None or not sum(got[1])):     # another sender just before it, such as a Wi-Fi beacon: look where the packet is due
+            cycle = self.reader.link["cycle"]; k = max(1, round((t + len(z) / self.fs / 2 - self.last) / cycle)); at = [int((self.last + q * cycle - t - 4e-5) * self.fs) for q in (k, k + 1)]
+            if at := next((q for q in at if 0 < q < len(z) - SYMS / RATE * self.fs), None):
+                if (late := self.reader.bits(z[at:], more, self.side)) and sum(late[1]) > 1: got = late; t += at / self.fs
         if got is None or sum(got[1]) < (1 if running else 2):               # not a packet: its check bits don't fit
             self.unread += 1; self.tries += 1
             if (not self.reader or self.tries < 60 or self.tries % 10 == 0) and (link := self.learner.add(t, z, self.places[self.side] if len(self.places) > 1 else None)): self._learned(link)

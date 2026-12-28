@@ -806,7 +806,7 @@ class Worker:
 
     def run_soundlink(self, a):
         """Play a soundbar's wireless speaker link (soundlink.py): the board records without gaps and sends only the start of each
-        burst; another thread turns them into sound, so that the board is always read in time."""
+        burst (2.6 ms over SPI, because a packet can come right behind another sender's); another thread turns them into sound, so that the board is always read in time."""
         import audio, soundlink, socket
         if "gapfree4" not in self.rx.caps.features: raise RuntimeError("this receiver can't record without gaps (needed for this link)")
         code = next((k for k, v in self.rx.caps.rates.items() if v == 4e6), None)
@@ -840,7 +840,7 @@ class Worker:
         live.channel = int(a.get("channel") or 0); watch = SessionWatch(self, a, st, every=0.5, tick=pick)
         try:
             self.rx.set_gain(min(65, self.rx.caps.gain[1])); self.rx.set_bandwidth(11); self.rx.tune(a["mhz"])
-            going = lambda: not (self.stop or watch.ended); burst = 1400 if getattr(getattr(self.rx, "d", None), "spi", None) else 620
+            going = lambda: not (self.stop or watch.ended); burst = 2600 if getattr(getattr(self.rx, "d", None), "spi", None) else 620
             can = "gapfree_hop" in self.rx.caps.features; wide = next((k for k, v in self.rx.caps.rates.items() if v == 8e6), code)
             other = None; seek = time.monotonic(); wait = 5; quit_at = seek + SESSION_MAX_S; gone = []
             while going() and time.monotonic() < quit_at:

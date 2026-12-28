@@ -140,6 +140,13 @@ def test_half_of_the_packets_on_a_channel_out_of_reach():
     L, y = play([f for k, f in enumerate(frames) if k < 80 or k % 2], 3); assert L.half > .4 and tones(y, 100)[0] > .97                 # it moves away while we listen
 
 
+def test_a_packet_right_behind_another_sender():
+    """A Wi-Fi beacon every 307 ms ran into the packet that was due: one long burst, with the packet at its end."""
+    frames = LG.song(400, cut=1.1e-3); n = 4400; other = np.clip(np.round(rng.normal(0, 4, (n, 2))), -8, 7).astype(np.int8)
+    for k in range(60, 400, 34): i, x, lost = frames[k]; frames[k] = (i - n, np.concatenate([other, x]), lost)
+    L, y = play(frames, 1); assert L.stat["missed"] == 0 and L.stat["packets"] >= 390 and tones(y, 440)[0] > .97
+
+
 def test_a_recording_that_hops_between_two_far_channels():
     l = Link(4, (5730.318, 5786.57)); frames = [(i, x, n, k % 2) for k, (i, x, n) in enumerate(l.song(160, cut=1.4e-3, copies=True, tuned=(S.MHZ, 5787)))]
     L = S.Live(FS); [L.feed(*f[:3]) for f in frames[:80:2]]; assert L.half > .4                                # hears one channel only
