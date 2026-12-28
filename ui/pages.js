@@ -302,7 +302,7 @@ async function followStart(o, what, more){
   await listenStop(false);
   let s;
   try { s = await postJSON("/api/audio/start", {...more, mode: "follow", what, pi: o === "pi", quiet: o.startsWith("log"), minutes: o === "log8" ? 480 : 60}); }
-  catch(e) { soundOff(); throw e; }
+  catch(e) { startFailed(); throw e; }
   if (o !== "here") { P.sess = null; $("#pbar").hidden = true; return; }
   P.sess = s; $("#pbar").hidden = false; $("#p-what").textContent = s.label; $("#p-sub").textContent = "starting…";
   P.poll = setInterval(listenPoll, 1000);

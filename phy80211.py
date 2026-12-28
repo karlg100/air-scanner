@@ -344,7 +344,6 @@ def classify_after_lsig(rx, lsig):
 def descramble_ofdm(bits):
     """Data scrambler: the first 7 SERVICE bits are zero before scrambling, which gives the seed."""
     b = np.asarray(bits, np.int8)
-    reg = [int(v) for v in b[6::-1]]                      # x7..x1 recovered from first 7 bits
     # Run the scrambler from that state: s_n = s_{n-7} ^ s_{n-4}
     s = list(b[:7].astype(int)); out = list(b[:7] ^ np.array(s, np.int8))
     for n in range(7, len(b)):
@@ -447,7 +446,7 @@ def decode_dsss_capture(x, fs, f_off=0.0):
     c = np.correlate(y, tpl, "valid")
     mag = np.abs(c)
     # pick the sampling phase with the strongest despread output, per region
-    best = None; res = []
+    res = []
     phases = [np.mean(mag[p::L][:len(mag) // L - 1]) for p in range(L)]
     ph = int(np.argmax(phases))
     d = c[ph::L]

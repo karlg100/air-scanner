@@ -51,7 +51,7 @@ async function listenStart(mhz, mode, pi, decoder){
   let s;
   try { s = await postJSON("/api/audio/start", {mhz, mode, rx: $("#l-rx").value || null, pi, minutes: +$("#l-min").value || 30,
                                               squelch: $("#l-sq").checked ? null : false, decoder: decoder !== undefined ? decoder : ($("#l-dec").value || null)}); }
-  catch(e) { soundOff(); openListen(mhz); lmsg("Couldn't start: " + e.message, true); return; }
+  catch(e) { startFailed(); openListen(mhz); lmsg("Couldn't start: " + e.message, true); return; }
   P.sess = s; $("#lpop").hidden = true;
   $("#pbar").hidden = false; $("#p-chan").hidden = true; $("#p-ch").innerHTML = "";
   $("#p-what").textContent = `${(+s.mhz).toFixed(s.mhz < 30 ? 4 : 3)} MHz`;
@@ -91,6 +91,11 @@ async function playStream(s){
     const src = P.ctx.createBufferSource(); src.buffer = buf; src.connect(out); src.start(at);
   }
 }
+// The next one couldn't start, and what played before has lost its sound here: end that too, unless it's the Pi's own speaker, which plays on.
+function startFailed(){
+  soundOff();
+  if (P.sess && P.sess.pi) { clearInterval(P.poll); P.poll = setInterval(listenPoll, 2000); } else listenStop(true);
+}
 async function listenStop(tell){
   if (P.ctrl) { P.ctrl.abort(); P.ctrl = null; P.out.disconnect(); }
   clearInterval(P.poll); P.poll = null;
@@ -99,9 +104,10 @@ async function listenStop(tell){
   if (s) { try { await postJSON("/api/audio/stop", {id: s.id}); } catch(e) {} }
 }
 async function listenPoll(){
-  if (!P.sess) return;
+  const s = P.sess; if (!s) return;
   let a; try { a = await j("/api/audio"); } catch(e) { return; }
-  if (!a.active || !a.request || a.request.id !== P.sess.id) { listenStop(false); P.sess = null; $("#pbar").hidden = true; soundOff(); return; }
+  if (P.sess !== s) return;                                          // stopped, or another one started, while asking
+  if (!a.active || !a.request || a.request.id !== s.id) { listenStop(false); P.sess = null; $("#pbar").hidden = true; soundOff(); return; }
   const st = a.state || {};
   if (st.state === "error") { $("#p-sub").textContent = "error: " + st.error; return; }
   const lvl = st.level_db != null ? Math.max(0, Math.min(100, (st.level_db + 60) * 2)) : 0;

@@ -4,6 +4,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 import scanner, video_tx as tx, videostill
+from conftest import AtOnce
 
 FS = 20e6
 
@@ -55,7 +56,7 @@ def test_the_whole_way_through_the_scanner(tmp_path, monkeypatch, camera):
     monkeypatch.setattr(web, "IQ_DIR", str(tmp_path)); monkeypatch.setattr(scanner, "IQ_DIR", str(tmp_path)); monkeypatch.setattr(scanner, "IMG_DIR", str(tmp_path / "img")); monkeypatch.setattr(web, "IMG_DIR", str(tmp_path / "img"))
     dbp = str(tmp_path / "a.db"); monkeypatch.setattr(scanner, "DB_PATH", dbp); db = sqlite3.connect(dbp)
     db.executescript("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT)")
-    monkeypatch.setattr(web, "db_rw", lambda: sqlite3.connect(dbp)); monkeypatch.setattr(web, "db", lambda: sqlite3.connect(dbp)); monkeypatch.setattr(web, "_load_rx", lambda m: None); monkeypatch.setattr(web.BD, "read_assign", lambda m: {})
+    monkeypatch.setattr(web, "db_rw", lambda change=False: sqlite3.connect(dbp)); monkeypatch.setattr(web, "db", lambda: sqlite3.connect(dbp)); monkeypatch.setattr(web, "_load_rx", lambda m: None); monkeypatch.setattr(web.BD, "read_assign", lambda m: {})
     monkeypatch.setattr(web.BD, "RECEIVERS", dict(sdr5=dict(name="ESP32-C5", rx=[(2200, 2650), (5150, 5900)], features=["gapfree"], bw_max=48)))
     with pytest.raises(ValueError, match="takes an ESP32-C5"): web.video_still(dict(mhz=1200))
     q = web.video_still(dict(mhz=5895, by="page")); assert q["still"] and q["squelch_db"] == 0 and q["device"] == "sdr5" and "program" not in q      # its upper edge is past the range's end
@@ -67,7 +68,7 @@ def test_the_whole_way_through_the_scanner(tmp_path, monkeypatch, camera):
     from receivers.base import Receiver
     rx = SimpleNamespace(caps=SimpleNamespace(rates={2: 20e6, 3: 10e6, 4: 8e6}, bw_max=48, bw_min=11, chip="ESP32-C5", features={"gapfree"}), record=record, set_bandwidth=lambda b: None, tune=lambda f: f, gain=65)
     rx.slow_plan = lambda lo, hi, m: Receiver.slow_plan(rx, lo, hi, m)
-    monkeypatch.setattr(scanner, "pool", lambda: None); monkeypatch.setitem(scanner._POOL, "ex", SimpleNamespace(submit=lambda fn, *a: fn(*a))); monkeypatch.setitem(scanner._POOL, "pending", [])
+    monkeypatch.setattr(scanner, "pool", lambda: None); monkeypatch.setitem(scanner._POOL, "ex", AtOnce()); monkeypatch.setitem(scanner._POOL, "pending", [])
     w = scanner.Worker.__new__(scanner.Worker); w.rx = rx; w.drv = SimpleNamespace(title="ESP-SDR"); w.stop = False; w.dev = "sdr5"; w.db = db
     assert w.run_iq(q) and calls[1] == (2, 0.25, 0)
     s = web.iq_list()["sessions"][0]; res = web.iq_result(q["id"]); pics = web.pictures()["pictures"]

@@ -45,7 +45,7 @@ function acHead(){
   const n = AC.items.filter(a => nowS() - a.last < AC_NOW).length, p = AC.items.filter(a => a.lat != null).length, S = AC.st;
   AC.el.querySelector(".acmap").classList.toggle("nomap", !p);                                  // nothing to place: leave the room to the list
   put($("#ac-n"), `${n} aircraft now`);
-  put($("#ac-note"), `${p ? `${p} on the map` : "none has sent its position yet"}${AC.items.length > n ? `, ${AC.items.length} in this window` : ""}` + (S && !AC.live && S.band_rx && +S.listen_s ? ` · listens ${S.listen_s} s every ${S.every_s} s` : "") + (S && !S.home ? " · set the scanner's position under Recordings to see distances" : ""));
+  put($("#ac-note"), `${p ? `${p} on the map` : "none has sent its position yet"}${AC.items.length > n ? `, ${AC.items.length} in this window` : ""}` + (S && !AC.live && S.band_rx && +S.listen_s ? ` · listens ${S.listen_s} s every ${S.every_s} s` : "") + (S && !S.home ? " · set the scanner's position under Pictures to see distances" : ""));
   const b = $("#ac-live"); if (!b) return;
   b.hidden = !S || !S.receivers.length; b.classList.toggle("go", !AC.live);
   put(b, AC.live ? "Stop watching live" : "Watch live"); b.title = AC.live ? "Go back to sweeping the other bands" : "The receiver stays on 1090 MHz while this is open; its other bands wait";
@@ -66,8 +66,10 @@ function acKeep(){
   clearInterval(AC.timer);
   AC.timer = setInterval(async () => {
     if (document.hidden || !AC.el || !AC.el.isConnected || !AC.el.offsetParent) return;        // not looking any more: the session runs out by itself
-    let r; try { r = await postJSON("/api/audio/keep", {id: AC.live.id}); } catch(e) { return; }
-    if (!r.active || !r.request || r.request.id !== AC.live.id) { clearInterval(AC.timer); AC.timer = null; AC.live = null; acHead(); return; }
+    const L = AC.live; if (!L) return;
+    let r; try { r = await postJSON("/api/audio/keep", {id: L.id}); } catch(e) { return; }
+    if (!AC.live || AC.live.id !== L.id) return;                  // stopped, or started anew, while asking
+    if (!r.active || !r.request || r.request.id !== L.id) { clearInterval(AC.timer); AC.timer = null; AC.live = null; acHead(); return; }
     if (typeof refreshDecoded === "function") refreshDecoded();
   }, 5000);
 }

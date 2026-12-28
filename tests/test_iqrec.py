@@ -6,6 +6,7 @@ import pytest
 import espsdr, iqdemod, iqrec, scanner
 from receivers import esp_sdr, sim
 from receivers.base import Candidate
+from conftest import AtOnce
 
 FS = 8e6
 
@@ -123,8 +124,7 @@ def test_a_recording_goes_through_the_scanner_to_the_demodulator(tmp_path, monke
     q = dict(id="20260101-000000", ts=1e9, lo=2436.0, hi=2438.0, seconds=0.2, gapfree=True, squelch_db=6, msps=2.4, state="queued")
     db.executescript("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT); CREATE TABLE unknown_caps (sid TEXT)")
     db.execute("INSERT INTO meta VALUES ('iq_req', ?)", (json.dumps(q),)); db.commit()
-    now = lambda fn, *a: fn(*a)
-    monkeypatch.setattr(scanner, "pool", lambda: None); monkeypatch.setitem(scanner._POOL, "ex", SimpleNamespace(submit=now)); monkeypatch.setitem(scanner._POOL, "pending", [])
+    monkeypatch.setattr(scanner, "pool", lambda: None); monkeypatch.setitem(scanner._POOL, "ex", AtOnce()); monkeypatch.setitem(scanner._POOL, "pending", [])
     w = scanner.Worker.__new__(scanner.Worker); w.rx = sim.SimReceiver(Candidate("sim", "sim0", "", "sim"), {}); w.drv = SimpleNamespace(title="sim"); w.stop = False; w.dev = "sim0"; w.db = db
     assert w.run_iq(q)
     res = json.load(open(tmp_path / "20260101-000000.json")); K = res["recording"]["kinds"]

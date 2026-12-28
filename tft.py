@@ -788,7 +788,7 @@ class App:
                 t = self.toast
                 while self.f_m.size(t)[0] > W - 24 and len(t) > 4: t = t[:-2]
                 if t != self.toast: t = t.rstrip() + "…"
-                r = self.pill(t, (W / 2, BAR_Y - 16), INK, BG, self.f_m)
+                self.pill(t, (W / 2, BAR_Y - 16), INK, BG, self.f_m)
         self.out.show(self.s)
 
     # ---- input ----

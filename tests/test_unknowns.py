@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 
 import classify, iqanalyse, iqdemod, scanner, unknowns as U
+from conftest import AtOnce
 
 FS, FC = 250e3, 434.28
 need_rtl433 = pytest.mark.skipif(not shutil.which("rtl_433"), reason="rtl_433 not installed")
@@ -97,10 +98,7 @@ class FakeRx:
 
 def worker(db, rx, monkeypatch):
     w = scanner.Worker("rtl0", type("D", (), dict(title="fake", name="fake")), "k"); w.rx = rx; w.settings = {}
-    class Now:                                     # run the decoder process's work at once
-        def submit(self, fn, *a):
-            fn(*a); return type("F", (), dict(done=lambda s: True))()
-    monkeypatch.setitem(scanner._POOL, "ex", Now()); monkeypatch.setitem(scanner._POOL, "pending", [])
+    monkeypatch.setitem(scanner._POOL, "ex", AtOnce()); monkeypatch.setitem(scanner._POOL, "pending", [])
     return w
 
 

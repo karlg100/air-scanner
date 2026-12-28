@@ -271,7 +271,7 @@ def test_the_web_page_picks_the_right_receiver(tmp_path, monkeypatch):
 
 def test_the_channel_changes_while_it_plays(tmp_path, monkeypatch):
     web = pytest.importorskip("web"); c = sqlite3.connect(tmp_path / "w.db"); c.execute("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT)"); c.commit()
-    monkeypatch.setattr(web, "db_rw", lambda: sqlite3.connect(tmp_path / "w.db")); monkeypatch.setattr(web, "db", lambda: sqlite3.connect(tmp_path / "w.db"))
+    monkeypatch.setattr(web, "db_rw", lambda change=False: sqlite3.connect(tmp_path / "w.db")); monkeypatch.setattr(web, "db", lambda: sqlite3.connect(tmp_path / "w.db"))
     with pytest.raises(ValueError): web.audio_channel(dict(channel=1))
     a = dict(id="abc", rx="b", mhz=5731, mode="soundlink", channel=0, until=0); c.execute("INSERT INTO meta VALUES ('audio', ?)", (json.dumps(a),)); c.commit()
     assert web.audio_channel(dict(id="abc", channel=3))["channel"] == 3 and json.loads(c.execute("SELECT value FROM meta").fetchone()[0]) == dict(a, channel=3)

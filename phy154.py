@@ -94,7 +94,7 @@ def _beacon(p):
 def parse_mac(psdu):
     if len(psdu) < 5: return {}
     fc = psdu[0] | (psdu[1] << 8)
-    ft, sec, pend, ackr, panc = fc & 7, (fc >> 3) & 1, (fc >> 4) & 1, (fc >> 5) & 1, (fc >> 6) & 1
+    ft, sec, ackr, panc = fc & 7, (fc >> 3) & 1, (fc >> 5) & 1, (fc >> 6) & 1
     dam, ver, sam = (fc >> 10) & 3, (fc >> 12) & 3, (fc >> 14) & 3
     r = dict(type=FT.get(ft, f"type {ft}"), seq=psdu[2], secured=bool(sec), ack_req=bool(ackr), version=ver)
     i = 3
