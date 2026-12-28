@@ -61,9 +61,17 @@ async function listenStart(mhz, mode, pi, decoder){
   if (s.decoder) { if (VIEW !== "rec") setView("rec"); else refreshPictures(); }                 // where the picture will show, and what it is waiting for
   if (!pi) playStream(s).catch(e => { if (e.name !== "AbortError") lmsg("Playback stopped: " + e.message, true); });
 }
+// When to start the next piece of sound, or null to leave it out. After it ran dry: a cushion first, larger each time. Too much queued, because a
+// delay is being caught up: leave pieces out until it's back to normal. Never start one before the last has ended, or they'd play on top of each other.
+function cue(P, now, len){
+  if (P.t < now + .02) { P.t = now + P.cush; P.cush = Math.min(1.5, P.cush * 1.5); }
+  if (P.t > now + 2.5) P.skip = true; else if (P.t < now + 1.6) P.skip = false;
+  if (P.skip) return null;
+  const at = P.t; P.t += len; return at;
+}
 async function playStream(s){
   P.gain.gain.value = +$("#p-vol").value;
-  const ctrl = new AbortController(); P.ctrl = ctrl; P.t = 0;
+  const ctrl = new AbortController(); P.ctrl = ctrl; P.t = 0; P.skip = false; P.cush = s.mode === "soundlink" ? .8 : .3;
   const out = P.out = P.ctx.createGain(); out.connect(P.gain);       // this stream's own output, so stopping it also drops what's queued
   setTimeout(soundState, 1000);                                      // a moment to start before saying it's blocked
   const r = await fetch(`/api/audio/stream?id=${encodeURIComponent(s.id)}`, {signal: ctrl.signal});
@@ -79,10 +87,8 @@ async function playStream(s){
     const dv = new DataView(bytes.buffer, bytes.byteOffset, n * 2), f = new Float32Array(n);
     for (let i = 0; i < n; i++) f[i] = dv.getInt16(i * 2, true) / 32768;
     const buf = P.ctx.createBuffer(1, n, rate); buf.getChannelData(0).set(f);
-    const src = P.ctx.createBufferSource(); src.buffer = buf; src.connect(out);
-    const now = P.ctx.currentTime;
-    if (P.t < now + 0.05 || P.t > now + 2) P.t = now + 0.3;          // (re)build a 0.3 s cushion; never drift behind
-    src.start(P.t); P.t += n / rate;
+    const at = cue(P, P.ctx.currentTime, n / rate); if (at === null) continue;
+    const src = P.ctx.createBufferSource(); src.buffer = buf; src.connect(out); src.start(at);
   }
 }
 async function listenStop(tell){

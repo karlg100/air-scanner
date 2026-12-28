@@ -806,37 +806,26 @@ class Worker:
 
     def run_soundlink(self, a):
         """Play a soundbar's wireless speaker link (soundlink.py): the board records without gaps and sends only the start of each
-        burst (2.6 ms over SPI, because a packet can come right behind another sender's); another thread turns them into sound, so that the board is always read in time."""
+        burst (2.6 ms over SPI, because a packet can come right behind another sender's); another process (soundlink.Remote) turns them into sound, so that the board is always read in time."""
         import audio, soundlink, socket
         if "gapfree4" not in self.rx.caps.features: raise RuntimeError("this receiver can't record without gaps (needed for this link)")
         code = next((k for k, v in self.rx.caps.rates.items() if v == 4e6), None)
         if code is None: raise RuntimeError("this receiver has no 4 MS/s rate (needed for this link)")
         sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); dst = ("127.0.0.1", int(os.environ.get("AIRSCAN_AUDIO_PORT", "8091")))
         head = b"ASA1" + str(a["id"]).encode()[:16].ljust(16); play = pi_speaker() if a.get("pi") else None
-        live = soundlink.Live(4e6, a["mhz"], audio.FS_AUDIO); q = queue.Queue(maxsize=8000); g0 = getattr(self.rx, "gain", None)
         st = dict(id=a["id"], rx=self.dev, mode="soundlink", mhz=a["mhz"], state="playing", pi=bool(play), started=time.time(), label=a.get("label"), talking=False)
-        def decode():
-            nonlocal play
-            heard = 0.0; out = []; more = True
-            while more:
-                fr = q.get(); more = fr is not None
-                if more and fr[0] == "hop": live.hop(fr[1]); continue
-                try: pcm = live.feed(*fr) if more else None
-                except Exception: log.exception("soundbar link"); continue
-                if pcm is not None: heard = time.monotonic(); out.append(pcm)
-                if out and (len(out) >= 10 or not more or time.monotonic() - heard > 0.1):          # 45 ms at a time
-                    b = np.concatenate(out).tobytes(); out = []
-                    for i in range(0, len(b), 8192): sock.sendto(head + b[i:i + 8192], dst)       # a long gap bridged is more than one packet holds
-                    if play:
-                        try: play.stdin.write(b); play.stdin.flush()
-                        except (BrokenPipeError, OSError): play = None
-                st.update(live.state(), talking=time.monotonic() - heard < 1, level_db=live.level_db, channel=live.channel, ts=time.time())
-        def take(*fr):
-            try: q.put_nowait(fr)
-            except queue.Full: st["dropped"] = st.get("dropped", 0) + 1                 # decoding fell behind
+        g0 = getattr(self.rx, "gain", None); heard = 0.0
+        def sound(b):
+            nonlocal play, heard
+            heard = time.monotonic()
+            for i in range(0, len(b), 8192): sock.sendto(head + b[i:i + 8192], dst)               # a long gap bridged is more than one packet holds
+            if play:
+                try: play.stdin.write(b); play.stdin.flush()
+                except (BrokenPipeError, OSError): play = None
+        live = soundlink.Remote(4e6, a["mhz"], audio.FS_AUDIO, sound)
+        def report(): st.update(live.state(), talking=time.monotonic() - heard < 1, ts=time.time())
         self.state("listening", info="soundbar link"); log.info("soundbar link: started on %s", self.dev)
-        t = threading.Thread(target=decode, daemon=True); t.start()
-        def pick(_db): live.channel = int(watch.now.get("channel") or 0)                        # can change while it plays
+        def pick(_db): live.channel = int(watch.now.get("channel") or 0); report()              # can change while it plays
         live.channel = int(a.get("channel") or 0); watch = SessionWatch(self, a, st, every=0.5, tick=pick)
         try:
             self.rx.set_gain(min(65, self.rx.caps.gain[1])); self.rx.set_bandwidth(11); self.rx.tune(a["mhz"])
@@ -846,28 +835,27 @@ class Worker:
             while going() and time.monotonic() < quit_at:
                 def on():
                     if can and live.state()["half"] and time.monotonic() > seek + wait: gone.append(1)               # half of the packets are missing
-                    return going() and not gone and not (usb and burst > 620 and live.stat["packets"] >= 300)
-                more = dict(hop=(other, 1e6 * live.reader.link["cycle"], 300, 1500, 200)) if other else {}
-                self.rx.record(code, quit_at - time.monotonic(), 6, on, bits=4, burst_us=burst, on_frame=take, **more)
+                    if not live.alive(): raise RuntimeError("the soundbar decoder stopped")
+                    return going() and not gone and not (usb and burst > 620 and live.now["packets"] >= 300)
+                more = dict(hop=(other, 1e6 * live.cycle, 300, 1500, 200)) if other else {}
+                self.rx.record(code, quit_at - time.monotonic(), 6, on, bits=4, burst_us=burst, on_frame=live.feed, **more)
                 if not going(): break
                 if not gone:
-                    if burst == 620 or not usb or live.stat["packets"] < 300: break
-                    burst = 620; q.put(("hop", other), timeout=10); continue
+                    if burst == 620 or not usb or live.now["packets"] < 300: break
+                    burst = 620; live.hop(other); continue
                 gone.clear()
-                got = soundlink.find_other(self.rx, wide, a["mhz"], live.reader.link["start"], going, other or self.__dict__.get("link_other"))
+                got = soundlink.find_other(self.rx, wide, a["mhz"], np.array(live.start, np.uint8), going, other or self.__dict__.get("link_other"))
                 log.info("soundbar link: the other channel is %s", f"at {got[1]:g} MHz" if got else "not found")
                 other = got[0] if got else None; self.link_other = other or self.__dict__.get("link_other"); seek = time.monotonic(); wait = 10 if got else min(300, 4 * wait)
-                st["other"] = got[1] if got else None; q.put(("hop", other), timeout=10); self.rx.tune(a["mhz"])
+                st["other"] = got[1] if got else None; live.hop(other); self.rx.tune(a["mhz"])
         finally:
-            try: q.put(None, timeout=10)
-            except queue.Full: pass                                                     # the decoder died
-            t.join(timeout=30); watch.close(); sock.close(); self.rx.set_bandwidth(self.rx.caps.bw_max)
+            live.close(); watch.close(); report(); sock.close(); self.rx.set_bandwidth(self.rx.caps.bw_max)
             if g0 is not None: self.rx.set_gain(g0)
             if play:
                 try: play.stdin.close(); play.wait(timeout=3)
                 except Exception: play.kill()
             st.update(state="stopped", ts=time.time()); meta_set(self.db, "audio_state", st)
-            log.info("soundbar link: stopped, %s", live.stat)
+            log.info("soundbar link: stopped, %s", live.now)
 
     def _same_session(self, a):
         """Still the session we started? The browser's keep-alive moves 'until'; a new station or mode restarts."""
