@@ -3,6 +3,8 @@
 The full narrative, with measurements and dead ends, is in [docs/history.md](docs/history.md).
 
 ## Unreleased
+- **Slower recordings without gaps, and boards without PSRAM.** With the coming ESP32-C5 firmware (`REC1M`), `msps` 2 or 1 records a narrow signal at a rate the SPI link
+  can carry without end. A board without PSRAM offers smaller SPI blocks, which the scanner now reads. Nothing changes with the firmware of today.
 - **A review of all the code, and what it found.** Each fix has a test.
   - Hardware panel: two jobs could start on one board, or its scanner could start during a flash. Now only one job runs at a time, and USB power is never cut while a board is being flashed or while
     someone listens with another receiver. A flash tool that says nothing is given up on after its time limit. A job's message goes away 2 minutes after it ended, a job cut off by a restart says so, and finished jobs appear in the event list again.

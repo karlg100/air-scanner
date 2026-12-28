@@ -142,7 +142,7 @@ class FakeSpi:
     def __init__(self, stream, size, damage=()):
         import spilink
         self.hz, self.speeds = spilink.SPEEDS[0], spilink.SPEEDS; self.bad = []; self.closed = False; self.slower = lambda: spilink.Link.slower(self); self.damaged = lambda n: spilink.Link.damaged(self, n); self.close = lambda: setattr(self, "closed", True)
-        self.blocks = []
+        self.blocks = []; self.sized = lambda head: self.sizes.append(head.get("spi")); self.sizes = []; self.size = spilink.BLOCK
         for q, at in enumerate(range(0, len(stream), size)):
             b = stream[at:at + size]; raw = struct.pack("<4sIII16x", b"SPB1", q, len(b), 0x31425053 ^ q ^ len(b) ^ 0x5A5AA5A5) + b
             self.blocks.append(spilink.parse((b"\0" if q in damage else b"") + raw + bytes(spilink.BLOCK)))
@@ -189,6 +189,39 @@ def test_a_dead_spi_link_leaves_usb_for_the_next_recording():
     assert rx.d.spi is None and spi.closed
     rx.d.s = Port([(k * 128, np.zeros((128, 2), np.int8)) for k in range(9)])
     assert len(esp_sdr.EspSdrReceiver.record(rx, 4, 0.05)[0]) == 9
+
+
+def test_a_board_without_psram_gets_its_small_blocks_read():
+    import spilink, sys
+    class Small(spilink.Link):
+        """A board that offers 4 KiB blocks: clocking more than that out of it would mix two of them."""
+        def __init__(self, ring): self.ring = ring; self.buf = bytearray(spilink.BLOCK); self.hz = self.speeds[0]; self.late = True; self.spi = self.gpio = None
+        def start(self): self.expect = self.at = 0; self.bad = []
+        def fetch(self):
+            assert self.size == 4096; n = min(4064, 64 * 1024 - self.at); q = self.at // 4064
+            b = (self.ring * 2)[self.at % len(self.ring):][:n]; self.at += n
+            return (struct.pack("<4sIII16x", b"SPB1", q, n, 0x31425053 ^ q ^ n ^ 0x5A5AA5A5) + b).ljust(4096, b"\0")
+        def block(self, timeout): return spilink.parse(self.fetch())[1]
+    n = 23296; ring = (np.arange(n // 4, dtype=np.uint64) * 2654435761 & 0xffffffff).astype("<u4").tobytes(); link = Small(ring); sent = []
+    lines = [b"SPITEST " + json.dumps(dict(kib=64, mode=1, spi=4096, ring=n)).encode() + b"\n", b'SPITESTEND {"cut":0}\n']
+    r = spilink.test(SimpleNamespace(s=SimpleNamespace(write=sent.append, readline=lambda: lines.pop(0))), link, 64)
+    assert r["ok"] and r["wrong"] == 0 and link.size == 4096
+    before = sys.getswitchinterval(); idle = SimpleNamespace(size=4096, block=lambda t: None); R = spilink.Reader(idle)
+    assert sys.getswitchinterval() < 1e-3; R.close(); assert sys.getswitchinterval() == before
+    link.sized({}); assert link.size == spilink.BLOCK
+    with pytest.raises(RuntimeError): link.sized(dict(spi=1 << 20))
+
+
+def test_recordings_can_be_slower_than_captures():
+    from receivers.base import Receiver
+    P = esp_sdr.PROFILES["esp32c5"]; rx = SimpleNamespace(caps=SimpleNamespace(rates=P["rates"], bw_max=48, bw_min=11, features={"gapfree", "gapfree4", "gapfree_slow"}), P=P, cand=SimpleNamespace(address="/"))
+    plan = lambda lo, hi, m, slower=esp_sdr.REC_SLOW: Receiver.slow_plan(rx, lo, hi, m, slower)[1:3]
+    assert plan(5730.8, 5731.2, 1) == (7, 1e6) and plan(5730.4, 5731.6, 1) == (6, 2e6) and plan(5730.2, 5731.8, 1) == (5, 4e6)      # the filter's edges are left out
+    assert plan(5730.8, 5731.2, 8) == (4, 8e6) and plan(5730.8, 5731.2, 1, None) == (5, 4e6)
+    rx.d = SimpleNamespace(s=Port([(k * 128, np.zeros((128, 2), np.int8)) for k in range(9)]))
+    assert esp_sdr.EspSdrReceiver.record(rx, 6, 0.05, 0, bits=4)[1]["fs"] == 2e6 and rx.d.s.sent == b"REC 50 6 0 4\n"
+    rx.caps.features = {"gapfree"}
+    with pytest.raises(ValueError): esp_sdr.EspSdrReceiver.record(rx, 6, 0.05)
 
 
 def test_spi_blocks_are_checked():
@@ -301,7 +334,7 @@ def test_a_board_that_crashes_ends_the_recording_with_its_reason(spi, monkeypatc
         def close(self): pass
     monkeypatch.setattr(spilink, "Reader", NoBlocks); p = Port([]); p.data = p.data[:p.data.index(b"\n") + 1] + CRASH
     with pytest.raises(RuntimeError, match=r"restarted: Guru Meditation.*Load access fault.*MEPC    : 0x42003958, MTVAL   : 0x6385a0b8, rst:0xc \(SW_CPU\)"):
-        espsdr.rec_run(SimpleNamespace(s=p, spi=SimpleNamespace(start=lambda: None) if spi else None), 50, 4, stall=1)
+        espsdr.rec_run(SimpleNamespace(s=p, spi=SimpleNamespace(start=lambda: None, sized=lambda head: None) if spi else None), 50, 4, stall=1)
 
 
 def test_a_recording_on_two_frequencies():

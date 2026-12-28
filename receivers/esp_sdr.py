@@ -43,6 +43,7 @@ INFO_PROFILE = {"C5SDR": "esp32c5", "ESP32SDR": "esp32"}     # ESP-SDR's INFO re
 # USB-serial bridge could be anything (a 3D printer, an Arduino), so only these or boards seen running ESP-SDR before.
 AUTO_PROBE = [p for p in os.environ.get("AIRSCAN_ESP_PORTS", "/dev/ttyUSB0").split(",") if p]
 REC_RATES = (2, 3, 4, 5)                        # rate codes the C5's REC takes: 20 to 4 MS/s
+REC_SLOW = {6: 2e6, 7: 1e6}                     # and with REC1M in its CAPS; for captures these codes mean something else
 SPI_FROM_MHZ = 3000             # recordings below this go over USB, even where SPI is wired, unless the setting spi_24 is on
 FLASH_LOCK = "/tmp/airscan-flash.lock"          # tools/chunk_flash.sh and manual flashing: leave native-USB boards alone
 
@@ -386,9 +387,10 @@ class EspSdrReceiver(Receiver):
         if "REC" in self.fw_caps: feats.add("gapfree")
         if "REC4" in self.fw_caps: feats.add("gapfree4")
         if "RECHOP" in self.fw_caps: feats.add("gapfree_hop")
+        if "REC1M" in self.fw_caps: feats.add("gapfree_slow")
         self.caps = Caps(ranges=P["ranges"], rates=P["rates"], bw_max=P["bw_max"], bw_min=P["bw_min"],
                          gain=(P["gain"][0], self.gain_max or P["gain"][1], P["gain"][2]), spectrum="onboard",
-                         max_iq=16380, iq_seconds=P["iq_seconds"], xtal=P["xtal"], features=feats, chip=P["chip"])
+                         max_iq=16380, iq_seconds=P["iq_seconds"], xtal=P["xtal"], features=feats, chip=P["chip"], rec_rates=REC_SLOW if "gapfree_slow" in feats else {})
         try: self.transport = self.d.cmd("TRANSPORT?")
         except Exception: self.transport = ""
         if "SPI" in self.fw_caps:                              # wired for recordings? (docs/esp32-spi.md)
@@ -487,10 +489,11 @@ class EspSdrReceiver(Receiver):
         """The board drops the silence itself (REC, ESP-SDR docs/recorder.md): whatever is left has to fit through USB, about
         1 MB/s, or through SPI where that is wired, with its 8 MB of memory taking up the peaks."""
         from espsdr import rec_run
-        if rate not in REC_RATES: raise ValueError("can't record without gaps at that rate: 20 million samples a second at most")
+        slow = REC_SLOW.get(rate) if "gapfree_slow" in getattr(getattr(self, "caps", None), "features", ()) else None
+        if rate not in REC_RATES and not slow: raise ValueError("can't record without gaps at that rate: 20 million samples a second at most")
         if burst_us and "gapfree4" not in self.caps.features: raise ValueError("cutting bursts short needs the current ESP32-C5 firmware")
         if hop and "gapfree_hop" not in self.caps.features: raise ValueError("recording on two frequencies in turn needs the current ESP32-C5 firmware")
-        if bits == 4 and ("gapfree4" not in self.caps.features or self.P["rates"][rate] > 8e6): raise ValueError("4-bit samples need the current ESP32-C5 firmware and at most 8 million samples a second")
+        if bits == 4 and ("gapfree4" not in self.caps.features or (slow or self.P["rates"][rate]) > 8e6): raise ValueError("4-bit samples need the current ESP32-C5 firmware and at most 8 million samples a second")
         frames = []; st = dict(n=0, asked=time.monotonic(), ended="", full=None)
         def take(fr):
             if not on_frame and st["full"] is None and fr[3] > max(20000, 0.01 * fr[0]): st["full"] = frames[-1][0] + len(frames[-1][1]) if frames else 0
@@ -518,7 +521,7 @@ class EspSdrReceiver(Receiver):
             raise
         if spi and (end["status"] == "host" or (end["bad_blocks"] or end["bad_frames"]) and not spi.slower()): usb_only()      # "host": the board's blocks weren't fetched
         if end["status"] != "ok" and not frames and not st["n"]: raise RuntimeError(f"the board stopped recording ({end['status']} {end['detail']})")
-        fs = self.P["rates"][rate]
+        fs = slow or self.P["rates"][rate]
         lost = end["lost"] + max(0, end["kept"] - st["n"])          # what the board couldn't store, and what didn't arrive whole
         return frames, dict(fs=fs, ts=t0, samples=end["samples"], lost=lost, kept=st["n"], full_from=st["full"], squelch_db=squelch_db, bits=bits,
                             ended=st["ended"] or ("" if end["status"] == "ok" else f"board: {end['status']}"))

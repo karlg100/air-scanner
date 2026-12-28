@@ -161,7 +161,7 @@ def rec_unpack4(data, dc):
 def rec_run(dev, ms, rate_code, squelch_db=0, on_frame=None, stall=8, raw=False, bits=8, burst_us=0, on_quiet=None, usb=False, hop=None):
     """Record `ms` milliseconds (0 = until on_frame returns False) without gaps. squelch_db: keep only what is that far above
     the noise floor, with a few microseconds either side; 0 keeps everything, which fills the board's 8 MB in about 4.2
-    million samples. Returns (start info, frames, end info); a frame is (first sample number, complex64 samples,
+    million samples, unless they leave as fast as they come. rate_code 6 and 7 (firmware with REC1M): 2 and 1 MS/s. Returns (start info, frames, end info); a frame is (first sample number, complex64 samples,
     flags, samples lost before it).
     bits=4 (firmware with REC4, 8 MS/s at most) takes half the room, so a busy signal lasts longer, for coarser samples.
     burst_us (same firmware, needs a squelch): keep only about that much of the start of each burst.
@@ -192,7 +192,7 @@ def rec_run(dev, ms, rate_code, squelch_db=0, on_frame=None, stall=8, raw=False,
                 while (b := blocks.get(0)) is not None: rest.append(b)
                 rest.append(bytes(text)); text.clear(); return b"".join(rest)       # once: after a crash this is no end but the start-up text
         return b""
-    if spi: from spilink import Reader; blocks = Reader(spi)
+    if spi: from spilink import Reader; spi.sized(head); blocks = Reader(spi)
     try:
         while True:
             chunk = over_spi() if spi else dev.s.read(max(1, min(dev.s.in_waiting, 1 << 20)))

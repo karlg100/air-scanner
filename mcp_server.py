@@ -341,7 +341,7 @@ def t_scan_set(a):
            gapfree=dict(type="boolean", description="Record `seconds` (default 5, at most 60) without a break instead of separate captures, leaving silence out. "
                         "Finds rare bursts and gives exact times: the result's `recording` lists the kinds of burst and how regularly each repeats. A busy signal fills the board's memory after "
                         "about 2 s: from `complete_s` on, parts are missing, and the kinds cover only the time before. "
-                        "Needs an ESP32-C5 with the current firmware (2.4 and 5 GHz). msps defaults to 8, at most 20"),
+                        "Needs an ESP32-C5 with the current firmware (2.4 and 5 GHz). msps defaults to 8, at most 20; 2 or 1 for narrow signals with newer firmware"),
            squelch_db=dict(type="number", description="With gapfree: keep what is this far over the noise (default 6). 0 keeps everything, for about 4 million samples"),
            bits=dict(type="integer", enum=[4, 8], description="With gapfree: 4 records samples in half the room, so a busy signal lasts two to three times as long before parts "
                      "go missing, but each sample is coarser (about 20 dB of range within 64 samples; msps at most 8). Default 8. Use it when `complete_s` came out short"),
