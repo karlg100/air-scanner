@@ -98,6 +98,27 @@ healthy() {   # the page answers, and neither main service keeps restarting
   echo "a service keeps stopping"; return 1
 }
 
+sweeping() {   # sweeping SINCE: the receivers that swept a band after that time
+  python3 - "http://localhost:$(port)/api/bands" "$1" 2>/dev/null <<'PY' || true
+import json, sys, urllib.request
+bands = json.load(urllib.request.urlopen(sys.argv[1], timeout=20))["bands"]
+print(*sorted({b["assigned"] for b in bands if b.get("assigned") and (b.get("last_sweep") or 0) > float(sys.argv[2])}))
+PY
+}
+
+receivers_back() {   # receivers_back "RX RX": each has swept again since the services started
+  local since now r missing i
+  [ -n "$1" ] || return 0
+  since="$(date -d "$(systemctl show airscan-rx -p ActiveEnterTimestamp --value)" +%s)"
+  for i in $(seq 36); do
+    now=" $(sweeping "$since") "; missing=""
+    for r in $1; do case "$now" in *" $r "*) ;; *) missing="$missing $r";; esac; done
+    [ -n "$missing" ] || { echo "receivers sweeping again: $1"; return 0; }
+    [ "$i" = 36 ] || sleep 5
+  done
+  echo "no sweeps from:$missing"; return 1
+}
+
 backup() {   # program files and service units; never data/ (it can be gigabytes, and an update leaves it alone)
   local f u; f="$KEEP/$(date -u +%Y%m%dT%H%M%SZ).tgz"
   rm -rf "$DEST/.units"; mkdir -p "$DEST/.units"
@@ -123,6 +144,7 @@ restore() {   # restore FILE
   tar -C "$DEST" -xzmf "$1"
   for u in "$DEST"/.units/*.service; do [ ! -f "$u" ] || sudo install -m 644 "$u" /etc/systemd/system/; done
   rm -rf "$DEST/.units"
+  [ ! -f /usr/local/lib/air-scanner/radio.sh ] || sudo install -m 755 "$DEST/radio.sh" /usr/local/lib/air-scanner/radio.sh
   sudo systemctl daemon-reload
   for u in $UNITS; do
     [ "$u" = airscan-radio-guard ] || ! systemctl is-enabled --quiet "$u" 2>/dev/null || sudo systemctl restart "$u" || true
@@ -132,13 +154,14 @@ restore() {   # restore FILE
 last_backup() { find "$KEEP" -maxdepth 1 -name '*.tgz' 2>/dev/null | sort | tail -1; }
 
 rollback() {
-  local f from; f="$(last_backup)"; from="$(version)"
+  local f from rx; f="$(last_backup)"; from="$(version)"; rx="$(sweeping "$(($(date +%s) - 600))")"
   [ -n "$f" ] || die "there is no earlier version in $KEEP"
   need_sudo
   say "Putting back the version from $(basename "$f" .tgz)"
   restore "$f"
   healthy || die "the earlier version doesn't start either; see: journalctl -u airscan-web -u airscan-rx -n 50"
   rm -f "$f"          # the next --rollback goes one further back
+  receivers_back "$rx" || echo "Check the Hardware panel on the page."
   say "Back from $from to $(version)"
 }
 
@@ -160,6 +183,7 @@ uninstall() {   # uninstall PURGE
   sudo rm -f /etc/modules-load.d/airscan-touch.conf /etc/systemd/journald.conf.d/airscan-persistent.conf \
     /etc/systemd/system.conf.d/airscan-watchdog.conf /etc/udev/rules.d/90-airpcap.rules /etc/udev/rules.d/90-airscan-sdr.rules \
     /etc/modprobe.d/airscan-rtlsdr.conf /etc/sudoers.d/airscan
+  sudo rm -rf /usr/local/lib/air-scanner
   sudo systemctl daemon-reload; sudo systemctl daemon-reexec; sudo udevadm control --reload-rules 2>/dev/null || true
   if [ "$1" = 1 ]; then rm -rf "$DEST" "$KEEP"; echo "Everything is deleted."
   else
@@ -199,6 +223,7 @@ undo_update() {   # undo_update WHY
   restore "$f"
   healthy || die "$OLD doesn't start either; see: journalctl -u airscan-web -u airscan-rx -n 50"
   rm -f "$f"
+  receivers_back "$RX" || echo "Check the Hardware panel on the page."
   die "the update to $NEW failed, so $OLD is back and running"
 }
 
@@ -225,12 +250,13 @@ install_or_update() {
   fi
 
   if installed; then
-    OLD="$(version)"
+    OLD="$(version)"; RX="$(sweeping "$(($(date +%s) - 600))")"
     say "Updating from $OLD to $NEW"
     backup
     AIRSCAN_VERSION="$NEW" bash "$src/scripts/install.sh" "${opts[@]}" || undo_update "installing $NEW stopped with an error"
     say "Checking that it runs"
     healthy || undo_update "$NEW doesn't run properly"
+    receivers_back "$RX" || undo_update "not every receiver that worked before is sweeping again"
     find "$KEEP" -maxdepth 1 -name '*.tgz' | sort | head -n -3 | while IFS= read -r f; do rm -f "$f"; done
   else
     say "Installing $NEW (a few minutes)"

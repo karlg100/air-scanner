@@ -13,6 +13,7 @@ echo "$CHANGED"
 # what install.sh --status shows, and what its update compares with the latest release
 V="$(git -C "$SRC" describe --tags --always --dirty 2>/dev/null || echo "unknown version")"
 ssh "$HOST" "echo '$V (deployed)' > air-scanner/VERSION"
+if grep -qx 'radio.sh' <<<"$CHANGED"; then ssh "$HOST" "sudo install -D -m 755 air-scanner/radio.sh /usr/local/lib/air-scanner/radio.sh"; fi
 [ "$RESTART" = 1 ] || exit 0
 svc=""
 echo "$CHANGED" | grep -qE '^(web|air24|aircraft|antennas|apitokens|audio|bands|ble_scan|burstclass|cars|channels|classify|decoded|espflash|espsdr|follow|imaging|iqanalyse|iqdemod|iqrec|mcp_server|media|modem|modes|nearby|netlabels|phy[a-z0-9]*|pictures|pskdemod|rawiq|rawjobs|rds|recorder|satpass|scanner|screenctl|soundlink|spilink|timeshare|uat|unknowns|videostill|walkies)\.py$|^index\.html$|^(receivers|plugins|classifiers|datamodes|digital|ui)/' && svc="$svc airscan-web"

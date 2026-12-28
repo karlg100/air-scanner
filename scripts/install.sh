@@ -92,10 +92,12 @@ sudo udevadm trigger --subsystem-match=usb 2>/dev/null || true      # receivers 
 sudo modprobe -r dvb_usb_rtl28xxu 2>/dev/null || true              # the TV driver may hold a dongle since boot
 sudo usermod -aG dialout,plugdev "$USER"
 # Raspberry Pi OS asks for a password for sudo since April 2026. The web page can't type one, so allow just what it runs.
+# radio.sh gets a copy that only root can change: a rule for a file you can edit would make sudo's password pointless.
+sudo install -D -o root -g root -m 755 "$SRC/radio.sh" /usr/local/lib/air-scanner/radio.sh
 {
   echo "# ESP Air Scanner: what the web page and the receivers run as root (scripts/install.sh)"
   for c in "/usr/bin/systemctl enable --now airscan-ble" "/usr/bin/systemctl disable --now airscan-ble" \
-           "/usr/bin/systemctl restart airscan-ble" "/usr/bin/systemctl restart airscan-tft" /usr/sbin/uhubctl "$DEST/radio.sh"; do
+           "/usr/bin/systemctl restart airscan-ble" "/usr/bin/systemctl restart airscan-tft" /usr/sbin/uhubctl /usr/local/lib/air-scanner/radio.sh; do
     echo "$USER ALL=(root) NOPASSWD: $c"
   done
 } > "$SUDOERS"

@@ -7,7 +7,7 @@
  ESP32-C5 (USB) ────┼─ receivers/ plugins ─► rxd.py ─────┼─► scanner.py --rx sdr5  ─┤  each with a decoder
  RTL-SDR (USB) ─────┘   (esp_sdr, rtlsdr,  [airscan-rx]  └─► scanner.py --rx rtl0  ─┤  worker process (nice 10)
                          sim, plugins/*.py)  supervisor                              │
- Pi Bluetooth hci0 ──raw HCI──► ble_scan.py [airscan-ble, root] ─────────────────────┤
+ Pi Bluetooth hci0 ──raw HCI──► ble_scan.py [airscan-ble] ───────────────────────────┤
                                                                                      ▼
                                                               SQLite  data/airscan.db  (WAL)
                                                                                      ▲
@@ -124,7 +124,7 @@ and raw captures follow the last one), one listener's turn, or one of the receiv
 | `ui/bands.js`, `ui/antenna.js` | The band dialog with its frequency map, and the antenna dialog. `ui/antmodel.js` is the antenna estimate, the same as `antennas.py`. |
 | `ui/hardware.js`, `ui/listen.js`, `ui/pages.js`, `ui/start.js` | Receivers and alerts; the player; Police & Fire, Media and Pictures; start-up, channel chips, keys and refresh times. |
 | `tft.py` | PiTFT UI: pygame drawn offscreen, written to `/dev/fb1` as RGB565, touch through evdev. |
-| `ble_scan.py` | Passive BLE scanner over raw HCI (root). Writes `ble_dev` and `ble_stats`. |
+| `ble_scan.py` | Passive BLE scanner over raw HCI (CAP_NET_RAW). Writes `ble_dev` and `ble_stats`. |
 | `espflash.py` | (used by the esp_sdr plugin and `scripts/flash.py`) identification (esptool) and ESP-SDR flashing (chunked for native USB). |
 | `radio.sh` | Quiet Pi radio: rfkill Wi-Fi and Bluetooth, with a transient systemd timer to turn them back on. |
 | `backfill.py` | One-off: compute metrics for old sweeps after adding a tracked channel. |

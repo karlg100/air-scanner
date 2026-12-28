@@ -4,6 +4,9 @@ After=bluetooth.service
 Wants=bluetooth.service
 
 [Service]
+User=pi
+# all it needs of root: raw Bluetooth access and switching the adapter on
+AmbientCapabilities=CAP_NET_RAW CAP_NET_ADMIN
 ExecStart=/usr/bin/python3 -u /home/pi/air-scanner/ble_scan.py
 Restart=always
 RestartSec=10
