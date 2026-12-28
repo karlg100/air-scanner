@@ -155,6 +155,7 @@ def store_band(db, band, ts, m, x, nffts=0):
 
 # ---- decoder process ----
 _POOL = {"ex": None, "pending": []}
+ORPHAN_S = 300                                         # time to finish the capture in hand after the scanner has gone
 
 
 def _worker_init():
@@ -166,6 +167,11 @@ def _worker_init():
             if os.readlink(f"/proc/self/fd/{fd}").startswith(("/dev/tty", "/dev/bus/usb")): os.close(int(fd))
         except OSError:
             pass
+    scanner = os.getppid()
+    def leave():                                       # a scanner that was killed can't tell this process to end, and it would wait for work for good
+        while os.getppid() == scanner: time.sleep(1)
+        time.sleep(ORPHAN_S); os._exit(0)
+    threading.Thread(target=leave, daemon=True).start()
 
 
 def pool():

@@ -1,5 +1,5 @@
 """The decoder process: a capture that kills it ends as failed, and the next one gets a new process."""
-import json, os, sqlite3, threading, time, types
+import json, os, signal, sqlite3, subprocess, sys, threading, time, types
 import numpy as np
 import pytest
 
@@ -32,6 +32,16 @@ def test_a_decoder_that_dies_is_replaced_and_the_request_fails(db):
     f = scanner.pool().submit(fine); assert f.result(20) == 7 and not scanner._POOL["pending"]
     scanner.meta_set(db, "iq_req", dict(id="x2", state="queued")); scanner.submit_iq(q, die); time.sleep(1)
     assert scanner.meta_get(db, "iq_req") == dict(id="x2", state="queued")                   # someone else's request is left alone
+
+
+def test_a_decoder_ends_when_its_scanner_was_killed(tmp_path):
+    code = "import os, time, scanner; scanner.ORPHAN_S = 0; print(scanner.pool().submit(os.getpid).result(), flush=True); time.sleep(60)"
+    p = subprocess.Popen([sys.executable, "-c", code], cwd=os.path.dirname(scanner.__file__), env=dict(os.environ, AIRSCAN_DB=str(tmp_path / "x.db")), stdout=subprocess.PIPE, text=True)
+    pid = int(p.stdout.readline()); p.send_signal(signal.SIGKILL); p.wait(); p.stdout.close()
+    def gone():
+        try: return open(f"/proc/{pid}/stat").read().rsplit(")", 1)[1].split()[0] == "Z"
+        except OSError: return True
+    assert until(gone)
 
 
 def test_a_recording_whose_file_is_gone_ends_with_the_reason(db, tmp_path, monkeypatch):
