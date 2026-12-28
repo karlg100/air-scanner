@@ -98,11 +98,12 @@ healthy() {   # the page answers, and neither main service keeps restarting
   echo "a service keeps stopping"; return 1
 }
 
-sweeping() {   # sweeping SINCE: the receivers that swept a band after that time
-  python3 - "http://localhost:$(port)/api/bands" "$1" 2>/dev/null <<'PY' || true
+sweeping() {   # sweeping SINCE: the receivers that finished a sweep after that time, in focus mode too
+  python3 - "http://localhost:$(port)/api/meta" "$1" 2>/dev/null <<'PY' || true
 import json, sys, urllib.request
-bands = json.load(urllib.request.urlopen(sys.argv[1], timeout=20))["bands"]
-print(*sorted({b["assigned"] for b in bands if b.get("assigned") and (b.get("last_sweep") or 0) > float(sys.argv[2])}))
+m = json.load(urllib.request.urlopen(sys.argv[1], timeout=20))
+state = {"sdr24": m.get("sdr"), "sdr5": m.get("sdr5"), **(m.get("rx") or {})}
+print(*sorted(r for r, s in state.items() if s and s.get("state") in ("ok", "listening") and (s.get("last_ok") or 0) > float(sys.argv[2])))
 PY
 }
 
@@ -110,6 +111,7 @@ receivers_back() {   # receivers_back "RX RX": each has swept again since the se
   local since now r missing i
   [ -n "$1" ] || return 0
   since="$(date -d "$(systemctl show airscan-rx -p ActiveEnterTimestamp --value)" +%s)"
+  since=$((since + 15))      # connecting alone counts as "ok" once; only sweeps keep it going
   for i in $(seq 36); do
     now=" $(sweeping "$since") "; missing=""
     for r in $1; do case "$now" in *" $r "*) ;; *) missing="$missing $r";; esac; done
