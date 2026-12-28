@@ -2,14 +2,21 @@
 
 The full narrative, with measurements and dead ends, is in [docs/history.md](docs/history.md).
 
-## Unreleased
+## v1.2.0 — 2026-12-28
+**Installing or updating:** one command, on a new Pi or over any earlier version. It keeps settings, history and recordings.
+`curl -fsSL https://raw.githubusercontent.com/karlg100/air-scanner/main/install.sh | bash`
+
+**ESP32 boards need the new firmware** for recordings without gaps, two-channel recording and SPI: Hardware panel, **Re-flash ESP-SDR**.
+
+**Not yet tried on real signals:** the soundbar link with music playing since its latest changes, DCS privacy codes of walkie-talkies, lightning during a storm, and pictures from an analog camera.
+
 - **A review of all the code, and what it found.** Each fix has a test.
   - Hardware panel: two jobs could start on one board, or its scanner could start during a flash. Now only one job runs at a time, and USB power is never cut while a board is being flashed or while
     someone listens with another receiver. A flash tool that says nothing is given up on after its time limit. A job's message goes away 2 minutes after it ended, a job cut off by a restart says so, and finished jobs appear in the event list again.
   - A receiver someone listens with shows what it is doing instead of a warning.
   - When the process that analyses captures dies, it is replaced and the capture ends with an error. Before, every later capture waited for good. It also
     ends when its scanner was killed, instead of staying in memory.
-  - Changes made on two pages at the same moment are both kept, and a stopped Listen is never brought back by the page that played it.
+  - Changes made on two pages at the same moment are both kept, recordings added in the same instant too, and a stopped Listen is never brought back by the page that played it.
   - Listen: a station that can't start no longer leaves a silent player behind, and a late answer no longer ends the station started after it.
   - SatDump's working files, hundreds of MB for each satellite pass, are removed once the pictures are in the gallery.
   - **Listen live** on sensors could hang when its decoder had failed. Aircraft heard while the database was busy could be lost.

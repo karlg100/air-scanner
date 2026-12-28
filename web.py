@@ -9,6 +9,7 @@ import aircraft
 import antennas
 import channels
 import unknowns
+from recorder import new_id
 import decoded, nearby, cars, timeshare, walkies
 
 DB_PATH = os.environ.get("AIRSCAN_DB", os.path.expanduser("~/air-scanner/data/airscan.db"))
@@ -694,7 +695,7 @@ def follow_start(body):
     if not can: raise ValueError("no receiver here can play these channels")
     rx = max(can, key=can.get); pi, quiet = bool(body.get("pi")), bool(body.get("quiet"))
     minutes = min(max(float(body.get("minutes") or 60), 1), 1440)
-    req = dict(id=f"{int(time.time() * 1000) % 10**10:x}", rx=rx, mode="follow", pi=pi and not quiet, quiet=quiet, label="Walkie-talkies" if what else "Police & fire",
+    req = dict(id=new_id(), rx=rx, mode="follow", pi=pi and not quiet, quiet=quiet, label="Walkie-talkies" if what else "Police & fire",
                until=time.time() + (minutes * 60 if pi or quiet else 45), started=time.time())
     if what:
         req.update(what=what, only=src.only, record=ws["record"] if body.get("record") is None else bool(body["record"]))
@@ -750,7 +751,7 @@ def aircraft_start(body):
     can = audio_receivers(1090.0)
     if not can: raise ValueError("no receiver here can stream 1090 MHz")
     mins = body.get("minutes"); mins = min(max(float(mins), 1), 240) if mins else None
-    req = dict(id=f"{int(time.time() * 1000) % 10**10:x}", rx=can[0], mhz=1090.0, mode="aircraft", label="Aircraft", quiet=bool(mins),
+    req = dict(id=new_id(), rx=can[0], mhz=1090.0, mode="aircraft", label="Aircraft", quiet=bool(mins),
                until=time.time() + (mins * 60 if mins else 45), started=time.time())
     cur, _ = _audio_meta()
     if cur and cur.get("until", 0) > time.time() and cur.get("mode") != "aircraft" and not body.get("force"):
@@ -772,7 +773,7 @@ def sensors_start(body):
     finally: c.close()
     rx = rx if rx in can else can[0]
     mins = body.get("minutes"); mins = min(max(float(mins), 1), 240) if mins else None
-    req = dict(id=f"{int(time.time() * 1000) % 10**10:x}", rx=rx, mhz=fc, mode="sensors", band=band, label=f"{BD.BANDS[band]['short']} MHz sensors", quiet=bool(mins),
+    req = dict(id=new_id(), rx=rx, mhz=fc, mode="sensors", band=band, label=f"{BD.BANDS[band]['short']} MHz sensors", quiet=bool(mins),
                until=time.time() + (mins * 60 if mins else 45), started=time.time())
     cur, _ = _audio_meta()
     if cur and cur.get("until", 0) > time.time() and cur.get("mode") != "sensors" and not body.get("force"):
@@ -838,7 +839,7 @@ def audio_start(body):
     dec = body.get("decoder") or None
     if dec not in (None, "wefax", "sstv", "auto"): raise ValueError("decoder: wefax, sstv or auto (pictures from the audio)")
     minutes = min(max(float(body.get("minutes") or 30), 1), 240)
-    sid = f"{int(time.time() * 1000) % 10**10:x}"
+    sid = new_id()
     req = dict(id=sid, rx=rx, mhz=round(mhz, 6), mode=mode, pi=pi, squelch=body.get("squelch"), decoder=dec if mode != "soundlink" else None,
                until=time.time() + (minutes * 60 if pi else 45), started=time.time())
     if mode == "soundlink": req["channel"] = channel
@@ -1271,7 +1272,7 @@ def recording_save(body):
     dec = body.get("decoder") or None
     if dec not in (None, "wefax", "sstv", "auto"): raise ValueError("decoder: wefax, sstv or auto")
     minutes = min(max(float(body.get("minutes") or 15), 1), 240)
-    r = dict(id=str(body.get("id") or f"r{int(time.time() * 1000) % 10**9:x}"), label=str(body.get("label") or f"{mhz:g} MHz")[:80],
+    r = dict(id=str(body.get("id") or "r" + new_id()), label=str(body.get("label") or f"{mhz:g} MHz")[:80],
              mhz=round(mhz, 6), mode=mode, decoder=dec, minutes=minutes, rx=body.get("rx") or None, enabled=body.get("enabled", True) is not False)
     if body.get("daily"):
         hh, mm = (int(x) for x in str(body["daily"]).split(":")[:2])
