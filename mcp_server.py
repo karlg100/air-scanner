@@ -277,7 +277,7 @@ def t_list_decoded(a):
         r = api("GET", "/api/decoded/history", {k: a[k] for k in ("kind", "id", "model") if a.get(k)} | dict(seconds=a.get("seconds", 86400)))
         return dict(rows=[dict(e, ts=iso(e["ts"])) for e in r["rows"]])
     r = api("GET", "/api/decoded", {k: a[k] for k in ("kind", "band") if a.get(k)} | dict(seconds=a.get("seconds", 3600)))
-    keep = lambda e: {k: iso(v) if k in ("first", "last", "line_ts") else {f: iso(t) for f, t in v.items()} if k == "at" else v
+    keep = lambda e: {k: iso(v) if k in ("first", "last", "line_ts", "pos_ts") else {f: iso(t) for f, t in v.items()} if k == "at" else v
                       for k, v in e.items() if v not in (None, {}, "")}
     return dict(counts={k["id"]: k["n"] for k in r["kinds"]}, items=[keep(e) for e in r["items"][:150]], lightning_strikes=len(r["strikes"]))
 

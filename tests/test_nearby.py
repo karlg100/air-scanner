@@ -50,12 +50,12 @@ def test_nothing_there_yet_is_an_empty_list():
 
 
 def test_what_the_802_15_4_radio_heard_joins_the_same_list(db):
-    psdu = lambda src, dst, body: (bytes.fromhex("6188") + b"\1" + bytes.fromhex("41a5") + dst.to_bytes(2, "little") + src.to_bytes(2, "little") + body).hex()
+    psdu = lambda src, dst, body: (bytes.fromhex("6188") + b"\1" + bytes.fromhex("2b1a") + dst.to_bytes(2, "little") + src.to_bytes(2, "little") + body).hex()
     f = lambda t, p: dict(t=t, rssi=-60, lqi=200, len=len(p) // 2, psdu=p)
     nearby.store(db, nearby.from_zsurvey([dict(channel=25, frames=[f(0, psdu(0x1234, 0, b"\x48\x02" + bytes.fromhex("00003412") + b"\x1e\x07zz")), f(1, "0200010000")]), dict(channel=11, error=1)]), 100, "radio")
     L = {e["id"]: e for e in nearby.items(db, 0, 200) if e["data"]["group"] == "zigbee"}
-    assert L["z154 0xa541/0x1234"]["title"] == "Zigbee device 0x1234" and L["z154 0xa541/0x1234"]["rssi"] == -60 and L["z154 0xa541/0x1234"]["data"]["heard"] == ["radio"]
-    assert "0x0000" in L["z154 0xa541/0x0000"]["title"]
+    assert L["z154 0x1a2b/0x1234"]["title"] == "Zigbee device 0x1234" and L["z154 0x1a2b/0x1234"]["rssi"] == -60 and L["z154 0x1a2b/0x1234"]["data"]["heard"] == ["radio"]
+    assert "0x0000" in L["z154 0x1a2b/0x0000"]["title"]
 
 
 def test_the_esp32_c5_records_and_the_result_reaches_the_list(tmp_path):

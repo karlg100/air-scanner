@@ -34,10 +34,11 @@ PAL = {1: "#14b8a6", 2: "#e11d48", 3: "#f59e0b", 4: "#6366f1", 5: "#84cc16", 6: 
        8: "#f97316", 9: "#8b5cf6", 10: "#22c55e", 11: "#ca8a04", 12: "#64748b", 13: "#b45309",
        101: "#7c3aed", 102: "#c026d3", 141: "#0369a1", 900: "#ffa62b"}
 def hexc(h): return tuple(int(h[i:i + 2], 16) for i in (1, 3, 5))
-PAL.update({1036: "#0d9488", 1100: "#e11d48", 1108: "#e11d48", 1149: "#2563eb"})
+C5 = [*range(36, 65, 4), *range(100, 145, 4), *range(149, 178, 4)]                                                          # 5 GHz channels; their metrics codes are 1000 + channel
+PAL.update({1000 + c: ("#0d9488", "#e11d48", "#2563eb", "#d97706", "#7c3aed", "#65a30d", "#db2777")[i % 7] for i, c in enumerate(C5)})
 def ccol(k): return hexc(PAL.get(int(k), "#9aa3ae"))
 def ink_on(c): return (17, 17, 17) if 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2] > 150 else (255, 255, 255)
-LABEL = {101: "EU DECT", 102: "US DECT", 141: "n41", 900: "Focus", **{1000 + c: f"5G {c}" for c in (36, 108, 149)}}
+LABEL = {101: "EU DECT", 102: "US DECT", 141: "n41", 900: "Focus", **{1000 + c: f"5G {c}" for c in C5}}
 
 # waterfall colour ramp, as on the web page
 STOPS = [(0, (12, 16, 40)), (.25, (38, 70, 140)), (.5, (32, 150, 140)), (.72, (170, 200, 60)), (.88, (250, 190, 40)), (1, (255, 250, 220))]

@@ -52,11 +52,11 @@ def test_classic_bluetooth_gives_the_lower_address_and_noise_gives_nothing():
 
 def test_zigbee_header_in_the_clear():
     nwk = bytes.fromhex("4802") + bytes.fromhex("0000") + bytes.fromhex("3412") + bytes([30, 7]) + b"\x28" + bytes(4) + bytes([1, 2, 3, 4, 5, 6, 7, 8]) + b"\0" + b"secret"
-    air = Air(2478, 20); air.put(5, 2475, zigbee_wave(bytes.fromhex("6188") + bytes([42]) + bytes.fromhex("41a50000e357") + nwk, FS), 20)
-    air.put(9, 2475, zigbee_wave(bytes.fromhex("6388") + bytes([43]) + bytes.fromhex("41a50000e357") + b"\x04", FS), 20)
-    S = air24.summarise(air24.scan([(0, air.get())], FS, 2478), 0.02); e = S["z154", "0xa541/0x57e3"]
+    air = Air(2478, 20); air.put(5, 2475, zigbee_wave(bytes.fromhex("6188") + bytes([42]) + bytes.fromhex("2b1a00005f4e") + nwk, FS), 20)
+    air.put(9, 2475, zigbee_wave(bytes.fromhex("6388") + bytes([43]) + bytes.fromhex("2b1a00005f4e") + b"\x04", FS), 20)
+    S = air24.summarise(air24.scan([(0, air.get())], FS, 2478), 0.02); e = S["z154", "0x1a2b/0x4e5f"]
     assert (e["ch"], e["sent"], e["stack"], e["ieee"], e["polls"]) == (25, 2, "Zigbee", "08:07:06:05:04:03:02:01", ["0x0000"])
-    assert S["z154", "0xa541/0x1234"]["via"] == "0x57e3" and "secret" not in str(S)
+    assert S["z154", "0x1a2b/0x1234"]["via"] == "0x4e5f" and "secret" not in str(S)
 
 
 def test_windows_cover_all_advertising_and_zigbee_channels():

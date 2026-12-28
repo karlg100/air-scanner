@@ -257,8 +257,8 @@ class Carrier:
 
 
 def _offset(d, listed=(), span=6.0, clear=9.0, lines=12):
-    """How far the data's carrier is from three times the pilot, in Hz: some stations' encoders run on a clock of their own (WBGB +2.5 Hz,
-    WCRB -0.8 Hz), and the bit clock is off with it. Squared, the data leaves a line at twice the offset, and what the bit clock adds
+    """How far the data's carrier is from three times the pilot, in Hz: some stations' encoders run on a clock of their own (+2.5 Hz
+    and -0.8 Hz were measured), and the bit clock is off with it. Squared, the data leaves a line at twice the offset, and what the bit clock adds
     lies k/48 of the offset beside it. Where no line stands out, the strongest ones are tried with the codes of the `listed` stations.
     0 when that shows nothing either."""
     n = len(d); N = 1 << int(np.ceil(np.log2(8 * n))); df = np.arange(-span, span, BITRATE / N / 2); F = []

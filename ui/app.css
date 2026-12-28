@@ -335,6 +335,7 @@ summary{cursor:pointer}details>summary{padding:8px 0;font-weight:600}
   .recrow label:not(.chk){flex:1 1 40%}.recrow input,.recrow select{width:100%!important}.picgrid{grid-template-columns:1fr 1fr}
   #r-utc{position:static}#r-note{padding-top:0}.mgrid{grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:8px}.mcard{padding:8px 10px}.mcard .row{flex-wrap:wrap}
 }
+@media (max-width:480px){.chev{display:none}.tools{gap:0}.tool{width:36px}.bandnav .ibtn{width:30px}.bandbtn{padding-right:6px;gap:7px}.bb small{overflow:hidden;text-overflow:ellipsis}}
 @media (min-width:600px) and (max-width:860px) and (min-height:700px){   /* a tablet held upright: the charts, and the side panel under them */
   .views .phone{display:none!important}.sidebtn{display:inline-flex}
   .stage{flex-direction:column}.left{flex:1.5 1 0;min-height:0}body[data-view="charts"]:not(.noside) .side{display:flex;flex:1 1 0;width:100%;border:0;border-top:1px solid var(--line)}

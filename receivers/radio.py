@@ -5,8 +5,8 @@ station in the recording apart. So ten turns cover the whole band, however many 
 
 HD Radio (NRSC-5, the digital signal either side of a US station) is decoded by nrsc5 (github.com/theori-io/nrsc5,
 GPL-3), a separate program like rtl_433: nothing of it is linked in, and without it RDS still works.
-scripts/install-nrsc5.sh builds it. AIRSCAN_NRSC5 points at another binary. AIRSCAN_RADIO_REGION=eu switches to
-100 kHz channels and European programme types.
+scripts/install-nrsc5.sh builds it. AIRSCAN_NRSC5 points at another binary. Which channels and programme types
+apply follows from the scanner's location (place()); AIRSCAN_RADIO_REGION=us or eu overrides that.
 """
 import logging, os, pickle, re, shutil, subprocess, time
 
@@ -17,7 +17,8 @@ from receivers import fmlist, usbutil
 from receivers.rtl433 import fast
 
 log = logging.getLogger("airscan.radio")
-US = os.environ.get("AIRSCAN_RADIO_REGION", "us").lower() != "eu"
+REGION = os.environ.get("AIRSCAN_RADIO_REGION", "").lower()
+US = REGION != "eu"              # until place() knows better
 FS_RDS, FS_HD = 240e3, 1488375 / 2
 MIN_S = 12.0                     # a 64-character text takes about 5 s to send, and it has to come twice
 SPAN = 2.0                       # MHz of stations taken from one tuning at 2.4 MS/s
@@ -38,6 +39,13 @@ TEXT_KEEP_S = 150                # recordings this close together may add up to 
 EMPTY_EVERY = 6                  # a part of the band with no stations is looked at again every so many rounds
 
 
+def place(home):
+    """Choose between North America's FM band (200 kHz channels, RBDS, HD Radio) and everyone else's from the scanner's (lat, lon).
+    Without a location it stays at North America's. In both processes: one records, the other decodes."""
+    global US
+    US = REGION != "eu" if REGION in ("us", "eu") else home is None or (home[0] > 14 and -170 <= home[1] <= -50)
+
+
 def available():
     """A Pi 5, or any other computer; the older Pis are too slow."""
     return fast() or not usbutil.pi_model()
@@ -47,7 +55,7 @@ def nrsc5(): return os.environ.get("AIRSCAN_NRSC5") or shutil.which("nrsc5")
 
 
 def channels(lo, hi):
-    """The band's channels (MHz): 88.1, 88.3 ... 107.9 in the US, every 100 kHz elsewhere."""
+    """The band's channels (MHz): 88.1, 88.3 ... 107.9 in North America, every 100 kHz elsewhere."""
     return [round(88.1 + 0.2 * i, 1) for i in range(100)] if US else [round(87.6 + 0.1 * i, 1) for i in range(204)]
 
 
@@ -70,7 +78,7 @@ def next_window(state, now=None):
 # ---- recording ----
 def set_level(rx, code, start):
     """A gain that uses a few of the converter's bits and no more. Noise fills the rest: more gain adds nothing to a weak
-    station and mixes the strong ones into it (89.7 MHz here: a pilot of 9 to 16 dB at 30 dB of gain, 5 to 7 at 44)."""
+    station and mixes the strong ones into it (measured on one: a pilot of 9 to 16 dB at 30 dB of gain, 5 to 7 at 44)."""
     lo, hi, _ = rx.caps.gain; g = min(max(start, lo), hi); tried = set()
     for _ in range(8):
         rx.set_gain(g); tried.add(round(g)); x, _fs, _ = rx.capture_iq(None, code, 65536)

@@ -146,7 +146,7 @@ def test_a_broken_classifier_does_not_hide_the_others(monkeypatch):
 
 
 def test_region_from_position():
-    assert classifiers.region_of(41.35, -72.08) == "US" and classifiers.region_of(52.5, 13.4) == "EU"
+    assert classifiers.region_of(39.74, -104.99) == "US" and classifiers.region_of(52.5, 13.4) == "EU"
     assert classifiers.region_of(-33.9, 151.2) is None and classifiers.region_of(None, None) is None
 
 

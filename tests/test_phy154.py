@@ -12,7 +12,7 @@ def frame_chips(psdu):
 
 
 def test_decodes_a_synthetic_frame():
-    psdu = bytes.fromhex("6188") + bytes([42]) + bytes.fromhex("41a5ef1257e3") + b"\x48\x02hello"
+    psdu = bytes.fromhex("6188") + bytes([42]) + bytes.fromhex("2b1a3c2d4e5f") + b"\x48\x02hello"
     fs = 8e6
     x = phy154.oqpsk_mod(frame_chips(psdu), fs)
     x = np.concatenate([np.zeros(400, complex), x * 50, np.zeros(400, complex)])
@@ -21,9 +21,9 @@ def test_decodes_a_synthetic_frame():
     ok = [f for f in out if f.get("fcs_ok")]
     assert ok, out
     f = ok[0]
-    assert f["type"] == "data" and f["seq"] == 42 and f["pan"] == "0xa541" and f["stack"] == "Zigbee"
+    assert f["type"] == "data" and f["seq"] == 42 and f["pan"] == "0x1a2b" and f["stack"] == "Zigbee"
 
 
 def test_parse_mac_addresses():
-    m = phy154.parse_mac(bytes.fromhex("41d8c5fc56ffffa47dae89d1a40c7a") + b"\0\0")
-    assert m["type"] == "data" and m["dst"] == "0xffff" and m["pan"] == "0x56fc"
+    m = phy154.parse_mac(bytes.fromhex("41d8c53412ffff0807060504030202") + b"\0\0")
+    assert m["type"] == "data" and m["dst"] == "0xffff" and m["pan"] == "0x1234"

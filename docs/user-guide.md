@@ -6,8 +6,8 @@ The page is one screen: nothing scrolls away. The spectrum and waterfall of one 
 
 - **Top left:** the band on show. Click it (or press B) to choose another in the [band dialog](#choosing-a-band); the arrows
   step through the bands being scanned, in order of frequency.
-- **Pages:** Scanner, Decoded, Police & Fire, Media, Pictures. On a phone they're at the bottom, with a Signals page for the side panel.
-- **Top right:** Listen, the [antenna](#antenna) in use, and Receivers, whose dot shows the worst state of any device.
+- **Pages:** Scanner, [Decoded](#decoded-page), Police & Fire, Walkies, Media, Pictures. On a phone they're at the bottom, with a Signals page for the side panel.
+- **Top right:** Listen, [Scan time](#scan-time), the [antenna](#antenna) in use, and Receivers, whose dot shows the worst state of any device.
 - **Links:** the address follows what you're looking at (`…:8080/#band-wifi`), so any band or page can be bookmarked.
 
 ### Choosing a band
@@ -128,6 +128,40 @@ Meteor-M) or video (TV channels, which are digital and can't be shown here).
 - What's heard is updated every minute from the bands being swept (stored in the `media_seen` table). The page also
   opens at `…:8080/#media`.
 
+### Decoded page
+
+![The Decoded page](images/decoded.png)
+
+Everything any decoder read, on every band, sorted by kind and searchable. A card shows what is known now; open it for all its fields and what it said before.
+
+| Kind | What it needs |
+| --- | --- |
+| [Aircraft](#aircraft), their messages and weather | 1090 MHz, 978 MHz or the Airband range on an RTL-SDR |
+| [Radio stations](#radio-stations) | The FM band on an RTL-SDR |
+| Lightning | An RTL-SDR; flashes are recognised by their shape, so they are *likely* or *possible*, never certain ([lightning.md](lightning.md)) |
+| [Sensors, remotes and meters](#sensors-remotes-and-doorbells) | 315, 345, 433, 868 or 915 MHz on an RTL-SDR |
+| [Cars](#cars) | 315 or 433 MHz on an RTL-SDR |
+| Bluetooth and Zigbee | The Pi's Bluetooth, and an ESP32-C5 for Zigbee, Thread and connections ([decoded.md](decoded.md#bluetooth-and-zigbee)) |
+| Weather alerts, pagers, ships, weather balloons, amateur packet radio, LoRa | Their bands on an RTL-SDR; switch them on in the band dialog |
+
+**Unknown signals:** what nothing could name is recorded by itself and listed with what was found out so far. [unknown-signals.md](unknown-signals.md) says how to
+work one out, and how the answer becomes a classifier of your own.
+
+### Radio stations
+
+With the FM band assigned to an RTL-SDR, the scanner goes through it a part at a time and reads what stations send: call sign, name, song and artist, genre and, where
+[nrsc5](https://github.com/theori-io/nrsc5) is installed, HD Radio channels. In the US, call signs are checked against the FCC's list.
+
+- **The band follows the location:** 88 to 108 MHz with odd channels in North America, 87.5 to 108 MHz elsewhere. Without a location it assumes North America.
+  `AIRSCAN_RADIO_REGION` (`us` or `eu`) overrides it ([architecture.md](architecture.md#environment-variables)).
+- A song read more than 10 minutes ago is marked *earlier*, since the receiver isn't on that station all the time.
+
+### Cars
+
+Tire pressure sensors send a number of their own, so a car that comes back is recognised. The page groups sensors heard together into cars, and says how often and when each was
+heard. The grouping is a guess, and most cars pass without being read. You can name a car or delete its log. The log includes other people's cars, so think
+before sharing it ([decoded.md](decoded.md#cars)).
+
 ### Sensors, remotes and doorbells
 
 With an RTL-SDR on 433, 315, 345, 868 or 915 MHz, rtl_433 reads weather stations, tyre sensors, meters, remotes and doorbells. The bands take
@@ -152,7 +186,7 @@ position, altitude, speed, direction, climb, squawk and emergencies. The Decoded
 - **978 MHz (US):** many small aircraft use it instead of 1090 MHz, so the receiver also listens there, 3 s every 2 minutes. Ground
   stations send weather for pilots on it: airport weather, forecasts, winds, pilot reports. A station must be in line of sight.
 - **Text messages (ACARS):** with the Airband range assigned, the receiver also reads what airliners and the ground write to each other
-  near 131 MHz: departures and arrivals, weather requests, engine reports. It needs an antenna for 131 MHz (a quarter wave is 54 cm).
+  near 131 and 136.7 MHz: departures and arrivals, weather requests, engine reports. It needs an antenna for 131 MHz (a quarter wave is 54 cm).
 - **Not every aircraft has a position:** some small ones only answer radars. Tail numbers are worked out from
   the address for US and Canadian aircraft.
 - **Antenna:** 1090 MHz travels in straight lines, so height and a view of the sky matter most. A quarter wave is 6.9 cm.
@@ -186,6 +220,8 @@ Outside the US, or for anything missing, use **Add your own**: a frequency and a
 (exports from scanner and radio programs work; name, tag, mode and tone columns are used when present).
 
 ### Walkies page
+![The Walkies page](images/walkies.png)
+
 **Walkies** is for handheld radios. **▶ Scan** checks their channels several times a second, stops on one where someone talks, waits 2.5 s for the
 answer, and moves on. Play it in this browser or on the Pi, or let it run without sound for 1 or 8 hours and read the list afterwards.
 
@@ -207,8 +243,11 @@ answer, and moves on. Play it in this browser or on the Pi, or let it run withou
 
 ### Pictures: weather fax, SSTV and weather satellites
 
+![The Pictures page](images/pictures.png)
+
 Some stations send pictures. Everything received is on the **Pictures** page, stills from analog video too. **What can be received here** says for
-each kind whether a receiver tunes it, whether its antenna suits it and what is missing. **Last tries** says how each try ended and, if there is no
+each kind whether a receiver tunes it, whether its antenna suits it and what is missing. For weather fax it names the station nearest to the scanner's location;
+set the location under **Weather satellites** on this page or on the Police & Fire page. **Last tries** says how each try ended and, if there is no
 picture, why. The scanner turns three kinds of station into images, shown there
 as they build up line by line. Click one for full size. They're kept for 90 days (`AIRSCAN_IMAGES_KEEP_DAYS`).
 
@@ -227,7 +266,7 @@ decoder is doing: only noise so far, a start tone heard, or how many lines have 
 The **Pictures** page schedules them:
 
 - **Scheduled:** recordings that run every day at a set time (shown in your time, stored in UTC) for a set number of
-  minutes. Presets fill in the main fax stations (US east and west coasts, UK, Germany) and the ISS. Take the times from
+  minutes. Presets fill in the main fax stations (US, UK, Germany, Japan, Australia; the ones nearest to the scanner's location first) and the ISS. Take the times from
   the station's schedule (NOAA publishes `rfax.pdf`).
 - **Weather satellites:** tick the box and enter the Pi's latitude and longitude. The location stays in the Pi's own
   database; two decimals is plenty. Orbits come from Celestrak every few hours, and every Meteor-M pass that peaks above
@@ -324,13 +363,15 @@ receiver's own radio has heard (an ESP32-C5 receiver is needed for this), and wh
 - **Change it:** set an AP or an SSID to **yours** or **neighbour**, or back to **auto**.
   - Marking an SSID as yours makes every AP carrying it yours.
   - Marking an AP as a neighbour (a flat downstairs on the same SSID name, say) overrides that.
-- **Name things:** give your APs names (Basement, 2nd Floor), and label neighbours' APs and SSIDs if you like. The
+- **Name things:** give your APs names (Office, Garden), and label neighbours' APs and SSIDs if you like. The
   names show in the networks tables, the decoded-address tables and the classifier's evidence.
 
 An old `ap_names.json` (BSSID bytes 2–5 → name) is imported once as names. Labels are stored in the database
 (`net_labels`), not in a file.
 
 ### Scan time
+
+![The Scan time dialog](images/scan-time.png)
 
 A receiver does one thing at a time. The **Scan time** button at the top shows how each receiver divides its time: sweeping its bands, listening for tires and other sensors, aircraft, radio
 stations, lightning and pagers, and, on an ESP32-C5, its surveys.

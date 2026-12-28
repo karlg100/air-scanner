@@ -4,7 +4,7 @@ After=NetworkManager.service
 
 [Service]
 Type=oneshot
-ExecStart=/home/pi/air-scanner/radio.sh on
+ExecStart=/usr/local/lib/air-scanner/radio.sh on
 
 [Install]
 WantedBy=multi-user.target
