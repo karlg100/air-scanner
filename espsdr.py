@@ -158,7 +158,7 @@ def rec_unpack4(data, dc):
     c = _np.stack([b & 15, b >> 4], 2) - 7.5
     return _np.clip(_np.rint(c * step + _np.asarray(dc) / 4), -128, 127).astype(_np.int8).reshape(-1)
 
-def rec_run(dev, ms, rate_code, squelch_db=0, on_frame=None, stall=8, raw=False, bits=8, burst_us=0, on_quiet=None, usb=False):
+def rec_run(dev, ms, rate_code, squelch_db=0, on_frame=None, stall=8, raw=False, bits=8, burst_us=0, on_quiet=None, usb=False, hop=None):
     """Record `ms` milliseconds (0 = until on_frame returns False) without gaps. squelch_db: keep only what is that far above
     the noise floor, with a few microseconds either side; 0 keeps everything, which fills the board's 8 MB in about 4.2
     million samples. Returns (start info, frames, end info); a frame is (first sample number, complex64 samples,
@@ -167,9 +167,13 @@ def rec_run(dev, ms, rate_code, squelch_db=0, on_frame=None, stall=8, raw=False,
     burst_us (same firmware, needs a squelch): keep only about that much of the start of each burst.
     on_quiet is asked whenever nothing has come for a serial timeout; False ends the recording too.
     With dev.spi set (spilink.Link), the frames come over SPI, several times as fast as USB. usb=True: over USB all the same.
+    hop=(MHz, period, packet, longest, settle), times in microseconds (firmware with RECHOP, both frequencies at 5 GHz): follow a link that sends its
+    packets on two frequencies in turn, dev's and this one. A burst of at least `packet` is one; the board changes over `longest` after its start and leaves out
+    the next `settle`. packet=0 changes over every `period`, whatever is heard. Samples stay numbered straight on; frames with flag 2 are from the second frequency.
     With on_frame, frames are passed to it as they arrive and not collected. raw: samples as int8 I, Q pairs (n x 2)."""
-    import json
+    import json, re
     spi = None if usb else getattr(dev, "spi", None); more = f" {bits} {burst_us} 1" if spi else f" {bits} {burst_us}" if burst_us else f" {bits}" if bits != 8 else ""
+    if hop: more = f" {bits} {burst_us} {int(bool(spi))} " + " ".join(str(int(round(v))) for v in hop)
     if spi: spi.start()
     dev.s.write(f"REC {ms} {rate_code} {int(round(squelch_db * 10))}{more}\n".encode())
     head = dev.s.readline().decode(errors="replace").strip()
@@ -186,19 +190,21 @@ def rec_run(dev, ms, rate_code, squelch_db=0, on_frame=None, stall=8, raw=False,
             if b is None and text.endswith(b"\n"):         # the board ends a recording only once every block is fetched
                 blocks.close(); rest = []
                 while (b := blocks.get(0)) is not None: rest.append(b)
-                return b"".join(rest) + text
+                rest.append(bytes(text)); text.clear(); return b"".join(rest)       # once: after a crash this is no end but the start-up text
         return b""
     if spi: from spilink import Reader; blocks = Reader(spi)
     try:
         while True:
             chunk = over_spi() if spi else dev.s.read(max(1, min(dev.s.in_waiting, 1 << 20)))
-            if chunk: buf += chunk; last = time.time(); nbytes += len(chunk); tail = (tail + chunk[-300:])[-300:]
+            if chunk: buf += chunk; last = time.time(); nbytes += len(chunk); tail = (tail + chunk)[-8192:]
             elif not stopped and on_quiet and on_quiet() is False: dev.s.write(b"\n"); stopped = True; last = time.time(); stall = 8
             elif time.time() - last > stall:
                 left = bytes(tail + text)[-300:].decode("ascii", "replace")         # what the board said last: after a crash, its reason
                 try: dev.sync(); alive = "the board still answers"           # so its recording never started, or its end got lost
                 except Exception: alive = "the board doesn't answer either"
                 raise TimeoutError(f"REC: nothing for {stall} s, {nbytes} bytes so far{f', the last ones {left!r}' if left else ''}; {alive}")
+            if b"rst:0x" in tail and (why := re.findall(rb"Guru Meditation[^\r\n]*|MEPC *: *\w+|MTVAL *: *\w+|rst:0x\w+ \(\w+\)", tail)) and why[-1].startswith(b"rst"):       # a crash, and its start-up text
+                raise RuntimeError("REC: the board restarted: " + ", ".join(w.decode() for w in why))
             while len(buf) - at >= 8:
                 if buf[at:at + 4] in (b"IQR1", b"IQR4"):
                     if len(buf) - at < REC_HEADER.size: break
@@ -209,7 +215,7 @@ def rec_run(dev, ms, rate_code, squelch_db=0, on_frame=None, stall=8, raw=False,
                     if int(_np.frombuffer(data, "<u4").sum(dtype=_np.uint64)) & 0xffffffff != total: bad += 1; continue
                     if seq is not None and sq != (seq + 1) & 0xffffffff: missing += (sq - seq - 1) & 0xffffffff
                     seq = sq
-                    a = rec_unpack4(data, head["dc"]) if four else _np.frombuffer(data, _np.int8)
+                    a = rec_unpack4(data, head["dc2" if flags & 2 else "dc"]) if four else _np.frombuffer(data, _np.int8)
                     if raw: a = a.reshape(-1, 2).copy(); a[:, 1] = -_np.maximum(a[:, 1], -127)          # the board sends I, -Q
                     else: a = a.astype(_np.float32); a = (a[0::2] - 1j * a[1::2]).astype(_np.complex64)
                     fr = (idx, a, flags, lost)

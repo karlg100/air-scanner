@@ -7,6 +7,10 @@ The full narrative, with measurements and dead ends, is in [docs/history.md](doc
   2,207 packets read in a 10 s recording, 2,173 before.
 - **The soundbar's speakers on two far channels.** When half of the packets are out of reach, Listen now looks for the other channel all over the band, which takes a few seconds,
   and then follows both in turn. It needs ESP32-C5 firmware that can record on two frequencies (`RECHOP`). Tested on simulated signals only so far.
+- **The ESP32-C5 no longer restarts in the middle of recordings.** About 1 short recording in 20 ended that way, and Wi-Fi surveys could then hear almost nothing for hours. The
+  new firmware stops both: Hardware panel, **Re-flash ESP-SDR**. If a board does restart, the recording now ends at once and the log says why.
+- **The ESP32-C5's firmware can follow a link on two 5 GHz channels in turn** (`rec_run(hop=...)`), such as a soundbar's when its channels are far apart. Not yet tried on such a link, and
+  nothing in the scanner uses it yet.
 - **The soundbar's channels no longer cancel each other.** Its two speakers get nearly the same sound upside down, so playing them together took most of the music
   out and left bass and noise. The mix now turns one of them round when they are opposite.
 - **The soundbar's bass plays right when half of its packets are out of reach.** The soundbar can send every second packet on a channel up to 56 MHz away. Listen
