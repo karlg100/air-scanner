@@ -73,11 +73,16 @@ check_system() {
   [ "$free" -ge 1000 ] || die "only $free MB free in $HOME; 1000 MB are needed"
 }
 
-in_use() {   # someone listens, follows or records right now
-  curl -fsS -m 5 "http://localhost:$(port)/api/audio" 2>/dev/null | python3 -c '
-import json, sys, time
-r = json.load(sys.stdin).get("request") or {}
-sys.exit(not r.get("until", 0) > time.time())' 2>/dev/null
+in_use() {   # someone listens, follows, records or captures I/Q right now
+  python3 - "http://localhost:$(port)" 2>/dev/null <<'PY'
+import json, sys, time, urllib.request
+def request(path):
+    try: return json.load(urllib.request.urlopen(sys.argv[1] + path, timeout=5)).get("request") or {}
+    except Exception: return {}      # not running, or an old version without it
+audio, iq = request("/api/audio"), request("/api/iq")
+busy = iq.get("state") in ("queued", "capturing", "analysing") and time.time() - (iq.get("ts") or 0) < 300
+sys.exit(not ((audio.get("until") or 0) > time.time() or busy))
+PY
 }
 
 healthy() {   # the page answers, and neither main service keeps restarting
