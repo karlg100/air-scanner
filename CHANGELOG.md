@@ -8,7 +8,7 @@ The full narrative, with measurements and dead ends, is in [docs/history.md](doc
 
 **ESP32 boards need the new firmware** for recordings without gaps, two-channel recording and SPI: Hardware panel, **Re-flash ESP-SDR**.
 
-**Not yet tried on real signals:** the soundbar link with music playing since its latest changes, DCS privacy codes of walkie-talkies, lightning during a storm, and pictures from an analog camera.
+**Not yet tried on real signals:** the new ACARS channels at 129.1 and 136.7 MHz, the soundbar link with music playing since its latest changes, the latest fix for missed or wrong walkie-talkie privacy codes (a real radio's DCS code was read before it), lightning during a storm, and pictures from an analog camera.
 
 - **A review of all the code, and what it found.** Each fix has a test.
   - Hardware panel: two jobs could start on one board, or its scanner could start during a flash. Now only one job runs at a time, and USB power is never cut while a board is being flashed or while
