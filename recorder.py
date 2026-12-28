@@ -10,7 +10,7 @@ meta 'tles'        orbital elements (satpass.refresh)
 meta 'passes'      upcoming passes (recomputed hourly or when the station changes)
 meta 'rec_runs'    {occurrence key: started}, so each occurrence runs once
 """
-import json, logging, os, threading, time
+import json, logging, os, secrets, threading, time
 
 import bands as BD
 import satpass
@@ -21,8 +21,9 @@ METEOR_RATE = int(os.environ.get("AIRSCAN_METEOR_RATE", "250000"))
 LEAD_S = 30                                   # start a little before the scheduled time / the satellite rises
 
 
-def _uid():
-    return f"{int(time.time() * 1000) % 10**10:x}"
+def new_id():
+    """An id for a session or recording (at most 16 characters: scanner.py sends it with the sound). Two made in the same millisecond differ."""
+    return f"{int(time.time() * 1000) % 10**10:x}{secrets.token_hex(2)}"
 
 
 def occurrences(r, now):
@@ -134,7 +135,7 @@ class Recorder:
                 self._s("pic_tries", ([dict(kind=c.get("decoder") or "satellite", mhz=c["mhz"], label=c.get("label"), ts=now, got=0, seconds=0,
                                            why=f"no receiver that is switched on and plugged in tunes {c['mhz']:g} MHz")] + (self._g("pic_tries", []) or []))[:pictures.KEEP])
             return
-        req = dict(id=_uid(), rx=rx, mhz=round(c["mhz"], 6), mode=c["mode"], pi=False, squelch=None, until=c["end"],
+        req = dict(id=new_id(), rx=rx, mhz=round(c["mhz"], 6), mode=c["mode"], pi=False, squelch=None, until=c["end"],
                    started=now, kind="rec", rec=c.get("rec"), label=c.get("label"), decoder=c.get("decoder"),
                    rate=c.get("rate"), pipeline=c.get("pipeline"), sat=c.get("sat"))
         if req["mode"] == "auto":

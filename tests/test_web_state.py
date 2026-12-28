@@ -29,6 +29,14 @@ def test_changes_at_the_same_moment_are_all_kept(db):
     together(*map(add, range(8))); assert sorted(scanner.meta_get(db, "recordings")) == list(range(8))
 
 
+def test_recordings_added_at_the_same_moment_do_not_replace_each_other(db, monkeypatch):
+    monkeypatch.setattr(web.time, "time", lambda t=time.time(): t)                 # all in the same millisecond
+    together(*[lambda n=n: web.recording_save(dict(mhz=145.8, mode="nfm", label=f"r{n}", daily="03:33", minutes=1)) for n in range(8)])
+    r = scanner.meta_get(db, "recordings"); assert {x["label"] for x in r} == {f"r{n}" for n in range(8)}
+    together(*[lambda i=x["id"]: web.recording_delete(dict(id=i)) for x in r]); assert scanner.meta_get(db, "recordings") == []
+    assert len(web.new_id()) <= 16
+
+
 def test_a_page_that_still_plays_does_not_bring_back_a_stopped_session(db, monkeypatch):
     a = dict(id="s1", rx="rtl0", mhz=98.5, mode="wfm", until=time.time() + 5); scanner.meta_set(db, "audio", a); real = web._audio_meta
     def slow(c=None):
