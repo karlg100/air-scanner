@@ -13,6 +13,10 @@ SHOTS = [   # file, address, width, height, colour scheme, script to run first
     ("antenna.png", "#band-fm", 1440, 860, "dark", "openAnt('rtl')"),
     ("wifi5.png", "#band-wifi5", 1440, 860, "light", ""),
     ("iq-capture.png", "#band-wifi", 1440, 860, "dark", "document.querySelector('#iqbox .iqh').click(); setTimeout(() => document.querySelector('#iqbox .iqs[data-id]').scrollIntoView(), 800)"),
+    ("decoded.png", "#decoded", 1440, 1000, "dark", ""),
+    ("scan-time.png", "#band-fm", 1440, 860, "dark", "document.querySelector('#timebtn').click()"),
+    ("walkies.png", "#walkies", 1440, 860, "dark", ""),
+    ("pictures.png", "#pictures", 1440, 860, "light", ""),
     ("phone.png", "#band-wifi", 390, 844, "dark", ""),
 ]
 

@@ -13,6 +13,7 @@ meta 'rec_runs'    {occurrence key: started}, so each occurrence runs once
 import json, logging, os, secrets, threading, time
 
 import bands as BD
+import pictures
 import satpass
 
 log = logging.getLogger("airscan.rec")
@@ -131,7 +132,6 @@ class Recorder:
         if not rx:
             log.warning("recording %s: no streaming receiver that is on and plugged in tunes %.4f MHz", c.get("label") or c["key"], c["mhz"])
             if c.get("decoder") or c["mode"] == "iq":
-                import pictures
                 self._s("pic_tries", ([dict(kind=c.get("decoder") or "satellite", mhz=c["mhz"], label=c.get("label"), ts=now, got=0, seconds=0,
                                            why=f"no receiver that is switched on and plugged in tunes {c['mhz']:g} MHz")] + (self._g("pic_tries", []) or []))[:pictures.KEEP])
             return
@@ -149,15 +149,22 @@ class Recorder:
 
 
 # Presets the page offers (dial frequencies: fax is USB with the dial 1.9 kHz below the published frequency)
-PRESETS = [
-    dict(label="US east: NMF Boston 6340.5 kHz", mhz=6.3386, mode="usb", decoder="wefax", minutes=20,
-         note="NOAA charts from the US Coast Guard (NMF). Also 4235 kHz (better at night), 9110 and 12750 kHz."),
-    dict(label="US west: NMC Point Reyes 8682 kHz", mhz=8.6801, mode="usb", decoder="wefax", minutes=20,
-         note="NOAA charts from the US Coast Guard (NMC). Also 4346, 12786, 17151.2 and 22527 kHz."),
-    dict(label="UK: Northwood 4610 kHz", mhz=4.6081, mode="usb", decoder="wefax", minutes=20,
-         note="Met Office charts (GYA). Also 2618.5, 8040 and 11086.5 kHz."),
-    dict(label="Germany: DWD 7880 kHz", mhz=7.8781, mode="usb", decoder="wefax", minutes=20,
-         note="Deutscher Wetterdienst, Pinneberg (DDK). Also 3855 and 13882.5 kHz."),
-    dict(label="ISS SSTV 145.800 MHz", mhz=145.8, mode="nfm", decoder="sstv", minutes=12,
-         note="Only during ARISS SSTV events (announced at ariss.org); the ISS is overhead for ~10 minutes at a time."),
-]
+MORE = {"Boston": ("US east", "NMF Boston", "NOAA charts from the US Coast Guard. Also 4235 kHz (better at night), 9110 and 12750 kHz."),
+        "Point Reyes": ("US west", "NMC Point Reyes", "NOAA charts from the US Coast Guard. Also 4346, 12786, 17151.2 and 22527 kHz."),
+        "Kodiak": ("Alaska", "NOJ Kodiak", "NOAA charts from the US Coast Guard. Also 2054, 4298 and 12412.5 kHz."),
+        "Honolulu": ("Hawaii", "KVM70 Honolulu", "NOAA charts. Also 9982.5 and 16135 kHz."),
+        "Northwood": ("UK", "GYA Northwood", "Met Office charts. Also 2618.5, 8040 and 11086.5 kHz."),
+        "Pinneberg": ("Germany", "DDK Pinneberg", "Deutscher Wetterdienst. Also 3855 and 13882.5 kHz."),
+        "Tokyo": ("Japan", "JMH Tokyo", "Japan Meteorological Agency. Also 3622.5 and 13988.5 kHz."),
+        "Charleville": ("Australia", "VMC Charleville", "Bureau of Meteorology. Also 5100, 13920 and 20469 kHz.")}
+ISS = dict(label="ISS SSTV 145.800 MHz", mhz=145.8, mode="nfm", decoder="sstv", minutes=12,
+           note="Only during ARISS SSTV events (announced at ariss.org); the ISS is overhead for ~10 minutes at a time.")
+
+
+def presets(home=None):
+    """The fax stations, nearest to the scanner's location first when that is known, and the space station."""
+    out = []
+    for s in pictures.fax_near(home):
+        where, who, note = MORE[s["name"]]
+        out.append(dict(label=f"{where}: {who} {s['mhz'] * 1000 + 1.9:g} kHz", mhz=s["mhz"], mode="usb", decoder="wefax", minutes=s["minutes"], note=note))
+    return out + [ISS]

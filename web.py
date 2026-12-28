@@ -1206,7 +1206,7 @@ def pictures_page():
     streams = {d: v for d, v in rx.items() if BD.RECEIVERS[d].get("spectrum") == "host"}
     gapfree = {d: v for d, v in rx.items() if "gapfree" in (BD.RECEIVERS[d].get("features") or ())}
     fit = lambda d, lo, hi: antennas.fit(antenna_of(m, d), lo, hi, antenna_cm(m, d))
-    return dict(pictures(), tries=P.tries(m), sources=P.sources(streams, gapfree, fit, json.loads(m.get("station") or "{}"), bool(scanner.satdump_bin())))
+    return dict(pictures(), tries=P.tries(m), sources=P.sources(streams, gapfree, fit, json.loads(m.get("station") or "{}"), bool(scanner.satdump_bin()), home=aircraft.home(m)))
 
 
 def picture_delete(body):
@@ -1244,7 +1244,7 @@ def recordings_get():
     st = j("station", {}) or {}
     ps = (j("passes", {}) or {}).get("passes", []) if st.get("sats") else []
     import satpass
-    return dict(recordings=recs, presets=recorder.PRESETS, station=st, passes=[p for p in ps if p["los"] > now][:12],
+    return dict(recordings=recs, presets=recorder.presets(aircraft.home(m)), station=st, passes=[p for p in ps if p["los"] > now][:12],
                 satellites=[dict(catnr=k, **v) for k, v in satpass.SATS.items()],
                 tles={k: dict(name=v.get("name"), fetched=v.get("fetched")) for k, v in (j("tles", {}) or {}).items()},
                 meteor_pipeline=recorder.METEOR_PIPELINE)

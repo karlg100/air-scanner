@@ -66,7 +66,7 @@ def same_audio(header, fs, times=3):
     return np.tile(one, times)
 
 
-def rs41_frame(serial="V1234567", lat=42.6, lon=-71.5, height=12000.0, climb=5.0, east=20.0, north=0.0, number=4321, battery=2.8):
+def rs41_frame(serial="V1234567", lat=40.1, lon=-100.5, height=12000.0, climb=5.0, east=20.0, north=0.0, number=4321, battery=2.8):
     import math
     a, o = math.radians(lat), math.radians(lon); e2 = 6.69437999014e-3; n = 6378137 / math.sqrt(1 - e2 * math.sin(a) ** 2)
     X = ((n + height) * math.cos(a) * math.cos(o), (n + height) * math.cos(a) * math.sin(o), (n * (1 - e2) + height) * math.sin(a))

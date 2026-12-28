@@ -88,7 +88,7 @@ def test_weather_balloon():
     fr = [S.rs41_frame(number=k, height=11800 + 5 * k) for k in (1, 2, 3)]
     r = sonde.decode(S.on_air(S.rs41(fr, FS), FS, -50e3, 15, sonde.BW), FS, 403.05)
     assert [d["frame"] for d in r] == [1, 2, 3] and r[0]["id"] == "V1234567" and r[0]["freq"] == 403.0
-    assert r[1]["lat"] == 42.6 and r[1]["lon"] == -71.5 and r[1]["height_m"] == 11810 and r[1]["climb_m_s"] == 5.0 and r[1]["speed_km_h"] == 72.0 and r[1]["course"] == 90
+    assert r[1]["lat"] == 40.1 and r[1]["lon"] == -100.5 and r[1]["height_m"] == 11810 and r[1]["climb_m_s"] == 5.0 and r[1]["speed_km_h"] == 72.0 and r[1]["course"] == 90
     bad = bytearray(fr[0]); bad[0x112 + 5] ^= 0x10                        # a damaged position block isn't reported
     k = sonde.frame(bytes(bad)); assert k["id"] == "V1234567" and "lat" not in k
 

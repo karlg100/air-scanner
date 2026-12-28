@@ -3,7 +3,7 @@ which ones are on a frequency settles codes that leave it open, and lets a weak 
 
 One file for the whole country (data/fm-us.txt), fetched once a month from the repository's `data` branch, where a workflow puts it
 (scripts/build-fm-stations.py; the FCC's server turns programs away at times). Without it, or without internet access, the scanner
-does with less. A line is a channel: "89.7 KBSB WGBH ..."."""
+does with less. A line is a channel: "89.7 WABC KXYZ ..."."""
 import logging, os, re, threading, time, urllib.request
 
 log = logging.getLogger("airscan.fmlist")

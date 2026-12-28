@@ -20,11 +20,16 @@ card first** (its scanner lets go of the port), or `sudo systemctl stop airscan-
 | `capsniff_test.py` | CAPSNIFF: raw I/Q while the modem decodes; burst ↔ frame timing |
 | `modem_test.py PORT` | One full SURVEY through `modem.survey`, printing networks per channel |
 | `zsurvey_test.py PORT [ms]` | ZSURVEY on channels 11–26, then checks that Wi-Fi SURVEY still works afterwards |
+| `record_test.py PORT` | The C5's gap-free recorder on the board, step by step (USB, SPI, stress, wide) |
+| `hop_test.py PORT F1 F2` | Two-frequency recording on a C5, tried on a link that uses two 5 GHz frequencies in turn |
+| `spi_capture_test.py PORT` | An original ESP32's SPI wires ([esp32-spi.md](esp32-spi.md)) |
 | **Measurements** | |
 | `c5_gain.py PORT` | Floor, mean and peak against gain at several LOs (how the C5's gain of 65 was chosen) |
 | `c5_mirror.py`, `c5_mirror2.py` | Is the on-chip FFT mirrored? (Correlates SPEC with the PSD of raw I/Q.) |
 | `w5_shape.py` | 5 GHz response across each 40 MHz tuning, from stored sweeps |
 | `lightning_check.py` | Replay a raw recording through the lightning detector, with and without simulated flashes ([lightning.md](lightning.md)) |
+| `fm_check.py FILE …` | A raw FM recording: is it gap-free, how strong are its stations, what does RDS say |
+| `air24_check.py FILE` | Bluetooth and Zigbee in a 2.4 GHz recording without gaps, on another computer |
 | `compare_rx.py` | ESP32 vs C5 sweep throughput, from stored sweeps |
 | `dbm_cal_test.py` | Prototype of the dBm calibration (noise floor and beacon methods) |
 | **Decoder development** | |

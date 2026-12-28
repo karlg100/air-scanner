@@ -86,6 +86,7 @@ can see when each was last used and revoke one without touching the others.
 | `add_scan_range` | Define your own band (name, lo, hi MHz, optional step and receiver) | yes |
 | `play_on_pi_speaker` | Demodulate a station (AM, FM broadcast, FM voice, USB, LSB; auto by frequency) and play it on the Pi's headphone jack, optionally decoding pictures | yes |
 | `stop_audio` | Stop whatever is playing | yes |
+| `read_radio_stations` | Go over the whole FM band now and read every station's call sign, name and song (about 3 minutes) | yes |
 | `list_media` | Where sound, pictures and video have been heard (frequency and mode to play each) and every place they can be | no |
 | `list_safety_channels` | The police, fire and EMS channels being watched, when each was last heard, tones, recent calls | no |
 | `list_walkie_talkies` | Conversations heard on handheld radios' channels with their privacy codes, and which channels are scanned | no |
