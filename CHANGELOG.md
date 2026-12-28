@@ -18,6 +18,8 @@ The full narrative, with measurements and dead ends, is in [docs/history.md](doc
     ends when its scanner was killed, instead of staying in memory.
   - Changes made on two pages at the same moment are both kept, recordings added in the same instant too, and a stopped Listen is never brought back by the page that played it.
   - Listen: a station that can't start no longer leaves a silent player behind, and a late answer no longer ends the station started after it.
+  - The map no longer shows an aircraft's old position, height or speed as current while it goes on sending without them.
+  - ACARS is now listened for on all its channels, 136.65 to 136.85 MHz too. Before, automatic listening covered only the middle ones.
   - SatDump's working files, hundreds of MB for each satellite pass, are removed once the pictures are in the gallery.
   - **Listen live** on sensors could hang when its decoder had failed. Aircraft heard while the database was busy could be lost.
   - The Bluetooth and Zigbee groups you open or close stay that way after a reload. An AirPcap adapter shows in the hardware list again. The channel list no longer calls wide NXDN channels P25.

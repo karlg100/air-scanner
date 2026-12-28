@@ -69,7 +69,7 @@ The kind `car` isn't stored as rows either: `cars.py` keeps a log of its own fro
 - The band's **Decoded** tab: the same cards for that band and the time on the charts.
 - **On the charts and in the list of signals**, a station's signal has its call sign, and the aircraft channel says how many there are.
 - `GET /api/decoded` and `/api/decoded/history` ([api.md](api.md)), and the MCP tool `list_decoded`. `line_ts` and `at` say how old the
-  summary and each field are; a song read more than 10 minutes ago is shown as "earlier". With `trail=1`, things with a
+  summary and each field are, and `pos_ts` the position; a song read more than 10 minutes ago is shown as "earlier". With `trail=1`, things with a
   position get `trail`, a list of `[ts, lat, lon]` for the last 30 minutes.
 
 ## A view of its own

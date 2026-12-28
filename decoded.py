@@ -27,6 +27,10 @@ KINDS = {                         # what a kind is called on the page, in the or
 }
 # decoders that store rtl_433's way, by a model and its readings: which of those aren't sensors
 MODELS = (("ACARS", "flight message"), ("APRS", "ham"), ("AIS", "ship"), ("Weather balloon", "balloon"), ("Weather alert", "alert"), ("Meshtastic", "lora"), ("LoRa", "lora"), ("private LoRa network", "lora"), ("POCSAG", "pager"), ("FLEX", "pager"))
+# An aircraft that leaves something out no longer sends it: its height of minutes ago isn't its height now. Older rows fill in only these.
+AIR_FRESH_S = 60
+AIR_STAYS = {"title", "confidence", "lat", "lon", "Callsign", "Airline", "Registration", "Registered in", "Type", "Squawk", "Position", "Address", "Heard through", "Messages",
+             "callsign", "category", "squawk", "via", "registration", "country", "airline", "messages"}
 MERGE_ROWS = 12                   # newest rows of an item that are looked through for its fields
 STATION_LOOKBACK_S = 6 * 3600     # a call sign doesn't change: name a station's signal by what was read hours ago
 
@@ -134,16 +138,18 @@ def items(db, t0, t1, bands=None, kind=None, limit=400):
             if len(out) >= limit: continue
             kd = kind_of(model)
             e = out[key] = dict(kind=kd, id=did or "", model=None if model in KINDS else model, title=None, line=None, confidence=None, fields={}, data={}, band=band, freq=round(f, 4) if f else f,
-                                source=src, device=dev, n=n, first=first, last=ts, line_ts=None, at={}, rssi=best, snr=snr, lat=None, lon=None)
+                                source=src, device=dev, n=n, first=first, last=ts, line_ts=None, at={}, rssi=best, snr=snr, lat=None, lon=None, pos_ts=None)
             if kd == "sensor": e["title"] = (model or "?") + (f" #{did}" if did else "")
-        d = _parse(model, data)
+        d = _parse(model, data); gone = e["kind"] == "aircraft" and e["last"] - ts > AIR_FRESH_S
         for a in ("title", "line", "confidence", "lat", "lon"):
-            if e[a] in (None, "") and d.get(a) not in (None, ""):
+            if e[a] in (None, "") and d.get(a) not in (None, "") and not (gone and a not in AIR_STAYS):
                 e[a] = d[a]
                 if a == "line": e["line_ts"] = ts
+                if a == "lat": e["pos_ts"] = ts
         for a, v in (d.get("fields") or {}).items():
-            if a not in e["fields"]: e["fields"][a] = v; e["at"][a] = ts
-        for a, v in (d.get("data") or {}).items() if model in KINDS else (): e["data"].setdefault(a, v)
+            if a not in e["fields"] and not (gone and a not in AIR_STAYS): e["fields"][a] = v; e["at"][a] = ts
+        for a, v in (d.get("data") or {}).items() if model in KINDS else ():
+            if not (gone and a not in AIR_STAYS): e["data"].setdefault(a, v)
     for e in out.values(): e.update(title=e["title"] or e["id"] or e["model"], confidence=e["confidence"] or "decoded")
     return sorted(out.values(), key=lambda e: -e["last"])
 

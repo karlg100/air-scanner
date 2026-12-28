@@ -40,3 +40,12 @@ def test_has_its_own_schedule():
     from receivers import datarx, rtlsdr
     fn = next(f for b, n, f in datarx.LISTENERS if n == "ACARS"); keys = {s["key"]: s.get("default") for s in rtlsdr.RtlSdrDriver().settings(None)}
     assert fn.schedule == ("acars_s", "acars_every_s") and 0 < keys["acars_s"] < keys["acars_every_s"] / 5
+
+
+def test_every_channel_gets_its_turn():
+    from receivers import datarx
+    reach = lambda fc: {f for f in acars.CHANNELS if abs(f - fc) * 1e6 < FS / 2 * 0.98 - acars.BW / 2}
+    assert set().union(*map(reach, datarx.ACARS)) == set(acars.CHANNELS)
+    assert all(abs(f - fc) > 0.01 for fc in datarx.ACARS for f in acars.CHANNELS)
+    got = acars.decode(air([(UP, 136.85, 0.1)], 0.6, 20, 136.72), FS, 136.72)
+    assert [(m["id"], m["freq"]) for m in got] == [("N628TS", 136.85)]
