@@ -227,7 +227,7 @@ decoder is doing: only noise so far, a start tone heard, or how many lines have 
 The **Pictures** page schedules them:
 
 - **Scheduled:** recordings that run every day at a set time (shown in your time, stored in UTC) for a set number of
-  minutes. Presets fill in the main fax stations (US east and west coasts, UK, Germany) and the ISS. Take the times from
+  minutes. Presets fill in the main fax stations (US, UK, Germany, Japan, Australia; the ones nearest to the scanner's location first) and the ISS. Take the times from
   the station's schedule (NOAA publishes `rfax.pdf`).
 - **Weather satellites:** tick the box and enter the Pi's latitude and longitude. The location stays in the Pi's own
   database; two decimals is plenty. Orbits come from Celestrak every few hours, and every Meteor-M pass that peaks above
@@ -324,7 +324,7 @@ receiver's own radio has heard (an ESP32-C5 receiver is needed for this), and wh
 - **Change it:** set an AP or an SSID to **yours** or **neighbour**, or back to **auto**.
   - Marking an SSID as yours makes every AP carrying it yours.
   - Marking an AP as a neighbour (a flat downstairs on the same SSID name, say) overrides that.
-- **Name things:** give your APs names (Basement, 2nd Floor), and label neighbours' APs and SSIDs if you like. The
+- **Name things:** give your APs names (Office, Garden), and label neighbours' APs and SSIDs if you like. The
   names show in the networks tables, the decoded-address tables and the classifier's evidence.
 
 An old `ap_names.json` (BSSID bytes 2–5 → name) is imported once as names. Labels are stored in the database

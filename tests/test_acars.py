@@ -3,8 +3,8 @@ import numpy as np
 from datamodes import acars
 
 FS = 2.4e6
-UP = b"2.N628TS\x15B9A\x02/KBOS.TI2/024KBOS\x03"
-DOWN = b"2.N123DL\x15H14\x02M12ADL0482POSN42338W071004,BOS\r\nFL350\x03"
+UP = b"2.N628TS\x15B9A\x02/KDEN.TI2/024KDEN\x03"
+DOWN = b"2.N123DL\x15H14\x02M12ADL0482POSN39338W104404,DEN\r\nFL350\x03"
 
 
 def air(items, seconds, snr_db, fc, seed=1):
@@ -20,8 +20,8 @@ def air(items, seconds, snr_db, fc, seed=1):
 def test_messages_on_two_channels():
     got = acars.decode(air([(UP, 131.55, 0.1), (DOWN, 130.025, 0.25)], 1.0, 20, 130.6), FS, 130.6)
     u, d = next(m for m in got if m["freq"] == 131.55), next(m for m in got if m["freq"] == 130.025)
-    assert len(got) == 2 and u["id"] == "N628TS" and u["direction"] == "to the aircraft" and u["kind_of"] == "airport information request" and u["text"] == "/KBOS.TI2/024KBOS"
-    assert d["flight"] == "DL482" and abs(d["lat"] - 42.5633) < 1e-3 and abs(d["lon"] + 71.0067) < 1e-3 and d["text"].endswith("\nFL350")
+    assert len(got) == 2 and u["id"] == "N628TS" and u["direction"] == "to the aircraft" and u["kind_of"] == "airport information request" and u["text"] == "/KDEN.TI2/024KDEN"
+    assert d["flight"] == "DL482" and abs(d["lat"] - 39.5633) < 1e-3 and abs(d["lon"] + 104.6733) < 1e-3 and d["text"].endswith("\nFL350")
     assert d["summary"].startswith("flight DL482 (N123DL), from the aircraft: flight computer: POS")
 
 

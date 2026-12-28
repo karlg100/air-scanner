@@ -295,6 +295,7 @@ def listen_decode(dev, band, name, recording, secs, db_path):
     fn = dict(receivers.LISTENERS.get(band, []))[name]; c = sqlite3.connect(db_path, timeout=30)
     try:
         key = f"listen:{dev}:{band}:{name}:decoded"; state = meta_get(c, key, {}) or {}
+        radio.place(home_of(c))
         try: decs = fn.decode(recording, state)
         except Exception: log.exception("%s on %s: decoding failed", name, band); return
         meta_set(c, key, state); listen_store(c, dev, band, name, decs, secs)
@@ -615,7 +616,7 @@ class Worker:
         makes the decodes in the decoder process, so the receiver is free meanwhile. Each half keeps a `state` (JSON) of its own between turns; fn finds decode's in state["decoded"]."""
         own_gain = getattr(fn, "gain", None) == "own"; later = getattr(fn, "decode", None)
         if later and self.ctx.pending() >= 3: return                # the decoder is behind: a recording would be thrown away
-        g0 = getattr(self.rx, "gain", None); lg = self.settings.get("listen_gain", 49.6); self.rx.home = home_of(self.db)
+        g0 = getattr(self.rx, "gain", None); lg = self.settings.get("listen_gain", 49.6); self.rx.home = home_of(self.db); radio.place(self.rx.home)
         rtl433.learn(unknowns.rules(self.db)); self.rx.wanted = getattr(self, "wanted", None)       # a long recording stops when someone wants the receiver
         hush = BD.BANDS[b]["f_lo"] < SCREEN_NOISE_MHZ
         self.rx.hush = (lambda s: screenctl.hold(os.path.dirname(DB_PATH), self.dev, s)) if hush else None     # for a listener that takes longer than `secs`
@@ -656,7 +657,7 @@ class Worker:
         if a.get("mode") == "aircraft": return self.run_aircraft(a)
         if a.get("mode") == "sensors": return self.run_sensors(a)
         mode = a.get("mode") or audio.auto_mode(a["mhz"])
-        dem = audio.Demodulator(mode, squelch=a.get("squelch"))
+        radio.place(home_of(self.db)); dem = audio.Demodulator(mode, squelch=a.get("squelch"), deemph=None if radio.US or mode != "wfm" else 50e-6)      # the treble boost to undo
         fc = float(a["mhz"]) - dem.offset / 1e6
         sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         dst = ("127.0.0.1", int(os.environ.get("AIRSCAN_AUDIO_PORT", "8091")))

@@ -1,7 +1,7 @@
 """The Pictures page: which kinds can be received here, and how each try ended."""
 import json, sqlite3
 import numpy as np
-import antennas, imaging, pictures as P, web
+import antennas, imaging, media, pictures as P, recorder, web
 
 RTL = {"rtl0": ("RTL-SDR", [(0.1, 1766)])}
 C5 = {"sdr5": ("ESP32-C5", [(2200, 2650), (5150, 5900)])}
@@ -15,7 +15,7 @@ def test_what_can_be_received_depends_on_receivers_and_antenna():
     s = by_kind(RTL, C5, fit("uhf433"), {}, False)
     assert s["video"]["state"] == "ready" and s["wefax"]["state"] == s["sstv"]["state"] == "weak" and s["satellite"]["state"] == "no"
     assert any("SatDump" in n for n in s["satellite"]["need"])
-    s = by_kind(RTL, {}, fit("longwire"), dict(sats=True), True)
+    s = by_kind(RTL, {}, fit("longwire"), dict(sats=True), True, home=(40, -100))
     assert s["wefax"]["state"] == "ready" and not s["wefax"]["need"] and s["video"]["state"] == "no"
     up = by_kind({"rtl0": ("upconverter", [(0.1, 65)])}, {}, fit("longwire"), {}, False)["sstv"]
     assert (up["state"], up["mhz"], up["mode"]) == ("ready", 14.23, "usb") and s["sstv"]["mhz"] == 145.8
@@ -25,6 +25,16 @@ def test_what_can_be_received_depends_on_receivers_and_antenna():
 def test_next_fax_start_goes_over_midnight():
     day = 1798243200                                                     # a UTC midnight
     assert P.next_start(day + 3600, ("02:30", "17:20")) == day + 9000 and P.next_start(day + 80000, ("02:30", "17:20")) == day + 86400 + 9000
+
+
+def test_fax_station_follows_the_location():
+    near = lambda *home: P.fax_near(home)[0]["name"]
+    assert (near(40.0, -75.0), near(47.6, -122.3), near(52.5, 13.4), near(-33.9, 151.2), near(20.8, -156.3)) == ("Boston", "Point Reyes", "Pinneberg", "Charleville", "Honolulu")
+    at = lambda home: by_kind(RTL, {}, fit("longwire"), {}, False, now=1798243200, home=home)["wefax"]
+    assert at((52.5, 13.4))["next"]["name"] == "Pinneberg" and at((52.5, 13.4))["next"]["at"] == 1798243200 + 4.5 * 3600 and not at((52.5, 13.4))["need"]
+    assert at(None)["next"] is None and "location" in at(None)["need"][0]                # not known: none is suggested
+    L = recorder.presets((52.5, 13.4)); assert L[0]["label"] == "Germany: DDK Pinneberg 7880 kHz" and len(L) == len(P.FAX) + 1 == len(recorder.presets())
+    assert {round(p["mhz"] * 1000 + 1.9, 1) for p in L[:-1]} <= {round(f, 1) for _n, f in media.FAX}
 
 
 def test_tries_are_kept_newest_first(tmp_path):

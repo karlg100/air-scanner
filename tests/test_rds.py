@@ -136,7 +136,7 @@ def test_name_and_text_from_repeats():
 
 def test_a_name_that_keeps_changing():
     """Added up, different names would only blur each other."""
-    names = ("WGBH", "89.7", "GBH News"); one = [station_bits(name=n.ljust(8), repeat=9)[:104 * 40] for n in names]
+    names = ("WQRS", "89.7", "QRS News"); one = [station_bits(name=n.ljust(8), repeat=9)[:104 * 40] for n in names]
     R = rds.Repeats(PI).feed(rds.soft_bits(weak(np.concatenate(one * 3), 0.4), 240e3)); assert set(R.names) == set(names)
 
 
@@ -150,28 +150,28 @@ def test_a_new_text_replaces_the_one_from_repeats():
 
 def test_texts_that_change_within_a_recording():
     """Three texts and the first one again, a few seconds each: every one apart, none mixed up from two."""
-    say = ("GBH 89.7", "GBH 89.7 What Matters to You", "Boston's local news"); one = [station_bits(t, name="WGBH    ", repeat=5, ab=i % 2)[:104 * 60] for i, t in enumerate(say + say[:1])]
+    say = ("QRS 89.7", "QRS 89.7 What Matters to You", "the city's local news"); one = [station_bits(t, name="WQRS    ", repeat=5, ab=i % 2)[:104 * 60] for i, t in enumerate(say + say[:1])]
     R = rds.Repeats(PI).feed(rds.soft_bits(weak(np.concatenate(one), 0.4), 240e3)); got = [R._read(e) for e in R.texts]
     assert {t[0] for t in got if t and t[1]} == set(say) and all(t is None or t[0] in say or "…" in t[0] for t in got)
 
 
 def test_texts_that_take_turns():
     """Each time a text comes back, it adds to what was known of it. The one on the air last is shown."""
-    a, b = [station_bits(t, name=n, repeat=5, ab=f) for t, n, f in (("Now: Blue Train by John Coltrane", "WGBH    ", 0), ("89.7 Boston's local NPR station", "  89.7  ", 1))]
+    a, b = [station_bits(t, name=n, repeat=5, ab=f) for t, n, f in (("Now: Blue Train by John Coltrane", "WQRS    ", 0), ("89.7 the city's local NPR station", "  89.7  ", 1))]
     R = rds.Repeats(PI)
     for i in range(3): R.feed(rds.soft_bits(weak(np.r_[a, b], 0.6, i), 240e3)); R.new_text()
-    R.feed(rds.soft_bits(weak(np.r_[a, b], 0.6, 9), 240e3)); assert R.text == ("89.7 Boston's local NPR station", True) and set(R.names) == {"WGBH", "89.7"}
+    R.feed(rds.soft_bits(weak(np.r_[a, b], 0.6, 9), 240e3)); assert R.text == ("89.7 the city's local NPR station", True) and set(R.names) == {"WQRS", "89.7"}
 
 
 def test_station_list_settles_codes(monkeypatch, tmp_path):
-    rows = "|WGIR-FM     |101.1  MHz |FM |266 |B |  |- |  |LIC    |MANCHESTER |NH |US |\n|WXYZ |101.1 MHz |FM |266 |B | |- | |CP |X |NH |US |\n|W266AA |101.1 MHz |FX |266 | | | | |LIC |X |NH |US |"
-    assert fmlist.parse(rows) == {"101.1": {"WGIR"}} and fmlist.parse("# x\n101.1 WAAA WGIR") == {"101.1": {"WAAA", "WGIR"}}
-    for call in ("WGIR", "KUT", "WABC", "WGAA", "WAAB", "KZZZ"): assert rds.callsign(rds.pi_codes(call)[0]) == call
-    monkeypatch.setenv("AIRSCAN_DB", str(tmp_path / "a.db")); (tmp_path / "fm-us.txt").write_text("101.1 WGIR WAAA\n97.3 KBCO\n"); monkeypatch.setitem(fmlist._S, "mtime", None)
-    c = radio.listed(101.1); assert c[0x1561] == "WGIR" and c[0x6561] == "WGIR" and not radio.listed(99.5)
+    rows = "|WDEF-FM     |101.1  MHz |FM |266 |B |  |- |  |LIC    |SPRINGFIELD |IL |US |\n|WXYZ |101.1 MHz |FM |266 |B | |- | |CP |X |IL |US |\n|W266AA |101.1 MHz |FX |266 | | | | |LIC |X |IL |US |"
+    assert fmlist.parse(rows) == {"101.1": {"WDEF"}} and fmlist.parse("# x\n101.1 WAAA WDEF") == {"101.1": {"WAAA", "WDEF"}}
+    for call in ("WDEF", "KUT", "WABC", "WGAA", "WAAB", "KZZZ"): assert rds.callsign(rds.pi_codes(call)[0]) == call
+    monkeypatch.setenv("AIRSCAN_DB", str(tmp_path / "a.db")); (tmp_path / "fm-us.txt").write_text("101.1 WDEF WAAA\n97.3 KBCO\n"); monkeypatch.setitem(fmlist._S, "mtime", None)
+    c = radio.listed(101.1); assert c[0x1D01] == "WDEF" and c[0x5D01] == "WDEF" and not radio.listed(99.5)
     assert radio.listed(97.3) == {0x12E6: "KBCO"}                                                  # its code starts with 1 anyway
-    w = rds.Weak(); w.n = 1; w.groups = 137; w.tops = {0x1561: 1}; w.s[:] = 2.7; w.s[0x1561] = 8.0        # clear enough for a listed station only
-    assert w.pi is None and w.best(c) == 0x1561
+    w = rds.Weak(); w.n = 1; w.groups = 137; w.tops = {0x1D01: 1}; w.s[:] = 2.7; w.s[0x1D01] = 8.0        # clear enough for a listed station only
+    assert w.pi is None and w.best(c) == 0x1D01
 
 
 def test_stations_without_a_name_get_long_turns_too(monkeypatch):
@@ -192,9 +192,9 @@ def test_a_restart_keeps_what_was_collected(monkeypatch):
 
 def test_which_name_is_the_stations_own():
     f = radio.station_name
-    assert f(["The Man", "Rock 101"], 101.1, "WGIR") == "Rock 101" and f(["104-5", "Hello", "Adele"], 104.5, "WXLO") == "104-5" and f(["KISS 108"], 107.9, "WXKS", 0.1) == "KISS 108"
+    assert f(["The Man", "Rock 101"], 101.1, "WDEF") == "Rock 101" and f(["104-5", "Hello", "Adele"], 104.5, "WLMN") == "104-5" and f(["KISS 108"], 107.9, "WKLM", 0.1) == "KISS 108"
     assert f(["1999", "99.5 FM", "WXYZ"], 99.5, "WXYZ") == "WXYZ" and f(["1999", "99.5 FM"], 99.5, "WXYZ", 0.1) == "99.5 FM" and f(["1999"], 99.5, "WXYZ", 0.1) is None
-    assert f(["The Man"], 101.1, "WGIR", 0.2) is None and f(["MAGIC"], 106.7, "WMJX", 0.9) == "MAGIC" and f(["a", "b", "c"], 101.1, None) is None and f([], 101.1, None) is None
+    assert f(["The Man"], 101.1, "WDEF", 0.2) is None and f(["MAGIC"], 106.7, "WNOP", 0.9) == "MAGIC" and f(["a", "b", "c"], 101.1, None) is None and f([], 101.1, None) is None
 
 
 def test_programme_type_only_when_certain():
@@ -324,3 +324,12 @@ def test_live_while_listening():
 def test_runs_on_a_pi5_and_a_pc_but_not_an_old_pi(monkeypatch):
     for model, want in (("Raspberry Pi 5 Model B", True), ("", True), ("Raspberry Pi 3 Model B", False)):
         monkeypatch.setattr(radio.usbutil, "pi_model", lambda: model); assert radio.available() is want
+
+
+def test_the_fm_band_follows_the_location(monkeypatch):
+    monkeypatch.setattr(radio, "US", True); monkeypatch.setattr(radio, "REGION", "")
+    def us(home): radio.place(home); return radio.US
+    assert us(None) and us((39.7, -105.0)) and us((53.5, -113.5)) and us((21.3, -157.9))
+    assert not us((52.5, 13.4)) and radio.channels(0, 0)[:2] == [87.6, 87.7] and not us((-33.9, 151.2)) and not us((-23.5, -46.6))
+    monkeypatch.setattr(radio, "REGION", "eu"); assert not us((39.7, -105.0))
+    monkeypatch.setattr(radio, "REGION", "us"); assert us((52.5, 13.4))

@@ -361,7 +361,6 @@ The full tool reference, transport details and security notes are in [docs/mcp.m
 | [docs/tools.md](docs/tools.md) | Developer and bench-test scripts in `tools/` |
 | [docs/development.md](docs/development.md) | Branches, releases, CI, tests, running the page without a Pi, screenshots |
 | [docs/code-review.md](docs/code-review.md) | Code review log |
-| [docs/findings.md](docs/findings.md) | What has been seen on the air so far |
 | [CHANGELOG.md](CHANGELOG.md) | Dated summary of changes |
 | [docs/history.md](docs/history.md) | The original build log, kept verbatim |
 
