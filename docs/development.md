@@ -16,6 +16,8 @@ git checkout main && git merge --ff-only dev && git push
 git tag -a v1.1.0 -m "v1.1.0" && git push origin v1.1.0
 ```
 
+`install.sh` installs the latest release that isn't marked as a pre-release, so a new release reaches users as soon as it's published.
+
 Add a dated section to [CHANGELOG.md](../CHANGELOG.md) before tagging.
 
 ## Continuous integration
@@ -27,9 +29,10 @@ Add a dated section to [CHANGELOG.md](../CHANGELOG.md) before tagging.
 | --- | --- |
 | compileall | every `.py` file in the repo compiles |
 | pyflakes | no undefined names or other real errors (style warnings are ignored) |
-| shellcheck | `scripts/*.sh`, `tools/*.sh` and `radio.sh` at warning level |
+| shellcheck | `install.sh`, `scripts/*.sh`, `tools/*.sh` and `radio.sh` at warning level |
 | pytest | the unit tests in `tests/` |
 | systemd | every unit has an `ExecStart` |
+| installer | `tests/installer.sh` on fresh x86 and ARM machines: install, update, a broken update, roll back, uninstall |
 
 `.github/workflows/channels.yml` rebuilds the police, fire and EMS channel list ([channel-list.md](channel-list.md)) at
 09:17 UTC on the 3rd of each month and replaces the one commit on the `data` branch. GitHub runs schedules only from the

@@ -98,17 +98,14 @@ The Pi's Wi-Fi is a strong transmitter centimetres from the receivers.
 
 ## Update the Pi to the latest code
 
-From a laptop with a checkout:
+On the Pi:
 
 ```sh
-git pull && scripts/deploy.sh pi@air-scanner.local
+~/air-scanner/install.sh                # the latest release; --rollback undoes it
 ```
 
-Or on the Pi itself:
-
-```sh
-cd ~/air-scanner-src && git pull && scripts/install.sh
-```
+An older install doesn't have that file yet. Use the command in [install.md](install.md#2-install) once. For development, from a
+laptop with a checkout: `git pull && scripts/deploy.sh pi@air-scanner.local`.
 
 `install.sh` is safe to rerun. It never touches `data/` or `logs/`. If a release includes new firmware, reflash the
 receivers ([flashing.md](flashing.md)).
@@ -121,11 +118,11 @@ scp pi@air-scanner.local:/tmp/airscan-backup.db .
 ```
 
 To move to a new Pi, stop the services on both, copy `data/` across, then start them. If the new Pi has been scanning
-already, merge instead, which keeps both histories and the new Pi's settings:
+already, merge instead, which keeps both histories and the new Pi's settings (`merge-db.py` is in this repository's `scripts/`):
 
 ```sh
 sudo systemctl stop airscan-rx airscan-ble airscan-web
-~/venv/bin/python ~/air-scanner-src/scripts/merge-db.py /path/to/old-airscan.db
+~/venv/bin/python merge-db.py /path/to/old-airscan.db
 sudo systemctl start airscan-web airscan-rx airscan-ble
 ```
  History is kept for

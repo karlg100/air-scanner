@@ -7,7 +7,7 @@ set -euo pipefail
 VERSION=25.12
 COMMIT=ea7d504877df751a202432d47dbb0c425ab0a93c
 DEST="${1:-$HOME/air-scanner/tools/rtl_433}"
-if [ -x "$DEST" ] && "$DEST" -V 2>&1 | grep -q "version $VERSION"; then echo "rtl_433 $VERSION is already there"; exit 0; fi
+if [ -x "$DEST" ] && grep -q "version $VERSION" <<<"$("$DEST" -V 2>&1)"; then echo "rtl_433 $VERSION is already there"; exit 0; fi
 if command -v apt-get >/dev/null && ! { command -v cmake && command -v cc && command -v git; } >/dev/null; then
   sudo apt-get install -y -q cmake gcc make git >/dev/null
 fi

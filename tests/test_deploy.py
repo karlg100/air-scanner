@@ -25,4 +25,4 @@ def test_nothing_sent_or_no_restart(tmp_path):
     out, ssh = deploy(tmp_path, ".d..t...... tools/")
     assert "nothing changed" in out and not ssh
     out, ssh = deploy(tmp_path, "<fcst...... web.py", "--no-restart")
-    assert "web.py" in out and not ssh
+    assert "web.py" in out and "VERSION" in ssh and "systemctl" not in ssh
