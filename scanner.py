@@ -1036,7 +1036,7 @@ class Worker:
         os.makedirs(IQ_DIR, exist_ok=True)
         if "gapfree" not in self.rx.caps.features: raise RuntimeError("this receiver can't record without gaps (its firmware is older, or it's another kind)")
         lo, hi, secs, caps = float(q["lo"]), float(q["hi"]), float(q["seconds"]), self.rx.caps
-        fc, code, fs, bw = self.rx.slow_plan(lo, hi, float(q.get("msps") or 8))
+        fc, code, fs, bw = self.rx.slow_plan(lo, hi, float(q.get("msps") or 8), **(dict(slower=slow) if (slow := getattr(caps, "rec_rates", None)) else {}))
         try:
             self.rx.set_bandwidth(bw); fc = self.rx.tune(fc)
             self._iq_set(q, state="capturing", fc=fc, fs=fs, bw=bw, got=0, tried=0, started=time.time())

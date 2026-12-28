@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check an ESP32-C5's gap-free recorder on the board: record_test.py PORT [--out DIR] [--steps usb,gap,view,link,four,stream,wide,modem,memory,stress,spiself,spi]
+"""Check an ESP32-C5's gap-free recorder on the board: record_test.py PORT [--out DIR] [--steps usb,gap,view,link,four,stream,wide,modem,memory,stress,spiself,spi,slow]
 
 usb    the USB port's real speed, three ways of writing
 gap    recordings with no squelch at 4, 8 and 10 MS/s: any lost sample is reported by the board and seen in the numbering
@@ -13,6 +13,7 @@ memory free memory after each of three surveys and recordings: it has to settle
 stress 60 recordings of 0.3 s, 8 and 4 bits by turns: every one has to end properly (not a default step)
 spiself the SPI side of the board reading itself back on unwired pins (D0, D1, D4): works without the wires
 spi    the wired SPI link: every clock, then 16 MiB, then recordings that USB can't carry (docs/esp32-spi.md)
+slow   2 and 1 MS/s (firmware with REC1M): the spectrum against CAP16, then everything for --seconds over SPI, and what the processor has left
 Every step prints one JSON line. Nobody else may have the port open."""
 import argparse, json, os, sys, time, traceback
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -30,7 +31,7 @@ def psd(x, n=256):
 
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument("port"); ap.add_argument("--out", default="/tmp/record_test")
-    ap.add_argument("--steps", default="usb,gap,view,link,four,stream,wide,modem,memory"); ap.add_argument("--mhz", type=int, default=5731)
+    ap.add_argument("--steps", default="usb,gap,view,link,four,stream,wide,modem,memory"); ap.add_argument("--mhz", type=int, default=5731); ap.add_argument("--seconds", type=int, default=60)
     a = ap.parse_args(); os.makedirs(a.out, exist_ok=True)
     d = ESPSDR(a.port)
     def say(step, **k): print(json.dumps(dict(step=step, **k)), flush=True)
@@ -84,6 +85,25 @@ def main():
                     if not d.spi: continue
                     say("spi_long", **spilink.test(d, d.spi, 16384))
                     rec("spi4_4bit", 10000, 5, 0, bits=4); rec("spi8_link", 10000, 4, 6); rec("spi4_8bit", 3000, 5, 0)
+                    d.spi.close(); d.spi = None
+                elif step == "slow":
+                    import spilink
+                    x, us = d.cap16(16380, 4)
+                    for rate, bits, fs in ((6, 4, 2e6), (6, 8, 2e6), (7, 8, 1e6), (7, 4, 1e6)):
+                        h, j, e = rec(f"slow{fs / 1e6:.0f}_{bits}bit", 100, rate, 0, bits=bits); n = 256; m = int(n * fs / 8e6)
+                        q = psd(j[0][1], m) - 20 * np.log10(m); p = psd(x, n)[n // 2 - m // 2:][:m] - 20 * np.log10(n); k = slice(m // 5, m - m // 5)
+                        say("slow_vs_cap16", msps=fs / 1e6, bits=bits, noise_diff_db=round(float(np.median((q - p)[k])), 2), worst_db=round(float(np.abs((q - p)[k] - np.median((q - p)[k])).max()), 2))
+                    d.spi = spilink.find(d)
+                    if not d.spi: say("slow", error="SPI isn't wired or doesn't work"); continue
+                    say("slow_link", **spilink.test(d, d.spi, 16384))
+                    for rate, bits, sq in ((6, 4, 0), (7, 8, 0), (6, 4, 6), (5, 4, 0)):
+                        got = [0, None, 0]
+                        def take(f):
+                            if got[1] not in (None, f[0]) and not sq: got[2] += 1
+                            got[0] += len(f[1]); got[1] = f[0] + len(f[1])
+                        h, _, e = rec_run(d, a.seconds * 1000, rate, sq, on_frame=take, raw=True, bits=bits)
+                        say("slow_long", msps=h["hz"] / 1e6, bits=bits, squelch=sq, fifo=h["fifo"], block=h["spi"], got=got[0], gaps=got[2], heard=round(1 - e["lost"] / max(e["samples"], 1), 5),
+                            **{q: e[q] for q in ("status", "detail", "samples", "us", "kept", "lost", "unfinished", "late_max", "fifo_max", "kcycles", "bad_frames", "missing_frames", "bad_blocks", "spi_blocks", "spi_cut", "spi_starved", "bytes", "wall_s") if q in e})
                     d.spi.close(); d.spi = None
                 elif step == "stream":
                     for name, ms in (("stream5", 5000), ("stream60", 60000)):

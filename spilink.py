@@ -1,11 +1,11 @@
 """The ESP32s' fast way out: SPI instead of USB, for an ESP32-C5's recordings and an original ESP32's captures (wiring and block
 format: docs/esp32-spi.md).
 
-The Pi is the SPI master. The board offers blocks of 16 KiB and changes the level of its "ready" line for each one, so every
+The Pi is the SPI master. The board offers blocks of 16 KiB (4 KiB if it has no PSRAM) and changes the level of its "ready" line for each one, so every
 edge stands for exactly one block. Commands and replies stay on USB. (An original ESP32 offers one block of 32 KiB for each capture, and
 its clock comes from a Pi 5's programmable I/O, which can use any pin.) Only the standard library is needed: spidev, the programmable I/O and
 the GPIO character device are plain ioctls."""
-import array, ctypes, fcntl, glob, json, os, queue, select, struct, threading, time, weakref, zlib
+import array, ctypes, fcntl, glob, json, os, queue, select, struct, sys, threading, time, weakref, zlib
 
 DEV = os.environ.get("AIRSCAN_SPI", "/dev/spidev1.0")
 READY = int(os.environ.get("AIRSCAN_SPI_READY", "26"))   # GPIO number, header pin 37
@@ -80,6 +80,12 @@ class Link:
             if fd is not None: os.close(fd)
         self.spi = self.gpio = None
 
+    def sized(self, head):
+        """A board without PSRAM offers smaller blocks; its reply to the command says how large they are."""
+        n = head.get("spi") or BLOCK
+        if not HEAD.size < n <= BLOCK: raise RuntimeError(f"SPI blocks of {n} bytes")
+        self.size = n
+
     def start(self):
         """Before a command that uses the link: forget edges left over from the last one."""
         while select.select([self.gpio], [], [], 0)[0]: os.read(self.gpio, 48 * 64)
@@ -95,7 +101,7 @@ class Link:
         for at in range(0, self.size, self.piece):             # one after the other, with the board selected all along
             n = min(self.piece, self.size - at)
             fcntl.ioctl(self.spi, _SPI_MESSAGE, struct.pack("<QQIIHBBBBBB", 0, ctypes.addressof(self.buf) + at, n, int(self.hz), 0, 8, at + n < self.size, 0, 0, 0, 0))
-        return self.buf.raw
+        return self.buf.raw[:self.size]
 
     def block(self, timeout):
         """The next block's payload, or None if none is ready in time. b"" for a damaged one."""
@@ -146,6 +152,8 @@ class Snapshots(Link):
     def __init__(self, dev=None, pins=None, hz=None):
         *self.pins, line = pins or PINS_ESP32
         super().__init__(dev or PIO, line, hz, False)
+
+    def sized(self, head): pass                             # always one capture
 
     def _do(self, nr, layout, *values): return fcntl.ioctl(self.spi, *_pio(nr, layout, *values))
 
@@ -198,6 +206,8 @@ class Reader:
     """Fetch blocks on a thread of their own, so that the link keeps going while the ones before are taken apart."""
     def __init__(self, link):
         self.link, self.q, self.stop = link, queue.Queue(2048), threading.Event()
+        self.switch = sys.getswitchinterval()
+        if link.size < BLOCK: sys.setswitchinterval(5e-4)     # such a board bridges about 10 ms, and Python's threads take turns every 5
         self.t = threading.Thread(target=self._run, name="spi", daemon=True); self.t.start()
 
     def _run(self):
@@ -218,7 +228,7 @@ class Reader:
         if isinstance(b, Exception): raise b
         return b
 
-    def close(self): self.stop.set(); self.t.join()
+    def close(self): self.stop.set(); self.t.join(); sys.setswitchinterval(self.switch)
 
 
 def test(dev, link, kib):
@@ -227,7 +237,7 @@ def test(dev, link, kib):
     link.start(); dev.s.write(f"SPITEST {kib} 1\n".encode())
     head = dev.s.readline().decode(errors="replace").strip()
     if not head.startswith("SPITEST "): raise RuntimeError(f"SPITEST: {head}")
-    n = json.loads(head[8:])["ring"] // 4; ring = (np.arange(n, dtype=np.uint64) * 2654435761 & 0xFFFFFFFF).astype("<u4").tobytes(); ring += ring[:link.size]
+    head = json.loads(head[8:]); link.sized(head); n = head["ring"] // 4; ring = (np.arange(n, dtype=np.uint64) * 2654435761 & 0xFFFFFFFF).astype("<u4").tobytes(); ring += ring[:link.size]
     got = wrong = 0; t0 = time.monotonic()
     while got < kib * 1024:
         b = link.block(0.5)

@@ -89,6 +89,10 @@ Measured on a Pi 5 with a XIAO ESP32-C5:
 | Everything, 4 MS/s, 8-bit samples | not kept up with | about 80% of 3 seconds |
 | Only signals, 8 MS/s, 8-bit samples | fills the memory in about 2 seconds on a busy link | 10 seconds of a wireless speaker link complete, almost no memory used |
 
+Firmware with `REC1M` in its `CAPS` can also record at 2 and 1 MS/s. 2 MS/s with 4 bits or 1 MS/s with 8 bits need about 2.1 MB/s, half
+of what the link carries, so such a recording doesn't depend on the board's memory. A minute of everything lost nothing. With the board's PSRAM
+switched off, 1 MS/s still lost nothing, and 2 MS/s 0.01 to 0.05%.
+
 These come from `tools/record_test.py`. In the scanner itself, a range up to 3.8 MHz wide is recorded at 4 MS/s, and a recording of
 everything ends at the size limit, after about 4.4 seconds. A range of 4 MHz already takes 8 MS/s, which the link can't carry nonstop: about
 70% was kept.
@@ -120,7 +124,7 @@ The Pi divides 200 MHz by an even number, so the next steps are 50 and 100 MHz. 
 ## How it works
 
 The board can't start a transfer, so it changes the level of its ready line for every block that waits. The Pi counts edges and clocks
-16,384 bytes for each. The board works in SPI mode 0. The Pi reads in mode 1, half a clock later, because the board's answer comes too late
+16,384 bytes for each (4096 from a board without PSRAM; the reply to the command says which, as `spi`). The board works in SPI mode 0. The Pi reads in mode 1, half a clock later, because the board's answer comes too late
 for mode 0 above 25 MHz:
 
 | Offset | Bytes | Field (little-endian) |
@@ -130,7 +134,7 @@ for mode 0 above 25 MHz:
 | 8 | 4 | Payload bytes; what follows them is filler |
 | 12 | 4 | All three words above and `0x5a5aa5a5`, exclusive or |
 | 16 | 16 | Spare |
-| 32 | up to 16,352 | The same frames that USB would carry |
+| 32 | up to 16,352 (4064) | The same frames that USB would carry |
 
 The original ESP32 uses the same header with blocks of 32,808 bytes: one capture each, as signed I and Q bytes, up to 32,768 of them, then filler. Its
 first spare word holds the payload's CRC-32. It works in SPI mode 1. `CAPSPI <samples> <rate>` answers like `CAP16`, but the payload comes over SPI;

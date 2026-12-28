@@ -35,6 +35,7 @@ class Caps:
     features: set = field(default_factory=set)   # optional abilities, e.g. {"wifi_survey", "z154_survey", "capsniff", "gapfree", "gapfree4"}
     units: str = "dB (relative, fixed gain)"
     chip: str = ""                    # short hardware name for labels, e.g. "ESP32-C5", "RTL2832U + R820T2"
+    rec_rates: dict = field(default_factory=dict)   # {code: Hz} slower rates that only recordings without gaps can have
 
     def covers(self, lo, hi):
         return any(a <= lo and hi <= b for a, b in self.ranges)
@@ -222,12 +223,14 @@ class Receiver:
         code, fs = next(((k, v) for k, v in rates if v >= need), rates[-1])
         return fc, code, fs, min(self.caps.bw_max, fs / 1e6)
 
-    def slow_plan(self, lo, hi, msps):
+    def slow_plan(self, lo, hi, msps, slower=None):
         """The same at about msps million samples a second: where a capture is limited by memory, a slower rate makes it longer.
         The centre is tuned, on a whole MHz, and never slower than the range needs. The filter is at its narrowest, and signals
-        between half the rate and the filter's edge fold in."""
+        between half the rate and the filter's edge fold in. slower: more rates {code: samples a second} that a recording can have,
+        halved from the lowest one by a filter in the receiver, which keeps the middle 64% clean."""
         fc = float(round((lo + hi) / 2)); need = max(2.1e6 * max(hi - fc, fc - lo), msps * 1e6 * 0.99); rates = sorted(self.caps.rates.items(), key=lambda kv: kv[1])
-        code, fs = next(((k, v) for k, v in rates if v >= need), rates[-1])
+        code, fs = next(((k, v) for k, v in sorted((slower or {}).items(), key=lambda kv: kv[1]) if v >= max(msps * 0.99e6, 2e6 * max(hi - fc, fc - lo) / 0.64)), None) \
+            or next(((k, v) for k, v in rates if v >= need), rates[-1])
         return fc, code, fs, max(getattr(self.caps, "bw_min", None) or 0, min(self.caps.bw_max, fs / 1e6))
 
     def focus_plan(self, lo, hi):

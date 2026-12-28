@@ -85,7 +85,7 @@ chip also makes **self-spurs** at its LO and at crystal harmonics; the classifie
 Raw captures are **snapshots**: about 16 k samples each, roughly 0.8 ms at 20 MS/s, with gaps between captures. Steady
 or repeating signals show clearly. Very rare short bursts can be missed.
 
-The ESP32-C5 can also **record without gaps** (firmware with `REC` in its `CAPS`; needs a board with PSRAM, such as Seeed's XIAO ESP32-C5).
+The ESP32-C5 can also **record without gaps** (firmware with `REC` in its `CAPS`; best with PSRAM, as on Seeed's XIAO ESP32-C5: the current firmware also works without, with 26 KB of memory instead of 8 MB; tried on that board with its PSRAM switched off).
 It drops the silence itself, because USB carries only about 1 MB/s, half a million samples a second:
 
 Four extra wires to the Pi's second SPI bus carry such recordings (at 5 GHz, and with shielded wires at 2.4 GHz too) almost four times as fast as USB (3.9 MB/s measured): see [esp32-spi.md](esp32-spi.md).
@@ -93,6 +93,7 @@ Four extra wires to the Pi's second SPI bus carry such recordings (at 5 GHz, and
 | Rate | Everything, silence included | Only signals |
 | --- | --- | --- |
 | 4, 8, 10 MS/s | about 4 million samples (0.5 s at 8 MS/s), no gaps | as long as you like while signals fill less than about 1/16 of the time at 8 MS/s; 8 MB of memory takes up the peaks. A signal on the air 27% of the time fills it in about 2.3 s; with 4-bit samples 5 s of it lost nothing |
+| 2, 1 MS/s (firmware with `REC1M`) | over SPI without end: 2 MS/s with 4-bit samples, 1 MS/s with 8-bit ones. Clean over the middle 64% of the rate | as long as you like |
 | 20 MS/s | 3072 of every 8192 samples (38%), evenly spread, for at least 0.25 s: enough for [a still from analog video](user-guide.md#stills-from-analog-video) | nearly without gaps: 2,000 of 60 million samples lost on a home's 5 GHz band |
 
 ## RTL-SDR dongles (`rtl0`, …)
