@@ -74,7 +74,14 @@ each part, and a band-by-receiver table, are in [docs/hardware.md](docs/hardware
 
 ## Getting started
 
-1. **Install** Raspberry Pi OS Lite, clone this repo and run `scripts/install.sh` ([docs/install.md](docs/install.md)).
+1. **Install** Raspberry Pi OS Lite, then run this on the Pi ([docs/install.md](docs/install.md)):
+
+   ```sh
+   curl -fsSL https://raw.githubusercontent.com/karlg100/air-scanner/main/install.sh | bash
+   ```
+
+   Add `-s -- --tft` after `bash` if the Pi has the touchscreen. The same command updates a scanner later and keeps its settings and
+   recordings; `~/air-scanner/install.sh --rollback` undoes an update.
 2. **Flash** the receivers from the web page, or with `scripts/flash.py` / `scripts/flash-esptool.sh`
    ([docs/flashing.md](docs/flashing.md)). Prebuilt images are in `firmware/` and attached to each
    [release](https://github.com/karlg100/air-scanner/releases).
@@ -373,6 +380,7 @@ ui/                                      the web page's stylesheet and scripts
 receivers/                               receiver plugins: esp_sdr, rtlsdr, sim, and the interface they implement
 plugins/                                 your own drop-in plugins (optional)
 firmware/<chip>/                         prebuilt ESP-SDR images used by the web page's flasher
+install.sh                               the one-command installer
 systemd/                                 service units
 system/                                  Pi system configuration (journald, watchdog, touch driver, PiTFT, AirPcap)
 scripts/                                 install.sh, deploy.sh, flash.py, flash-esptool.sh, build-firmware.sh, merge-db.py, build-channels.py

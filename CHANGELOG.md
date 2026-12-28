@@ -14,6 +14,12 @@ The full narrative, with measurements and dead ends, is in [docs/history.md](doc
   - SatDump's working files, hundreds of MB for each satellite pass, are removed once the pictures are in the gallery.
   - **Listen live** on sensors could hang when its decoder had failed. Aircraft heard while the database was busy could be lost.
   - The Bluetooth and Zigbee groups you open or close stay that way after a reload. An AirPcap adapter shows in the hardware list again. The channel list no longer calls wide NXDN channels P25.
+- **Install or update with one command:** `curl -fsSL https://raw.githubusercontent.com/karlg100/air-scanner/main/install.sh | bash`.
+  An update keeps settings, history and recordings, and puts the old version back if the new one doesn't run. `~/air-scanner/install.sh` can also roll back,
+  show the version and uninstall ([docs/install.md](docs/install.md)).
+- **A new install no longer sets up a touchscreen, or turns off the desktop, unless you add `--tft`.** Existing installs keep what they have.
+- **Fix: updating with `scripts/install.sh` turned the Bluetooth scan on again** after you had turned it off on the page.
+- **Buttons that need administrator rights work on current Raspberry Pi OS,** which asks for a password for `sudo` since April 2026.
 - **The soundbar's sound keeps up on a busy Pi.** Decoding shared a processor core with the reading of the receiver and fell up to 5 seconds behind. It now runs in a process of its own.
   The player bridges short delays with a larger cushion, and no longer plays late sound on top of what is still playing (for every kind of Listen).
 - **Fewer clicks in the soundbar's sound.** A Wi-Fi beacon right before a packet hid it, about three times a second. The decoder now also looks where the packet is due: 2,207 of

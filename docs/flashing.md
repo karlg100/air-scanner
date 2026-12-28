@@ -47,10 +47,10 @@ A board that's already a receiver has **Re-flash ESP-SDR** and **Reset board** o
 
 ## 2. `scripts/flash.py` on the Pi
 
-The same code as the web page (`espflash.py`), from the command line:
+The same code as the web page (`espflash.py`), from the command line. It needs a checkout of this repository:
 
 ```sh
-cd ~/air-scanner-src
+git clone https://github.com/karlg100/air-scanner.git ~/air-scanner-src && cd ~/air-scanner-src
 ~/venv/bin/python scripts/flash.py list                        # boards that look like an ESP32
 ~/venv/bin/python scripts/flash.py identify --port /dev/ttyACM0
 ~/venv/bin/python scripts/flash.py flash --port /dev/ttyACM0   # asks before writing
