@@ -3,6 +3,8 @@
 The full narrative, with measurements and dead ends, is in [docs/history.md](docs/history.md).
 
 ## Unreleased
+- **The soundbar's sound keeps up on a busy Pi.** Decoding shared a processor core with the reading of the receiver and fell up to 5 seconds behind. It now runs in a process of its own.
+  The player bridges short delays with a larger cushion, and no longer plays late sound on top of what is still playing (for every kind of Listen).
 - **Fewer clicks in the soundbar's sound.** A Wi-Fi beacon right before a packet hid it, about three times a second. The decoder now also looks where the packet is due: 2,207 of
   2,207 packets read in a 10 s recording, 2,173 before.
 - **The soundbar's speakers on two far channels.** When half of the packets are out of reach, Listen now looks for the other channel all over the band, which takes a few seconds,

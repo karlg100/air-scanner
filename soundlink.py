@@ -5,8 +5,9 @@ Packets are pi/4-DQPSK at 1.5 Mbaud on two or more channels in turn. They aren't
 one 64-bit shift register. Nothing here belongs to one particular soundbar. The channels, the register's start, the place of the
 sound in a packet, the part all packets share and the time between packets are worked out from the first few packets (Learner);
 after that Reader finds packets faster and through more noise. Live turns a recording without gaps (receivers with the feature
-"gapfree4") into sound as it arrives. Any sample rate from 4 MS/s works: a carrier near the band edge may wrap round, since two
+"gapfree4") into sound as it arrives, and Remote does that in a process of its own. Any sample rate from 4 MS/s works: a carrier near the band edge may wrap round, since two
 channels are never on together."""
+import json, os, queue, struct, subprocess, sys, threading, time
 import numpy as np
 
 MHZ, LO, HI = 5731, 5729.5, 5733.5                     # the channel pair heard so far: where to tune, and where Listen means this link
@@ -268,14 +269,14 @@ def bass_before(blocks):
 
 class Resampler:
     """Samples at one rate -> another (upwards), without the mirror images that straight lines between samples would add."""
-    N = 16
+    N = 16; AT = 1 + np.arange(N)
+    K = np.arange(N) - (np.arange(4096)[:, None] + .5) / 4096 - N / 2 + 1; K = np.sinc(K * .95) * .95 * np.cos(np.pi * K / (N + 1)) ** 2        # one filter for each place between two samples
 
     def __init__(self, step): self.step, self.pos, self.old = step, 0., np.zeros(self.N)
 
     def __call__(self, x):
         y = np.r_[self.old, x]; t = np.arange(self.pos, len(x), self.step); t = t[t < len(x)]; self.pos += len(t) * self.step - len(x); self.old = y[-self.N:]
-        i = t.astype(int); u = np.arange(self.N) - (t - i)[:, None] - self.N / 2 + 1; k = np.sinc(u * .95) * .95 * np.cos(np.pi * u / (self.N + 1)) ** 2
-        return (y[i[:, None] + 1 + np.arange(self.N)] * k).sum(1)
+        i = t.astype(int); return (y[i[:, None] + self.AT] * self.K[((t - i) * len(self.K)).astype(int)]).sum(1)
 
 
 class HighPass:
@@ -315,7 +316,7 @@ class Live:
 
     def __init__(self, fs, tuned=MHZ, out=31250):
         self.fs, self.tuned, self.out, self.learner, self.reader = fs, tuned, out, Learner(fs, tuned), None; self.side = 0; self.places = [tuned]; self.idx = self.last = None; self.parts = []; self.n = self.unread = 0
-        self.tries = 0; self.stat = dict(packets=0, missed=0, bad_blocks=0, mended_bits=0, lost=0); self.channel = 0; self.level_db = None; self.channels = []; self.names = []; self.gain = self.power = self.anchor = None; self.count = self.odd = self.other = 0; self.bass = None; self.half = 0.; self.turns = 0
+        self.tries = 0; self.hurry = False; self.stat = dict(packets=0, missed=0, bad_blocks=0, mended_bits=0, lost=0); self.channel = 0; self.level_db = None; self.channels = []; self.names = []; self.gain = self.power = self.anchor = None; self.count = self.odd = self.other = 0; self.bass = None; self.half = 0.; self.turns = 0
 
     def hop(self, second=None):
         """A new recording follows, one that hops between the first frequency and this one (MHz; None: the first one alone)."""
@@ -332,7 +333,7 @@ class Live:
     def _burst(self):
         if self.n < SYMS / RATE * self.fs: return None                       # too short for sound: the soundbar's own packets
         z = np.concatenate(self.parts).astype(np.float32); z -= z.mean(0); z = z[:, 0] + 1j * z[:, 1]; t = self.idx / self.fs       # the board's DC offset sits beside a carrier
-        self.turns += 1; more = self.last is None or self.reader is None or self.turns % 16 < 5 or t - self.last > 1.2 * self.reader.link["cycle"]        # the repeated bass is of use after a missed packet, and to notice a channel out of reach
+        self.turns += 1; more = not self.hurry and self.turns % 16 < 5 or self.last is None or self.reader is None or t - self.last > 1.2 * self.reader.link["cycle"]        # the repeated bass is of use after a missed packet, and to notice a channel out of reach
         got = self.reader.bits(z, more, self.side) if self.reader else None; running = self.last is not None and t - self.last < 0.1
         if running and self.reader and (got is None or not sum(got[1])):     # another sender just before it, such as a Wi-Fi beacon: look where the packet is due
             cycle = self.reader.link["cycle"]; k = max(1, round((t + len(z) / self.fs / 2 - self.last) / cycle)); at = [int((self.last + q * cycle - t - 4e-5) * self.fs) for q in (k, k + 1)]
@@ -414,3 +415,84 @@ class Live:
         """For the page: the channels and how loud each is, in dB below the loudest a 16-bit number can be."""
         return dict(self.stat, half=self.half > .4, channels=[dict(id=i + 1, name=n, db=round(10 * float(np.log10(p + 1e-3)) - 90.3, 1)) for i, (n, p) in enumerate(zip(self.names, self.power if self.power is not None else []))],
                     carriers=[round(c, 2) for c in self.reader.link["carriers"]] if self.reader else [])
+
+
+MESSAGE = struct.Struct("<cqqiI")                      # what: F a frame, H hop, C channel, T nothing new; sample number, samples lost, side or channel, bytes that follow
+LATE = .4
+
+
+def serve(fs, tuned, out, src, dst):
+    """The other side of Remote: frames from src, sound (P) and state (S) to dst."""
+    live = Live(fs, tuned, out); pcm = []; told = sent = time.monotonic(); ahead = None
+    def tell(what, b): dst.write(what + struct.pack("<I", len(b)) + b); dst.flush()
+    while True:
+        head = src.read(MESSAGE.size); end = len(head) < MESSAGE.size
+        if not end:
+            what, idx, lost, side, n = MESSAGE.unpack(head); data = src.read(n)
+            if what == b"C": live.channel = side
+            elif what == b"H": live.hop(side or None); ahead = None
+            elif what == b"F":
+                now = time.monotonic() - idx / fs; ahead = now if ahead is None else min(ahead, now); live.hurry = now - ahead > LATE     # behind: leave out what only helps now and then
+                try: p = live.feed(idx, np.frombuffer(data, np.int8).reshape(-1, 2), lost, side)
+                except Exception as e: print("soundbar link:", repr(e), file=sys.stderr, flush=True); p = None
+                if p is not None and len(p): pcm.append(p)
+        now = time.monotonic()
+        if pcm and (len(pcm) >= 10 or end or now - sent > .1): tell(b"P", np.concatenate(pcm).tobytes()); pcm = []; sent = now          # 45 ms at a time
+        if end or now - told > .25:
+            link = live.reader and live.reader.link; told = now
+            tell(b"S", json.dumps(dict(live.state(), channel=live.channel, level_db=live.level_db, behind=round(now - live.idx / fs - ahead, 2) if live.idx is not None and ahead is not None else 0,
+                                       cycle=link and link["cycle"], start=link and link["start"].tolist())).encode())
+        if end: return
+
+
+class Remote:
+    """Live in a process of its own: next to the thread that empties the receiver, the two would share one processor core. Sound goes to on_pcm(bytes)."""
+    def __init__(self, fs, tuned, out, on_pcm):
+        self.now = dict(packets=0, half=False); self.cycle = self.start = None; self.dropped = 0; self._channel = 0; self.on_pcm = on_pcm; self.q = queue.Queue(maxsize=8000)
+        self.p = subprocess.Popen([sys.executable, os.path.abspath(__file__), str(fs), str(tuned), str(out)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                  env=dict(os.environ, OPENBLAS_NUM_THREADS="1"))          # more threads take four times the processor time and are no faster
+        self.t = [threading.Thread(target=f, daemon=True) for f in (self._write, self._read)]; [t.start() for t in self.t]
+
+    def _write(self):
+        try:
+            while True:
+                try: m = self.q.get(timeout=.2)
+                except queue.Empty: m = (b"T", 0, 0, 0, b"")             # so that the last sound and state come out in a pause
+                if not m: break
+                self.p.stdin.write(MESSAGE.pack(*m[:4], len(m[4])) + m[4]); self.p.stdin.flush()
+            self.p.stdin.close()
+        except OSError: pass                                             # it has ended: alive() says so
+
+    def _read(self):
+        r = self.p.stdout
+        while len(h := r.read(5)) == 5:
+            b = r.read(struct.unpack_from("<I", h, 1)[0])
+            if h[:1] == b"P": self.on_pcm(b)
+            else: s = json.loads(b); self.cycle, self.start = s.pop("cycle"), s.pop("start"); self.now = s
+
+    def feed(self, idx, iq, lost=0, side=0):
+        try: self.q.put_nowait((b"F", int(idx), int(lost), int(side), iq.tobytes()))
+        except queue.Full: self.dropped += 1                             # decoding fell behind
+
+    def hop(self, second=None): self.q.put((b"H", 0, 0, int(second or 0), b""), timeout=10)
+
+    @property
+    def channel(self): return self._channel
+
+    @channel.setter
+    def channel(self, v):
+        if v != self._channel: self._channel = v; self.q.put((b"C", 0, 0, int(v), b""), timeout=10)
+
+    def alive(self): return self.p.poll() is None
+
+    def state(self): return dict(self.now, **(dict(dropped=self.dropped) if self.dropped else {}))
+
+    def close(self):
+        try: self.q.put(None, timeout=10); self.p.wait(timeout=30)
+        except (queue.Full, subprocess.TimeoutExpired): self.p.kill(); self.p.wait()
+        self.t[1].join(timeout=5)
+
+
+if __name__ == "__main__":
+    try: serve(*map(float, sys.argv[1:4]), sys.stdin.buffer, sys.stdout.buffer)
+    except (BrokenPipeError, KeyboardInterrupt): pass

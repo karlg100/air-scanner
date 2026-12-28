@@ -65,6 +65,29 @@ def test_antenna_estimate_is_the_same_on_the_page_and_the_server():
     assert json.loads(r.stdout) == []
 
 
+@pytest.mark.skipif(not shutil.which("node"), reason="node not installed")
+def test_late_sound_never_plays_on_top_of_itself():
+    """Pieces of 45 ms on time, then nothing for a while, then all that was held up at once."""
+    src = open(os.path.join(ROOT, "ui", "listen.js")).read(); src = src[src.index("function cue("):src.index("async function playStream")]
+    js = src + """
+      const out = [];
+      for (const hold of [0, .5, 1.2, 5]) {
+        const P = {t: 0, cush: .8, skip: false}, len = .045; let end = 0, dry = 0, over = 0, left = 0, late = 0;
+        for (let i = 0; i < 1000; i++) {
+          const due = 1 + i * len, now = due > 15 && due < 15 + hold ? 15 + hold : due, at = cue(P, now, len);
+          if (at === null) { left++; continue; }
+          if (at < end - 1e-9) over++; else if (end && at > end + 1e-9) dry++;
+          end = at + len; late = at - due;
+        }
+        out.push([dry, over, left * len, late]);
+      }
+      console.log(JSON.stringify(out));"""
+    r = subprocess.run(["node", "-e", js], capture_output=True, text=True); assert r.returncode == 0, r.stderr
+    on_time, short, longer, long = json.loads(r.stdout)
+    assert on_time[:3] == [0, 0, 0] and short[:3] == [0, 0, 0] and longer[:3] == [1, 0, 0]
+    assert long[0] == 1 and long[1] == 0 and 2 < long[2] < 5 and long[3] < 2.5
+
+
 def test_antenna_response_has_no_jumps():
     f = np.geomspace(24, 1766, 3000)
     v = np.array([antennas.tuned_db(40, x) for x in f])
