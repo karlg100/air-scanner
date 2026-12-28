@@ -161,7 +161,7 @@ def test_the_scanner_finds_the_second_channel_by_itself(tmp_path, monkeypatch):
     monkeypatch.setattr(scanner, "DB_PATH", str(tmp_path / "t.db")); db = scanner.open_db(); scanner.meta_set(db, "audio", a := dict(id="hop", rx="sdr5", mhz=5731, mode="soundlink", channel=1, until=time.time() + 90))
     far = 5786.57; l = Link(5, (5730.318, far)); song = l.song(400, cut=1.4e-3, copies=True, tuned=(5731, 5787)); hops = []; seen = []
     class Rx:
-        caps = SimpleNamespace(features={"gapfree", "gapfree4", "gapfree_hop"}, rates={5: 4e6}, gain=(0, 83, 60), bw_max=48); gain = 60; at = None
+        caps = SimpleNamespace(features={"gapfree", "gapfree4", "gapfree_hop"}, rates={5: 4e6}, gain=(0, 83, 60), bw_max=48); gain = 60; at = None; d = SimpleNamespace(spi=True)
         def __getattr__(self, k): return lambda *v: None
         def tune(self, f): self.at = f; seen.append(f)
         def record(self, code, secs, sq, keep, bits, burst_us, on_frame=None, hop=None):
@@ -175,6 +175,24 @@ def test_the_scanner_finds_the_second_channel_by_itself(tmp_path, monkeypatch):
     w = SimpleNamespace(rx=Rx(), dev="sdr5", db=db, stop=False, state=lambda *a, **k: None); scanner.Worker.run_soundlink(w, a); s.close()
     st = scanner.meta_get(db, "audio_state"); assert hops[0] is None and hops[1][0] == 5787 and abs(hops[1][1] - 4520) < 2 and len(hops) == 2
     assert not st["half"] and abs(st["other"] - far) < .02 and st["carriers"] == [5730.32, 5786.57] and w.link_other == 5787 and seen[-1] == 5731
+
+
+def test_over_usb_only_the_first_packets_are_whole(tmp_path, monkeypatch):
+    """Whole ones show that half are missing, and what is learned from them lasts when the rest is cut short."""
+    monkeypatch.setattr(scanner, "DB_PATH", str(tmp_path / "t.db")); db = scanner.open_db(); scanner.meta_set(db, "audio", a := dict(id="usb", rx="sdr5", mhz=5731, mode="soundlink", until=time.time() + 90))
+    song = Link(6, (5730.318, 5786.57)).song(900, cut=1.4e-3, copies=True); seen = []
+    class Rx:
+        caps = SimpleNamespace(features={"gapfree", "gapfree4"}, rates={5: 4e6}, gain=(0, 83, 60), bw_max=48); gain = 60
+        def __getattr__(self, k): return lambda *v: None
+        def record(self, code, secs, sq, keep, bits, burst_us, on_frame):
+            seen.append(burst_us); part = song[:700:2] if len(seen) == 1 else song[700::2]
+            for i, x, n in part: on_frame(i, x[:int(burst_us * 4)], n)
+            if len(seen) == 2: time.sleep(4); scanner.meta_set(db, "audio", None)
+            end = time.monotonic() + 15
+            while keep() and time.monotonic() < end: time.sleep(.05)
+            assert time.monotonic() < end
+    scanner.Worker.run_soundlink(SimpleNamespace(rx=Rx(), dev="sdr5", db=db, stop=False, state=lambda *a, **k: None), a)
+    st = scanner.meta_get(db, "audio_state"); assert seen == [2600, 620] and st["half"] and st["packets"] > 430 and st["missed"] > 400
 
 
 def test_silence_before_the_music():
@@ -219,7 +237,7 @@ def test_the_scanner_plays_it(tmp_path, monkeypatch):
     t = threading.Thread(target=listen); t.start(); scanner.Worker.run_soundlink(w, a); t.join()
     assert got[0][:7] == b"ASA1abc" and sum(map(len, got)) > 70000 and max(map(len, got)) < 9000     # long bridged gaps go out in pieces
     st = scanner.meta_get(db, "audio_state"); assert st["state"] == "stopped" and st["packets"] >= 25 and st["missed"] > 1000 and st["channel"] == 2 and len(st["channels"]) == 3
-    assert ("tune", 5731) in calls and ("record", 5, 4, 620) in calls and calls[-2:] == [("set_bandwidth", 48), ("set_gain", 60)]
+    assert ("tune", 5731) in calls and ("record", 5, 4, 2600) in calls and calls[-2:] == [("set_bandwidth", 48), ("set_gain", 60)]
 
 
 def test_a_detection_there_gets_a_listen_button():

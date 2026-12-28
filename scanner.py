@@ -840,16 +840,19 @@ class Worker:
         live.channel = int(a.get("channel") or 0); watch = SessionWatch(self, a, st, every=0.5, tick=pick)
         try:
             self.rx.set_gain(min(65, self.rx.caps.gain[1])); self.rx.set_bandwidth(11); self.rx.tune(a["mhz"])
-            going = lambda: not (self.stop or watch.ended); burst = 2600 if getattr(getattr(self.rx, "d", None), "spi", None) else 620
+            going = lambda: not (self.stop or watch.ended); burst = 2600; usb = not getattr(getattr(self.rx, "d", None), "spi", None)       # USB is too slow for whole packets all the time, but only those show that half of them are missing
             can = "gapfree_hop" in self.rx.caps.features; wide = next((k for k, v in self.rx.caps.rates.items() if v == 8e6), code)
             other = None; seek = time.monotonic(); wait = 5; quit_at = seek + SESSION_MAX_S; gone = []
             while going() and time.monotonic() < quit_at:
                 def on():
                     if can and live.state()["half"] and time.monotonic() > seek + wait: gone.append(1)               # half of the packets are missing
-                    return going() and not gone
+                    return going() and not gone and not (usb and burst > 620 and live.stat["packets"] >= 300)
                 more = dict(hop=(other, 1e6 * live.reader.link["cycle"], 300, 1500, 200)) if other else {}
                 self.rx.record(code, quit_at - time.monotonic(), 6, on, bits=4, burst_us=burst, on_frame=take, **more)
-                if not going() or not gone: break
+                if not going(): break
+                if not gone:
+                    if burst == 620 or not usb or live.stat["packets"] < 300: break
+                    burst = 620; q.put(("hop", other), timeout=10); continue
                 gone.clear()
                 got = soundlink.find_other(self.rx, wide, a["mhz"], live.reader.link["start"], going, other or self.__dict__.get("link_other"))
                 log.info("soundbar link: the other channel is %s", f"at {got[1]:g} MHz" if got else "not found")
