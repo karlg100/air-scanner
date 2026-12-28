@@ -91,8 +91,8 @@ def main():
                     x, us = d.cap16(16380, 4)
                     for rate, bits, fs in ((6, 4, 2e6), (6, 8, 2e6), (7, 8, 1e6), (7, 4, 1e6)):
                         h, j, e = rec(f"slow{fs / 1e6:.0f}_{bits}bit", 100, rate, 0, bits=bits); n = 256; m = int(n * fs / 8e6)
-                        q = psd(j[0][1], m) - 10 * np.log10(m); p = psd(x, n)[n // 2 - m // 2:][:m] - 10 * np.log10(n); k = slice(m // 5, m - m // 5)
-                        say("slow_vs_cap16", msps=fs / 1e6, bits=bits, level_diff_db=round(float(np.median((q - p)[k])), 2), worst_db=round(float(np.abs((q - p)[k] - np.median((q - p)[k])).max()), 2))
+                        q = psd(j[0][1], m) - 20 * np.log10(m); p = psd(x, n)[n // 2 - m // 2:][:m] - 20 * np.log10(n); k = slice(m // 5, m - m // 5)
+                        say("slow_vs_cap16", msps=fs / 1e6, bits=bits, noise_diff_db=round(float(np.median((q - p)[k])), 2), worst_db=round(float(np.abs((q - p)[k] - np.median((q - p)[k])).max()), 2))
                     d.spi = spilink.find(d)
                     if not d.spi: say("slow", error="SPI isn't wired or doesn't work"); continue
                     say("slow_link", **spilink.test(d, d.spi, 16384))

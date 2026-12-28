@@ -203,7 +203,7 @@ def rec_run(dev, ms, rate_code, squelch_db=0, on_frame=None, stall=8, raw=False,
                 try: dev.sync(); alive = "the board still answers"           # so its recording never started, or its end got lost
                 except Exception: alive = "the board doesn't answer either"
                 raise TimeoutError(f"REC: nothing for {stall} s, {nbytes} bytes so far{f', the last ones {left!r}' if left else ''}; {alive}")
-            if b"rst:0x" in tail and (why := re.findall(rb"Guru Meditation[^\r\n]*|MEPC *: *\w+|MTVAL *: *\w+|rst:0x\w+ \(\w+\)", tail)) and why[-1].startswith(b"rst"):       # a crash, and its start-up text
+            if b"rst:0x" in tail and (why := re.findall(rb"Guru Meditation[^\r\n]*|assert failed:[^\r\n]*|abort\(\) was called[^\r\n]*|MEPC *: *\w+|MTVAL *: *\w+|rst:0x\w+ \(\w+\)", tail)) and why[-1].startswith(b"rst"):       # a crash, and its start-up text
                 raise RuntimeError("REC: the board restarted: " + ", ".join(w.decode() for w in why))
             while len(buf) - at >= 8:
                 if buf[at:at + 4] in (b"IQR1", b"IQR4"):
