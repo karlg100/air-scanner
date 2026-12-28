@@ -2,6 +2,7 @@
 // map service sees where you are. The Decoded page calls DEC_VIEW.aircraft with its slot and the aircraft after each refresh.
 const AC = {el: null, cv: null, items: [], home: null, st: null, geo: null, view: null, auto: true, sel: null, hits: [], live: null, timer: null, drag: null};
 const AC_NOW = 180;                                          // heard within this many seconds: drawn solid
+const acPos = a => a.pos_ts || a.last;                      // when it was there: some go on sending without a position
 const acFt = a => { const d = a.data || {}; return d.on_ground ? 0 : d.altitude_ft ?? d.altitude_gnss_ft ?? null; };
 // height as colour: low is warm, high is cool
 const acCol = ft => ft == null ? css("--muted") : `hsl(${Math.round(18 + 255 * clamp(ft / 42000, 0, 1))} 82% ${isDark() ? 62 : 42}%)`;
@@ -78,7 +79,7 @@ function acKeep(){
 const acK = () => AC.view.k, acX = lon => AC.cv.clientWidth / 2 + (((lon - AC.view.x + 540) % 360 + 360) % 360 - 180) * acK(), acY = my => AC.cv.clientHeight / 2 - (my - AC.view.y) * acK();
 function acFit(){
   const w = AC.cv ? AC.cv.clientWidth : 0, h = AC.cv ? AC.cv.clientHeight : 0; if (!w || !h) return;
-  const near = AC.items.filter(a => a.lat != null && (nowS() - a.last < AC_NOW || !AC.items.some(b => b.lat != null && nowS() - b.last < AC_NOW))).map(a => [a.lat, a.lon]);
+  const near = AC.items.filter(a => a.lat != null && (nowS() - acPos(a) < AC_NOW || !AC.items.some(b => b.lat != null && nowS() - acPos(b) < AC_NOW))).map(a => [a.lat, a.lon]);
   const P = AC.home ? [...near, AC.home] : near; if (!P.length) { AC.view = AC.view || {x: -98, y: merc(39), k: w / 62}; return; }
   const c = AC.home || P[0], X = P.map(p => ((p[1] - c[1] + 540) % 360 + 360) % 360 - 180), Y = P.map(p => merc(p[0]));
   const x0 = Math.min(...X), x1 = Math.max(...X), y0 = Math.min(...Y), y1 = Math.max(...Y);
@@ -112,13 +113,13 @@ function acDraw(){
     g.fillStyle = css("--accent"); g.beginPath(); g.arc(hx, hy, 4.5, 0, 7); g.fill(); g.strokeStyle = css("--panel"); g.lineWidth = 1.5; g.stroke();
   }
   // aircraft: first the paths, then the symbols, then as many labels as fit
-  AC.hits = []; const P = AC.items.filter(a => a.lat != null).sort((a, b) => a.last - b.last);
+  AC.hits = []; const P = AC.items.filter(a => a.lat != null).sort((a, b) => acPos(a) - acPos(b));
   for (const a of P) {
-    const t = a.trail || []; if (t.length < 2) continue; g.strokeStyle = acCol(acFt(a)); g.lineWidth = AC.sel === a.id ? 2.4 : 1.4; g.globalAlpha = AC.sel === a.id ? .95 : now - a.last < AC_NOW ? .5 : .18; g.beginPath();
+    const t = a.trail || []; if (t.length < 2) continue; g.strokeStyle = acCol(acFt(a)); g.lineWidth = AC.sel === a.id ? 2.4 : 1.4; g.globalAlpha = AC.sel === a.id ? .95 : now - acPos(a) < AC_NOW ? .5 : .18; g.beginPath();
     t.forEach((p, i) => { const x = acX(p[2]), y = acY(merc(p[1])); i && p[0] - t[i - 1][0] < 300 ? g.lineTo(x, y) : g.moveTo(x, y); }); g.stroke();
   }
   for (const a of P) {
-    const x = acX(a.lon), y = acY(merc(a.lat)), d = a.data || {}, on = now - a.last < AC_NOW, dir = d.track ?? d.heading; if (x < -20 || y < -20 || x > w + 20 || y > h + 20) continue;
+    const x = acX(a.lon), y = acY(merc(a.lat)), d = a.data || {}, on = now - acPos(a) < AC_NOW, dir = d.track ?? d.heading; if (x < -20 || y < -20 || x > w + 20 || y > h + 20) continue;
     AC.hits.push([x, y, a]); g.save(); g.translate(x, y); g.globalAlpha = on ? 1 : .35; g.fillStyle = d.emergency ? css("--bad") : acCol(acFt(a)); g.strokeStyle = css("--panel"); g.lineWidth = 1.5;
     if (AC.sel === a.id || d.emergency) { g.save(); g.strokeStyle = d.emergency ? css("--bad") : css("--ink"); g.beginPath(); g.arc(0, 0, 14, 0, 7); g.stroke(); g.restore(); }
     g.beginPath(); if (dir == null) g.arc(0, 0, 5, 0, 7); else { g.rotate(dir * Math.PI / 180); for (const [i, q] of [[0, -10], [1.6, -7], [1.6, -2.5], [9, 3], [9, 5], [1.6, 2.5], [1.2, 7], [4, 9.5], [4, 11], [0, 10], [-4, 11], [-4, 9.5], [-1.2, 7], [-1.6, 2.5], [-9, 5], [-9, 3], [-1.6, -2.5], [-1.6, -7]].entries()) i ? g.lineTo(...q) : g.moveTo(...q); }
@@ -126,7 +127,7 @@ function acDraw(){
   }
   g.textAlign = "left"; g.globalAlpha = 1;
   for (const a of P.slice().reverse().sort((p, q) => (q.id === AC.sel) - (p.id === AC.sel))) {
-    if (now - a.last >= AC_NOW && a.id !== AC.sel) continue; const x = acX(a.lon) + 15, y = acY(merc(a.lat)), ft = acFt(a), s = ft == null ? "" : a.data.on_ground ? "ground" : ft.toLocaleString() + " ft";
+    if (now - acPos(a) >= AC_NOW && a.id !== AC.sel) continue; const x = acX(a.lon) + 15, y = acY(merc(a.lat)), ft = acFt(a), s = ft == null ? "" : a.data.on_ground ? "ground" : ft.toLocaleString() + " ft";
     g.font = "600 11.5px system-ui,sans-serif"; const tw = Math.max(g.measureText(a.title).width, 48); if (!free(x, y - 13, tw, 27) && a.id !== AC.sel) continue;
     g.lineWidth = 3; g.strokeStyle = css("--well"); g.fillStyle = css("--ink"); g.strokeText(a.title, x, y - 6); g.fillText(a.title, x, y - 6); g.font = "11px system-ui,sans-serif"; g.fillStyle = css("--muted"); g.strokeText(s, x, y + 7); g.fillText(s, x, y + 7);
   }

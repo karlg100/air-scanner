@@ -28,6 +28,16 @@ def test_numbers_and_trails_come_back_as_given(db):
     assert len(t) == 29 and t[0] == [1, 10.01, -150] and t[-1][0] == 29
 
 
+def test_what_an_aircraft_no_longer_sends_isnt_its_present_state(db):
+    decoded.store(db, "rtl0", "adsb", "aircraft", [
+        dict(ts=100, freq_mhz=1090, id="a00001", title="DEMO1", line="30,000 ft", lat=10.0, lon=-150.0, data=dict(altitude_ft=30000, callsign="DEMO1", emergency="fire"),
+             fields={"Callsign": "DEMO1", "Altitude": "30,000 ft", "Emergency": "fire", "Position": "10, -150"}),
+        dict(ts=300, freq_mhz=1090, id="a00001", data=dict(squawk="1200"), fields={"Squawk": "1200"})])
+    e, = decoded.items(db, 0, 400)
+    assert e["data"] == dict(squawk="1200", callsign="DEMO1") and set(e["fields"]) == {"Squawk", "Callsign", "Position"} and e["line"] is None
+    assert (e["title"], e["lat"], e["pos_ts"], e["last"]) == ("DEMO1", 10.0, 100, 300)      # where it was, and when that was
+
+
 def test_sensors_from_rtl_433_and_a_listener_that_names_its_kind(db):
     from receivers import rtl433
     now = time.time()

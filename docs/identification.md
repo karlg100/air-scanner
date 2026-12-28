@@ -210,7 +210,7 @@ and 250+ other protocols, each with a checksum or integrity check. Results go to
 | Pagers (POCSAG, FLEX) | 929-932 MHz | system, speed, the pager numbers called (POCSAG) or the frame (FLEX) | every 30 minutes |
 | LoRa: Meshtastic, LoRaWAN | 902-928 MHz | node or device number, who it's for, hops, signal to noise | every 3 minutes, on a Pi 5 |
 | Ships (AIS) | 161.975, 162.025 MHz | MMSI, name, position, speed, destination | every 10 minutes |
-| Airliners' text messages (ACARS) | 129.45-131.725 MHz | tail number, flight, kind of message, its text, position if it has one | 8 s every 2 minutes (`acars_s`, `acars_every_s`), with Airband assigned |
+| Airliners' text messages (ACARS) | 129.125-131.825 and 136.65-136.85 MHz, in turn | tail number, flight, kind of message, its text, position if it has one | 8 s every 2 minutes (`acars_s`, `acars_every_s`), with Airband assigned |
 | Tire pressure sensors (PMV-107J and PMV-C210: Toyota, Lexus, Scion; Ford) | 315 MHz | sensor number, pressure, temperature, battery or moving | with rtl_433, in the same turns and in Listen live, on a Pi 5 |
 | Weather radio alerts (SAME) | 162.400-162.550 MHz | the kind of alert, county codes, how long it lasts | while a NOAA station is played or recorded |
 

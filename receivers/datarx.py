@@ -57,13 +57,17 @@ def balloons_up(now=None):
 # Every other look is at Meshtastic's default channel (906.875 MHz), the others go round its other speeds and LoRaWAN's channels.
 LORA = [f for other in (903.3, 913.8, 911.4, 919.8, 909.0, 904.9, 915.5, 924.1, 926.0, 927.1) for f in (906.6, other)]
 
+# ACARS channels lie further apart than one recording is wide: every other look has the busiest ones (129.525-131.825 MHz), the others go
+# to 136.65-136.85 and 129.125-131.125 MHz. None is tuned right to a channel, where a dongle has a spike of its own.
+ACARS = [130.7, 136.72, 130.7, 130.25]
+
 LISTENERS = [
     ("ham2m", "APRS", _listener(aprs, [144.34], 250e3, title="Amateur radio positions, 2 m", about="APRS: vehicles, weather stations, messages")),
     ("sonde", "RS41", _listener(sonde, [401.1, 403.0, 404.9], 2.4e6, LOOK_S, every_s=600, available=balloons_up, title="Weather balloons", about="Radiosondes near 403 MHz, around launch times")),
     ("pager", "pagers", _listener(pager, [929.95, 931.05], 2.4e6, LOOK_S, every_s=1800, title="Pagers", about="Hospital, restaurant and service pages at 929 to 932 MHz")),
     ("ism915", "LoRa", _listener(lora, LORA, 2.4e6, 5.0, every_s=180, available=fast, title="LoRa, 915 MHz", about="Meshtastic and LoRaWAN nodes")),
     ("marine", "AIS", _listener(ais, [162.0], 250e3, every_s=600, title="Ships", about="AIS at 162 MHz: position, name, course")),
-    ("airband", "ACARS", _listener(acars, [130.6], 2.4e6, LOOK_S, schedule=("acars_s", "acars_every_s"), title="Airliner text messages", about="ACARS near 131 MHz")),
+    ("airband", "ACARS", _listener(acars, ACARS, 2.4e6, LOOK_S, schedule=("acars_s", "acars_every_s"), title="Airliner text messages", about="ACARS near 131 and 136.7 MHz")),
 ]
 
 
