@@ -385,6 +385,7 @@ class EspSdrReceiver(Receiver):
         if "ZSURVEY" in self.fw_caps: feats.add("z154_survey")
         if "REC" in self.fw_caps: feats.add("gapfree")
         if "REC4" in self.fw_caps: feats.add("gapfree4")
+        if "RECHOP" in self.fw_caps: feats.add("gapfree_hop")
         self.caps = Caps(ranges=P["ranges"], rates=P["rates"], bw_max=P["bw_max"], bw_min=P["bw_min"],
                          gain=(P["gain"][0], self.gain_max or P["gain"][1], P["gain"][2]), spectrum="onboard",
                          max_iq=16380, iq_seconds=P["iq_seconds"], xtal=P["xtal"], features=feats, chip=P["chip"])
@@ -482,17 +483,18 @@ class EspSdrReceiver(Receiver):
                 except Exception: pass
         return None, self.P["rates"][rate], None
 
-    def record(self, rate, seconds, squelch_db=6, keep_going=None, max_samples=16_000_000, bits=8, burst_us=0, on_frame=None):
+    def record(self, rate, seconds, squelch_db=6, keep_going=None, max_samples=16_000_000, bits=8, burst_us=0, on_frame=None, hop=None):
         """The board drops the silence itself (REC, ESP-SDR docs/recorder.md): whatever is left has to fit through USB, about
         1 MB/s, or through SPI where that is wired, with its 8 MB of memory taking up the peaks."""
         from espsdr import rec_run
         if rate not in REC_RATES: raise ValueError("can't record without gaps at that rate: 20 million samples a second at most")
         if burst_us and "gapfree4" not in self.caps.features: raise ValueError("cutting bursts short needs the current ESP32-C5 firmware")
+        if hop and "gapfree_hop" not in self.caps.features: raise ValueError("recording on two frequencies in turn needs the current ESP32-C5 firmware")
         if bits == 4 and ("gapfree4" not in self.caps.features or self.P["rates"][rate] > 8e6): raise ValueError("4-bit samples need the current ESP32-C5 firmware and at most 8 million samples a second")
         frames = []; st = dict(n=0, asked=time.monotonic(), ended="", full=None)
         def take(fr):
             if not on_frame and st["full"] is None and fr[3] > max(20000, 0.01 * fr[0]): st["full"] = frames[-1][0] + len(frames[-1][1]) if frames else 0
-            if on_frame: on_frame(fr[0], fr[1], fr[3])
+            if on_frame: on_frame(fr[0], fr[1], fr[3], *([fr[2] >> 1 & 1] if hop else []))
             else: frames.append(fr[:2])
             st["n"] += len(fr[1]); now = time.monotonic()
             if st["n"] >= max_samples and not on_frame: st["ended"] = "size limit"
@@ -507,7 +509,7 @@ class EspSdrReceiver(Receiver):
             if spi: spi.close(); self.d.spi = None
         ms = 0 if on_frame and seconds > 3600 else max(1, int(seconds * 1000))      # the board takes an hour at most; 0 goes on until it's stopped
         try: _, _, end = rec_run(self.d, ms, rate, squelch_db, on_frame=take, stall=seconds + 8, raw=True, bits=bits, burst_us=burst_us,
-                                 on_quiet=keep_going, usb=usb)
+                                 on_quiet=keep_going, usb=usb, **(dict(hop=hop) if hop else {}))
         except Exception as e:
             usb_only()                                          # whatever went wrong: the next one takes the way that is always there
             if not os.path.exists(self.cand.address): raise DeviceGone(str(e))

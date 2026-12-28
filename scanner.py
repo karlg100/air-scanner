@@ -806,7 +806,7 @@ class Worker:
 
     def run_soundlink(self, a):
         """Play a soundbar's wireless speaker link (soundlink.py): the board records without gaps and sends only the start of each
-        burst; another thread turns them into sound, so that the board is always read in time."""
+        burst (2.6 ms over SPI, because a packet can come right behind another sender's); another thread turns them into sound, so that the board is always read in time."""
         import audio, soundlink, socket
         if "gapfree4" not in self.rx.caps.features: raise RuntimeError("this receiver can't record without gaps (needed for this link)")
         code = next((k for k, v in self.rx.caps.rates.items() if v == 4e6), None)
@@ -820,6 +820,7 @@ class Worker:
             heard = 0.0; out = []; more = True
             while more:
                 fr = q.get(); more = fr is not None
+                if more and fr[0] == "hop": live.hop(fr[1]); continue
                 try: pcm = live.feed(*fr) if more else None
                 except Exception: log.exception("soundbar link"); continue
                 if pcm is not None: heard = time.monotonic(); out.append(pcm)
@@ -839,7 +840,24 @@ class Worker:
         live.channel = int(a.get("channel") or 0); watch = SessionWatch(self, a, st, every=0.5, tick=pick)
         try:
             self.rx.set_gain(min(65, self.rx.caps.gain[1])); self.rx.set_bandwidth(11); self.rx.tune(a["mhz"])
-            self.rx.record(code, SESSION_MAX_S, 6, lambda: not (self.stop or watch.ended), bits=4, burst_us=1400 if getattr(getattr(self.rx, "d", None), "spi", None) else 620, on_frame=take)
+            going = lambda: not (self.stop or watch.ended); burst = 2600; usb = not getattr(getattr(self.rx, "d", None), "spi", None)       # USB is too slow for whole packets all the time, but only those show that half of them are missing
+            can = "gapfree_hop" in self.rx.caps.features; wide = next((k for k, v in self.rx.caps.rates.items() if v == 8e6), code)
+            other = None; seek = time.monotonic(); wait = 5; quit_at = seek + SESSION_MAX_S; gone = []
+            while going() and time.monotonic() < quit_at:
+                def on():
+                    if can and live.state()["half"] and time.monotonic() > seek + wait: gone.append(1)               # half of the packets are missing
+                    return going() and not gone and not (usb and burst > 620 and live.stat["packets"] >= 300)
+                more = dict(hop=(other, 1e6 * live.reader.link["cycle"], 300, 1500, 200)) if other else {}
+                self.rx.record(code, quit_at - time.monotonic(), 6, on, bits=4, burst_us=burst, on_frame=take, **more)
+                if not going(): break
+                if not gone:
+                    if burst == 620 or not usb or live.stat["packets"] < 300: break
+                    burst = 620; q.put(("hop", other), timeout=10); continue
+                gone.clear()
+                got = soundlink.find_other(self.rx, wide, a["mhz"], live.reader.link["start"], going, other or self.__dict__.get("link_other"))
+                log.info("soundbar link: the other channel is %s", f"at {got[1]:g} MHz" if got else "not found")
+                other = got[0] if got else None; self.link_other = other or self.__dict__.get("link_other"); seek = time.monotonic(); wait = 10 if got else min(300, 4 * wait)
+                st["other"] = got[1] if got else None; q.put(("hop", other), timeout=10); self.rx.tune(a["mhz"])
         finally:
             try: q.put(None, timeout=10)
             except queue.Full: pass                                                     # the decoder died

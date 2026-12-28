@@ -54,6 +54,10 @@ packet was heard. That looks like a regular link at half the speed. But the bass
 is restored from those copies, and what isn't repeated is bridged with a curve (4.5 ms of very slow sound): in recordings with every second packet taken away, the result has a correlation
 of 0.98 with the full one. The speakers have no such copy. They are left out of the mix, and on their own they sound broken up.
 
+With ESP32-C5 firmware that has `RECHOP`, Listen looks for the missing channel: short recordings every 3 MHz over the whole band, until a packet with the same
+scrambler start turns up. It then records on both frequencies in turn, changing over 1.5 ms after the start of each packet, and plays the speakers too. If it finds nothing, it
+tries again after 20 s, then less and less often. If the soundbar changes channels, it looks again. So far this is tested on simulated signals only.
+
 ## How it plays
 
 The board records at 4 million samples a second in 4 bits and sends the first 1.4 ms of each burst, which holds all blocks (0.62 ms over USB: blocks 0 to 2, so no repeated bass). `soundlink.py` finds the

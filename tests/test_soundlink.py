@@ -60,7 +60,7 @@ class Link:
         r = 48 / self.cycle; t = np.arange(48 * n) / r; a, b = (np.round(100 * np.sin(2 * np.pi * f * t)).astype(int) for f in (440, 660)); c = np.round(900 * np.sin(2 * np.pi * 100 * t[::3])).astype(int); out = []
         for k in range(n):
             if k in drop: continue
-            x = self.burst(self.packet(a[48 * k:48 * k + 48], b[48 * k:48 * k + 48], c[16 * k:16 * k + 16], copy=(c[16 * k - 16:16 * k] if k else c[:16]) if copies and k % 4 else np.zeros(16, int) if copies else None), k % len(self.carriers), noise, cut, tuned=tuned); x = np.stack([x.real, x.imag], 1) * 5 + .5
+            x = self.burst(self.packet(a[48 * k:48 * k + 48], b[48 * k:48 * k + 48], c[16 * k:16 * k + 16], copy=(c[16 * k - 16:16 * k] if k else c[:16]) if copies and k % 4 else np.zeros(16, int) if copies else None), k % len(self.carriers), noise, cut, tuned=tuned[k % 2] if isinstance(tuned, tuple) else tuned); x = np.stack([x.real, x.imag], 1) * 5 + .5
             out.append((int(k * self.cycle * FS) + start, np.clip(np.round(x), -8, 7).astype(np.int8), 0))
         return out
 
@@ -140,6 +140,61 @@ def test_half_of_the_packets_on_a_channel_out_of_reach():
     L, y = play([f for k, f in enumerate(frames) if k < 80 or k % 2], 3); assert L.half > .4 and tones(y, 100)[0] > .97                 # it moves away while we listen
 
 
+def test_a_packet_right_behind_another_sender():
+    """A Wi-Fi beacon every 307 ms ran into the packet that was due: one long burst, with the packet at its end."""
+    frames = LG.song(400, cut=1.1e-3); n = 4400; other = np.clip(np.round(rng.normal(0, 4, (n, 2))), -8, 7).astype(np.int8)
+    for k in range(60, 400, 34): i, x, lost = frames[k]; frames[k] = (i - n, np.concatenate([other, x]), lost)
+    L, y = play(frames, 1); assert L.stat["missed"] == 0 and L.stat["packets"] >= 390 and tones(y, 440)[0] > .97
+
+
+def test_a_recording_that_hops_between_two_far_channels():
+    l = Link(4, (5730.318, 5786.57)); frames = [(i, x, n, k % 2) for k, (i, x, n) in enumerate(l.song(160, cut=1.4e-3, copies=True, tuned=(S.MHZ, 5787)))]
+    L = S.Live(FS); [L.feed(*f[:3]) for f in frames[:80:2]]; assert L.half > .4                                # hears one channel only
+    far = [f[:3] for f in frames[1:12:2]]; start = L.reader.link["start"]; at = S.same_link(FS, 5787, far, start); assert abs(at - 5786.57) < .02
+    assert S.same_link(FS, 5787, LG.song(3, tuned=5731), start) is None
+    L.hop(5787); L.channel = 1; y = np.concatenate([p for f in frames if (p := L.feed(*f)) is not None]); y = y[len(y) // 3:]
+    assert not L.state()["half"] and L.state()["carriers"] == [5730.32, 5786.57] and tones(y, 440)[0] > .97
+
+
+def test_the_scanner_finds_the_second_channel_by_itself(tmp_path, monkeypatch):
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.bind(("127.0.0.1", 0)); s.settimeout(3); monkeypatch.setenv("AIRSCAN_AUDIO_PORT", str(s.getsockname()[1]))
+    monkeypatch.setattr(scanner, "DB_PATH", str(tmp_path / "t.db")); db = scanner.open_db(); scanner.meta_set(db, "audio", a := dict(id="hop", rx="sdr5", mhz=5731, mode="soundlink", channel=1, until=time.time() + 90))
+    far = 5786.57; l = Link(5, (5730.318, far)); song = l.song(400, cut=1.4e-3, copies=True, tuned=(5731, 5787)); hops = []; seen = []
+    class Rx:
+        caps = SimpleNamespace(features={"gapfree", "gapfree4", "gapfree_hop"}, rates={5: 4e6}, gain=(0, 83, 60), bw_max=48); gain = 60; at = None; d = SimpleNamespace(spi=True)
+        def __getattr__(self, k): return lambda *v: None
+        def tune(self, f): self.at = f; seen.append(f)
+        def record(self, code, secs, sq, keep, bits, burst_us, on_frame=None, hop=None):
+            if not on_frame: return ([f[:2] for f in l.song(9, cut=1.4e-3, tuned=self.at)[1::2]] if abs(self.at - far) < 1.6 else [], {})
+            assert self.at == 5731; hops.append(hop); frames = [(*f, *([k % 2] if hop else [])) for k, f in enumerate(song) if hop or k % 2 == 0]
+            for f in frames: on_frame(*f)
+            if hop: time.sleep(3); scanner.meta_set(db, "audio", None)
+            end = time.monotonic() + 15
+            while keep() and time.monotonic() < end: time.sleep(.05)
+            assert time.monotonic() < end
+    w = SimpleNamespace(rx=Rx(), dev="sdr5", db=db, stop=False, state=lambda *a, **k: None); scanner.Worker.run_soundlink(w, a); s.close()
+    st = scanner.meta_get(db, "audio_state"); assert hops[0] is None and hops[1][0] == 5787 and abs(hops[1][1] - 4520) < 2 and len(hops) == 2
+    assert not st["half"] and abs(st["other"] - far) < .02 and st["carriers"] == [5730.32, 5786.57] and w.link_other == 5787 and seen[-1] == 5731
+
+
+def test_over_usb_only_the_first_packets_are_whole(tmp_path, monkeypatch):
+    """Whole ones show that half are missing, and what is learned from them lasts when the rest is cut short."""
+    monkeypatch.setattr(scanner, "DB_PATH", str(tmp_path / "t.db")); db = scanner.open_db(); scanner.meta_set(db, "audio", a := dict(id="usb", rx="sdr5", mhz=5731, mode="soundlink", until=time.time() + 90))
+    song = Link(6, (5730.318, 5786.57)).song(900, cut=1.4e-3, copies=True); seen = []
+    class Rx:
+        caps = SimpleNamespace(features={"gapfree", "gapfree4"}, rates={5: 4e6}, gain=(0, 83, 60), bw_max=48); gain = 60
+        def __getattr__(self, k): return lambda *v: None
+        def record(self, code, secs, sq, keep, bits, burst_us, on_frame):
+            seen.append(burst_us); part = song[:700:2] if len(seen) == 1 else song[700::2]
+            for i, x, n in part: on_frame(i, x[:int(burst_us * 4)], n)
+            if len(seen) == 2: time.sleep(4); scanner.meta_set(db, "audio", None)
+            end = time.monotonic() + 15
+            while keep() and time.monotonic() < end: time.sleep(.05)
+            assert time.monotonic() < end
+    scanner.Worker.run_soundlink(SimpleNamespace(rx=Rx(), dev="sdr5", db=db, stop=False, state=lambda *a, **k: None), a)
+    st = scanner.meta_get(db, "audio_state"); assert seen == [2600, 620] and st["half"] and st["packets"] > 430 and st["missed"] > 400
+
+
 def test_silence_before_the_music():
     z = np.zeros(48, int); quiet = [(int(k * LG.cycle * FS) + 1000, np.clip(np.round(np.stack([x.real, x.imag], 1) * 5), -8, 7).astype(np.int8), 0) for k in range(12) for x in [LG.burst(LG.packet(z, z, z[:16], (15, 15, 15)), k % 2, cut=596e-6)]]
     L, y = play(quiet + LG.song(60, start=int(12 * LG.cycle * FS) + 1000), 1); assert L.stat["bad_blocks"] == 0 and L.stat["packets"] > 60 and tones(y[len(y) // 3:], 440)[0] > .9
@@ -182,7 +237,7 @@ def test_the_scanner_plays_it(tmp_path, monkeypatch):
     t = threading.Thread(target=listen); t.start(); scanner.Worker.run_soundlink(w, a); t.join()
     assert got[0][:7] == b"ASA1abc" and sum(map(len, got)) > 70000 and max(map(len, got)) < 9000     # long bridged gaps go out in pieces
     st = scanner.meta_get(db, "audio_state"); assert st["state"] == "stopped" and st["packets"] >= 25 and st["missed"] > 1000 and st["channel"] == 2 and len(st["channels"]) == 3
-    assert ("tune", 5731) in calls and ("record", 5, 4, 620) in calls and calls[-2:] == [("set_bandwidth", 48), ("set_gain", 60)]
+    assert ("tune", 5731) in calls and ("record", 5, 4, 2600) in calls and calls[-2:] == [("set_bandwidth", 48), ("set_gain", 60)]
 
 
 def test_a_detection_there_gets_a_listen_button():
