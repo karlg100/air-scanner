@@ -5,11 +5,14 @@ set -euo pipefail
 HOST="${1:?usage: deploy.sh user@host [--no-restart]}"; RESTART=1; [ "${2:-}" = "--no-restart" ] && RESTART=0
 SRC="$(cd "$(dirname "$0")/.." && pwd)"
 CHANGED=$(rsync -ai --checksum \
-  --include='/*.py' --include='/index.html' --include='/radio.sh' --include='/ap_*.example.json' \
+  --include='/*.py' --include='/index.html' --include='/install.sh' --include='/radio.sh' --include='/ap_*.example.json' \
   --include='/tools/***' --include='/firmware/***' --include='/ui/***' --include='/receivers/***' --include='/plugins/***' --include='/classifiers/***' --include='/datamodes/***' --include='/digital/***' --exclude='*' \
   "$SRC/" "$HOST:air-scanner/" | awk '$1 ~ /^[<>]f/ {print $2}')     # a push lists sent files as <f
 [ -z "$CHANGED" ] && { echo "nothing changed"; exit 0; }
 echo "$CHANGED"
+# what install.sh --status shows, and what its update compares with the latest release
+V="$(git -C "$SRC" describe --tags --always --dirty 2>/dev/null || echo "unknown version")"
+ssh "$HOST" "echo '$V (deployed)' > air-scanner/VERSION"
 [ "$RESTART" = 1 ] || exit 0
 svc=""
 echo "$CHANGED" | grep -qE '^(web|air24|aircraft|antennas|apitokens|audio|bands|ble_scan|burstclass|cars|channels|classify|decoded|espflash|espsdr|follow|imaging|iqanalyse|iqdemod|iqrec|mcp_server|media|modem|modes|nearby|netlabels|phy[a-z0-9]*|pictures|pskdemod|rawiq|rawjobs|rds|recorder|satpass|scanner|screenctl|soundlink|spilink|timeshare|uat|unknowns|videostill|walkies)\.py$|^index\.html$|^(receivers|plugins|classifiers|datamodes|digital|ui)/' && svc="$svc airscan-web"
