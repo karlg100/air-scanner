@@ -92,3 +92,46 @@ def test_antenna_response_has_no_jumps():
     f = np.geomspace(24, 1766, 3000)
     v = np.array([antennas.tuned_db(40, x) for x in f])
     assert v.max() > -0.1 and np.abs(np.diff(v)).max() < 0.5
+
+def run_listen(calls):
+    """ui/listen.js's session handling with a page and a server made up here. -> what console.log(JSON.stringify(...)) said"""
+    src = open(os.path.join(ROOT, "ui", "listen.js")).read(); start = src[src.index("async function listenStart("):src.index("// When to start the next piece")]
+    js = """
+      const E = {}, $ = k => E[k] ??= {value: "", checked: true, options: [], style: {}, classList: {toggle(){}}}, asked = [];
+      let P = {sess: null, poll: null, ctrl: null}, VIEW = "", answer, fail = false, sound = null;
+      const soundOn = () => { sound = true; }, soundOff = () => { sound = false; }, openListen = () => {}, lmsg = () => {}, playStream = async () => {}, setInterval = () => 1, clearInterval = () => {};
+      const j = () => new Promise(r => { answer = r; });
+      const postJSON = async (u, b) => { asked.push([u, b.id]); if (fail && u.endsWith("start")) throw new Error("in use"); return {id: "new", mhz: 100, label: "FM", rx_name: "RTL"}; };
+    """ + start + src[src.index("// The next one couldn't start"):src.index("  const st = a.state || {};")] + "}\n(async () => {" + calls + "})();"
+    r = subprocess.run(["node", "-e", js], capture_output=True, text=True); assert r.returncode == 0, r.stderr
+    return json.loads(r.stdout)
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="node not installed")
+def test_a_station_that_cannot_start_leaves_no_dead_player():
+    out = run_listen("""fail = true; P.sess = {id: "old"}; $("#pbar").hidden = false; await listenStart(100, "wfm", false);
+      const here = [P.sess, $("#pbar").hidden, asked.at(-1)];
+      P.sess = {id: "pi", pi: true}; P.poll = null; $("#pbar").hidden = false; await listenStart(100, "wfm", false);
+      console.log(JSON.stringify([here, [P.sess.id, $("#pbar").hidden, P.poll]]));""")
+    assert out == [[None, True, ["/api/audio/stop", "old"]], ["pi", False, 1]]            # the Pi's own speaker plays on, and the bar with it
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="node not installed")
+def test_a_late_answer_does_not_end_the_next_station():
+    out = run_listen("""const s = P.sess = {id: "old"}; let p = listenPoll(); P.sess = {id: "new"}; $("#pbar").hidden = false; answer({active: false}); await p;
+      const next = [P.sess && P.sess.id, $("#pbar").hidden]; p = listenPoll(); P.sess = null; answer({active: true, request: {id: "new"}}); await p;
+      P.sess = s; p = listenPoll(); answer({active: false}); await p; console.log(JSON.stringify([next, P.sess, $("#pbar").hidden]));""")
+    assert out == [["new", False], None, True]
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="node not installed")
+def test_opened_groups_survive_a_reload():
+    core, near = (open(os.path.join(ROOT, "ui", f)).read() for f in ("core.js", "nearby.js"))
+    js = """const kept = {}, localStorage = {getItem: k => kept[k] ?? null, setItem: (k, v) => { kept[k] = String(v); }}; let click;
+      const DEC_LIST = {}, DEC_VIEW = {}, renderDecoded = () => {}, $ = () => ({addEventListener: (n, f) => { click = f; }}), document = {addEventListener: (n, f) => { click = f; }};
+      """ + core[core.index("const store = {"):core.index("// ---------- server")] + """
+      const load = new Function("store", "DEC_LIST", "DEC_VIEW", "renderDecoded", "$", "document", """ + json.dumps(near[near.index("const NEAR_G"):] + "\nreturn NEAR_OPEN;") + """), page = () => load(store, DEC_LIST, DEC_VIEW, renderDecoded, $, document);
+      page(); click({target: {closest: s => s === "[data-ngrp]" ? {dataset: {ngrp: "passing"}} : null}}); const a = [...page()];
+      kept["airscan.nearopen"] = "zigbee,link"; console.log(JSON.stringify([a, [...page()]]));"""
+    r = subprocess.run(["node", "-e", js], capture_output=True, text=True); assert r.returncode == 0, r.stderr
+    assert json.loads(r.stdout) == [["zigbee", "link", "device", "passing"], ["zigbee", "link", "device"]]

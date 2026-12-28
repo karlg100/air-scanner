@@ -6,7 +6,6 @@ how well its antenna suits it, and what else it takes.
 """
 import json, time
 
-import antennas
 
 KEEP = 40
 # Boston (NMF), as ocean.weather.gov/shtml/atlsch.php listed it in October 2026: the first chart after each test pattern, UTC, and its length in minutes.
@@ -39,7 +38,7 @@ def why_none(decoder, mhz, seconds, tone=False, header=False, tonal=1.0):
     t = f"{seconds / 60:.0f} minutes" if seconds >= 90 else f"{seconds:.0f} seconds"
     if tone: return f"a fax start tone was heard, but the chart broke off before 10 lines ({t} of listening)"
     if header: return f"an SSTV picture began but broke off ({t} of listening)"
-    if decoder == "sstv": return f"no SSTV picture was sent, or it was too weak: " + ("only noise or speech" if tonal < 0.9 else "tones, but no SSTV start signal or line timing") + f" in {t}"
+    if decoder == "sstv": return "no SSTV picture was sent, or it was too weak: " + ("only noise or speech" if tonal < 0.9 else "tones, but no SSTV start signal or line timing") + f" in {t}"
     out = f"no fax tones in {t}"
     if decoder == "auto": out = f"no fax tones and no SSTV picture in {t}"
     return out + (". Stations only send at set times, and shortwave needs a long wire or a loop antenna" if mhz < 30 else "")

@@ -59,18 +59,18 @@ log = logging.getLogger("airscan")
 
 
 # ---- database ----
-def open_db():
+def open_db(**kw):
     """Open (and create) the database. Waits out a busy database rather than failing."""
     for attempt in range(10):
-        try: return _open_db()
+        try: return _open_db(**kw)
         except sqlite3.OperationalError as e:
             if "locked" not in str(e) or attempt == 9: raise
             log.warning("database busy; retrying"); time.sleep(3)
 
 
-def _open_db():
+def _open_db(**kw):
     os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
-    db = sqlite3.connect(DB_PATH, timeout=30)
+    db = sqlite3.connect(DB_PATH, timeout=30, **kw)
     db.execute("PRAGMA journal_mode=WAL")
     db.execute("PRAGMA synchronous=NORMAL")
     db.executescript("""
@@ -169,6 +169,8 @@ def _worker_init():
 
 
 def pool():
+    if _POOL["ex"] is not None and getattr(_POOL["ex"], "_broken", False):
+        log.warning("the decoder process died; starting another"); _POOL.update(ex=None, pending=[])
     if _POOL["ex"] is None:
         import concurrent.futures, multiprocessing
         _POOL["ex"] = concurrent.futures.ProcessPoolExecutor(max_workers=1, mp_context=multiprocessing.get_context("fork"),
@@ -176,6 +178,24 @@ def pool():
     _POOL["pending"] = [f for f in _POOL["pending"] if not f.done()]
     return _POOL["ex"]
 
+
+
+def submit_iq(q, fn, *args):
+    """Have the decoder process analyse a capture. If that process dies on it, the request ends as failed instead of waiting for good."""
+    def ended(f):
+        why = "stopped" if f.cancelled() else f.exception()
+        if not why: return
+        log.warning("I/Q analysis of %s: %s", q["id"], why)
+        try:
+            c = sqlite3.connect(DB_PATH, timeout=30)
+            try:
+                c.execute("BEGIN IMMEDIATE"); r = c.execute("SELECT value FROM meta WHERE key = 'iq_req'").fetchone(); cur = json.loads(r[0]) if r else {}
+                if cur.get("id") == q["id"]: c.execute("INSERT OR REPLACE INTO meta VALUES ('iq_req', ?)", (json.dumps(dict(cur, state="failed", error="the analysis stopped before it was done; try again", done_ts=time.time())),))
+                c.commit()
+                if q.get("case"): unknowns.missed(c, q["case"])
+            finally: c.close()
+        except Exception: log.exception("I/Q analysis of %s", q["id"])
+    pool(); f = _POOL["ex"].submit(fn, *args); _POOL["pending"].append(f); f.add_done_callback(ended)
 
 
 def prune_baseband(keep=None):
@@ -186,6 +206,9 @@ def prune_baseband(keep=None):
     for f in files[keep:]:
         try: os.remove(os.path.join(BB_DIR, f))
         except OSError: pass
+    for f in os.listdir(BB_DIR):                      # SatDump's working folder, left by a run that was cut off (one lasts 3 hours at most)
+        p = os.path.join(BB_DIR, f)
+        if f.endswith("-satdump") and time.time() - os.path.getmtime(p) > 4 * 3600: shutil.rmtree(p, ignore_errors=True)
 
 
 def satdump_bin():
@@ -206,7 +229,7 @@ def satdump_decode(path, meta, put):
         r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=3 * 3600)
         tail = r.stdout.decode("utf-8", "replace")[-1500:]
     except Exception as e:
-        put(state="failed", error=str(e)[:300]); return
+        shutil.rmtree(out, ignore_errors=True); put(state="failed", error=str(e)[:300]); return
     pics = []
     for root, _d, files in os.walk(out):
         for f in files:
@@ -225,6 +248,7 @@ def satdump_decode(path, meta, put):
                  ended=time.time(), sat=meta.get("sat"), baseband=meta["file"])
         with open(os.path.join(IMG_DIR, iid + ".json"), "w") as f: json.dump(m, f)
         got.append(iid)
+    shutil.rmtree(out, ignore_errors=True)            # the pictures are in the gallery; the rest is hundreds of MB
     put(state="decoded" if got else "no pictures", pictures=got, log_tail=None if got else tail, rc=r.returncode)
     log.info("satdump: %d pictures from %s (rc %s)", len(got), os.path.basename(path), r.returncode)
 
@@ -361,6 +385,7 @@ class Worker:
             if state == "ok": S.pop("err", None)
         if err is not None: S["err"] = str(err)[:300]
         if info is not None: S["info"] = info
+        S["doing"] = info if state == "listening" else None
         if state == "ok": S["last_ok"] = now; S.pop("fails", None)
         S.update(updated=now, device=self.dev, driver=self.drv.name, key=self.key,
                  port=self.cand.address if self.cand else self.address, port_present=self._present(),
@@ -752,7 +777,7 @@ class Worker:
             if self.stop or watch.ended: raise Over
             if time.monotonic() - mark["m"] < AIR_LIVE_S: return
             items = adsb.TRACK.report(mark["t"]); mark.update(m=time.monotonic(), t=time.time()); adsb.TRACK.forget(mark["t"])
-            box["due"] = items; st.update(aircraft=len(items), ts=time.time())
+            box["due"] = (box["due"] or []) + items; st.update(aircraft=len(items), ts=time.time())
         try:
             if g0 is not None and lg not in (None, ""): self.rx.set_gain(float(lg))
             self.rx.tune(float(a["mhz"])); adsb.TRACK.home = home_of(self.db)
@@ -798,7 +823,10 @@ class Worker:
                 blocks, n, pw = [], 0, []; st["ts"] = time.time()
                 if over: break
         finally:
-            q.put(None); t.join(timeout=30); watch.close()
+            while t.is_alive():                                # wait for room in the queue, unless the thread that empties it has died
+                try: q.put(None, timeout=1); break
+                except queue.Full: pass
+            t.join(timeout=30); watch.close()
             if hush: screenctl.release(folder, self.dev)
             if g0 is not None: self.rx.set_gain(g0)
             st.update(state="stopped", ts=time.time()); meta_set(self.db, "audio_state", st)
@@ -992,7 +1020,7 @@ class Worker:
         job = dict(q)
         if q.get("case") and looks:
             job.update(looks=looks, redraws=drawn(), data=[d for d in data if lo - 0.01 <= d["freq"] <= hi + 0.01])
-        pool(); _POOL["pending"].append(_POOL["ex"].submit(iq_store, job, allc, fs, fc, meta, self.dev, DB_PATH))
+        submit_iq(job, iq_store, job, allc, fs, fc, meta, self.dev, DB_PATH)
         return True
 
     def run_rec(self, q):
@@ -1017,7 +1045,7 @@ class Worker:
         iqrec.write_sigmf(os.path.join(IQ_DIR, q["id"]), S, fs, fc, meta, info)
         self._iq_set(q, state="analysing", got=len(S), tried=len(S))
         log.info("I/Q recording: %d stretches of signal in %.3g s, %d samples lost; analysing", len(S), info["samples"] / fs, info["lost"])
-        pool(); _POOL["pending"].append(_POOL["ex"].submit(rec_store, dict(q), ref, fs, fc, meta, info, self.dev, DB_PATH))
+        submit_iq(q, rec_store, dict(q), ref, fs, fc, meta, info, self.dev, DB_PATH)
         return True
 
     # -- the loop --
@@ -1233,16 +1261,17 @@ def iq_store(q, caps, fs, fc, meta, device, db_path):
 def rec_store(q, ref, fs, fc, meta, info, device, db_path):
     """The same for a recording without gaps. Its stretches are read back from the SigMF file: too much to pass between processes."""
     import iqrec
-    base = os.path.join(IQ_DIR, q["id"]); segs = json.load(open(base + ".sigmf-meta"))["captures"]
-    data = np.fromfile(base + ".sigmf-data", np.int8).reshape(-1, 2); ends = [c["core:sample_start"] for c in segs[1:]] + [len(data)]
-    S = [(c["core:global_index"], data[c["core:sample_start"]:e]) for c, e in zip(segs, ends)]
+    base = os.path.join(IQ_DIR, q["id"])
     def go():
+        segs = json.load(open(base + ".sigmf-meta"))["captures"]
+        data = np.fromfile(base + ".sigmf-data", np.int8).reshape(-1, 2); ends = [c["core:sample_start"] for c in segs[1:]] + [len(data)]
+        S = [(c["core:global_index"], data[c["core:sample_start"]:e]) for c, e in zip(segs, ends)]
         res = iqrec.analyse(S, ref, fs, fc, q["lo"], q["hi"], meta, info)
         if q.get("still"):
             video_still(q, S, fs, fc, device, res); r = res["still"]
             picture_try(db_path, kind="video", mhz=q.get("mhz") or fc, seconds=q.get("seconds"), got=int(bool(r.get("file"))), why=None if r.get("file") else r.get("why"), ts=q["ts"], iq=q["id"])
         return res
-    iq_finish(q, go, len(S), fs, fc, device, db_path)
+    iq_finish(q, go, meta["tried"], fs, fc, device, db_path)
 
 
 def picture_try(db_path, **t):

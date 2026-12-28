@@ -28,10 +28,12 @@ def win_of(q, default_s, min_s=60, max_s=14 * 86400):
     secs = min(max(float(q.get("seconds", default_s)), min_s), max_s)
     return now - secs, now
 
-def db_rw():
+def db_rw(change=False):
+    """change: for reading something and writing it back changed. Nobody else can write in between, until commit() or close()."""
     c = sqlite3.connect(DB_PATH, timeout=10)
     c.execute("CREATE TABLE IF NOT EXISTS quiet (start REAL PRIMARY KEY, end REAL)")
     c.execute("CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL, text TEXT, created REAL, source TEXT)")
+    if change: c.execute("BEGIN IMMEDIATE")
     return c
 
 # ---- user event tags ("powered down the HDMI wireless adapter") shown on every chart ----
@@ -401,7 +403,7 @@ def custom_add(body):
     if hi - lo < 0.02: raise ValueError("make the range at least 20 kHz wide")
     if hi - lo > 3000: raise ValueError("ranges up to 3000 MHz wide")
     label = " ".join(str(body.get("label") or "").split())[:40] or f"{lo:g}–{hi:g} MHz"
-    c = db_rw()
+    c = db_rw(change=True)
     try:
         m = dict(c.execute("SELECT key, value FROM meta")); _load_rx(m)
         can = [d for d in BD.RECEIVERS if any(min(b, hi) > max(a, lo) for a, b in BD.RECEIVERS[d].get("rx", []))]
@@ -430,7 +432,7 @@ def custom_add(body):
 
 def custom_delete(body):
     key = str(body.get("key") or body.get("band") or "")
-    c = db_rw()
+    c = db_rw(change=True)
     try:
         rows = _custom_rows(c)
         row = next((r for r in rows if r.get("key") == key), None)
@@ -790,7 +792,7 @@ def aircraft_status():
 
 def audio_skip():
     """Leave the channel being played and don't come back to it for a minute."""
-    c = db_rw()
+    c = db_rw(change=True)
     try:
         req, _ = _audio_meta(c)
         if not req or req.get("mode") != "follow": raise ValueError("nothing is being followed")
@@ -802,7 +804,7 @@ def audio_skip():
 
 
 def _audio_request(req, force=False):
-    c = db_rw()
+    c = db_rw(change=True)
     try:
         cur, _ = _audio_meta(c)
         if cur and cur.get("kind") == "rec" and cur.get("until", 0) > time.time() and not force:
@@ -853,7 +855,7 @@ def _channel(v):
 
 def audio_channel(body):
     """Play another channel of the soundbar's link that is on now, without a break."""
-    n = _channel(body.get("channel")); c = db_rw()
+    n = _channel(body.get("channel")); c = db_rw(change=True)
     try:
         req, _ = _audio_meta(c)
         if not req or req.get("mode") != "soundlink" or body.get("id") not in (None, req.get("id")): raise ValueError("no soundbar link is playing")
@@ -863,7 +865,7 @@ def audio_channel(body):
 
 
 def audio_stop(body=None):
-    c = db_rw()
+    c = db_rw(change=True)
     try:
         req, _ = _audio_meta(c)
         if req and (not body or not body.get("id") or body.get("id") == req.get("id")):
@@ -889,7 +891,7 @@ def listen_now(body):
 
 def audio_extend(sid, seconds=45):
     """A browser is still listening: keep the session alive (Pi-speaker sessions keep their own end time)."""
-    c = db_rw()
+    c = db_rw(change=True)
     try:
         req, _ = _audio_meta(c)
         if req and req.get("id") == sid and not req.get("pi") and not req.get("quiet") and not req.get("kind") and req["until"] < time.time() + seconds:
@@ -1012,7 +1014,7 @@ def _chan_cover(m, f, own=True):
 
 def channels_sync():
     """Make the scan ranges match the picked channels: a range is kept while it's still needed, added or removed otherwise."""
-    c = db_rw()
+    c = db_rw(change=True)
     try:
         m = dict(c.execute("SELECT key, value FROM meta")); _load_rx(m)
         fs = [r["mhz"] for r in channels.selected(c)]
@@ -1247,7 +1249,7 @@ def recordings_get():
 
 
 def _meta_rw(key, fn):
-    c = db_rw()
+    c = db_rw(change=True)
     try:
         row = c.execute("SELECT value FROM meta WHERE key = ?", (key,)).fetchone()
         cur = json.loads(row[0]) if row else None
@@ -2129,7 +2131,7 @@ def classify_timeline(band, t0, t1):
             b = next((b for b in open_.get((d["kind"], name), ()) if cs - 1 <= b["t1"] < cs + chunk and same(b)), None)
             if b:
                 b["t1"] = cs + chunk; b["chunks"] += 1; b["evidence"] = d["evidence"]; b["seen"].append(d)
-                if rank[d["confidence"]] < rank[b["confidence"]]: b["confidence"] = d["confidence"]
+                if rank.get(d["confidence"], 3) < rank.get(b["confidence"], 3): b["confidence"] = d["confidence"]
             else:
                 b = dict(d, t0=cs, t1=cs + chunk, chunks=1, seen=[d]); boxes.append(b)
                 open_[(d["kind"], name)] = [o for o in open_.get((d["kind"], name), ()) if o["t1"] >= cs - 1] + [b]
@@ -2414,9 +2416,9 @@ def hw_status(force=False):
         elif not present: state, summ = ("bad" if assign and rid in assign.values() else "absent"), "unplugged / not connected"
         elif not alive: state, summ = "off", "receiver supervisor (airscan-rx) not running"
         else:
-            state = {"ok": "ok", "error": "warn", "stalled": "bad", "disconnected": "bad", "idle": "off", "stopped": "off"}.get(s, "warn")
+            state = {"ok": "ok", "error": "warn", "stalled": "bad", "disconnected": "bad", "idle": "off", "stopped": "off", "listening": "ok"}.get(s, "warn")
             summ = {"ok": "receiving · " + bands_line(rid), "error": "not answering", "stalled": "no new sweeps", "idle": "idle · no bands assigned",
-                    "disconnected": "dropped off USB", "stopped": "worker stopped"}.get(s, s or "starting")
+                    "disconnected": "dropped off USB", "stopped": "worker stopped", "listening": (st.get("doing") or "listening") + " · sweeps paused"}.get(s, s or "starting")
         details = [x for x in (st.get("details") or cand.get("details") or []) if x[0] != "Receives"]   # replaced by the two rows below
         if R.get("rx"): details[:0] = [["Can scan", fmt_ranges(R["rx"])], ["Bands it can sweep", band_coverage(rid)]]
         details += [["Scanning", bands_line(rid)], ["Last sweep", ago(st.get("last_ok"))]]
@@ -2511,7 +2513,7 @@ def hw_status(force=False):
                  ["Advice", "Use the official supply (5.1 V, 2.5 A for a Pi 3; 5 V, 5 A for a Pi 5) and a short, thick cable. Undervoltage can make USB devices drop off."]],
         config=[], actions=[]))
     # AirPcap + anything else on USB
-    if "cace:0102" in ids:
+    if any(u[0] == "cace:0102" for u in usb):
         out.append(dict(id="airpcap", name="AirPcap", title="AirPcap · 802.11b/g USB adapter", state="off", summary="plugged in · not used",
                         details=[["Chip", "ZD1211B + AL2230 (b/g only, no I/Q)"], ["Status", "Parked. Possible future use: beacon/SSID inventory per channel."]], config=[], actions=[]))
     other = [u for u in usb if u[0] not in USB_KNOWN and u[0][:4] not in ("303a", "1a86", "10c4", "0403") and u[0] not in claimed]
@@ -2525,7 +2527,7 @@ def hw_status(force=False):
 def set_band(dev, band, on):
     """Give `band` to receiver `dev` (taking it from the other one), or stop `dev` sweeping it."""
     if band not in BD.BANDS: raise ValueError("unknown band")
-    c = db_rw()
+    c = db_rw(change=True)
     try:
         m = dict(c.execute("SELECT key, value FROM meta"))
         _load_rx(m)
@@ -2560,7 +2562,7 @@ def hw_config(body):
     m = dict(dbq("SELECT key, value FROM meta")); _load_rx(m)
     if dev in BD.RECEIVERS and key == "enabled":
         on = val in (True, "true", 1, "1", "on")
-        c = db_rw()
+        c = db_rw(change=True)
         try:
             r = c.execute("SELECT value FROM meta WHERE key = 'rx_enabled'").fetchone()
             en = json.loads(r[0]) if r else {}
@@ -2585,7 +2587,7 @@ def hw_config(body):
     if dev in BD.RECEIVERS and key == "antenna":
         if val not in antennas.PRESETS: raise ValueError("unknown antenna")
         ck = BD.meta_keys(dev)[1]
-        c = db_rw()
+        c = db_rw(change=True)
         try:
             r = c.execute("SELECT value FROM meta WHERE key = ?", (ck,)).fetchone()
             cfg = json.loads(r[0]) if r else {}
@@ -2602,7 +2604,7 @@ def hw_config(body):
         cm = float(val) if val not in (None, "") else None
         if cm is not None and not good[1] <= cm <= good[2]: raise ValueError(f"length must be {good[1]:g}–{good[2]:g} cm")
         ck = BD.meta_keys(dev)[1]
-        c = db_rw()
+        c = db_rw(change=True)
         try:
             r = c.execute("SELECT value FROM meta WHERE key = ?", (ck,)).fetchone()
             cfg = json.loads(r[0]) if r else {}
@@ -2625,7 +2627,7 @@ def hw_config(body):
             if not lo <= v <= hi: raise ValueError(f"{key} must be {lo:g}–{hi:g}")
             if v.is_integer() and not sch.get("step"): v = int(v)
         ck = BD.meta_keys(dev)[1]
-        c = db_rw()
+        c = db_rw(change=True)
         try:
             r = c.execute("SELECT value FROM meta WHERE key = ?", (ck,)).fetchone()
             cfg = json.loads(r[0]) if r else {}
@@ -3100,7 +3102,7 @@ class H(BaseHTTPRequestHandler):
                 elif u.path == "/api/audio":
                     res = audio_status()
                 elif u.path == "/api/aircraft":
-                    self.send(200, json.dumps(aircraft_status()), "application/json")
+                    res = aircraft_status()
                 elif u.path == "/api/media":
                     res = media_page()
                 elif u.path == "/api/channels":

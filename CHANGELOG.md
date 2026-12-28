@@ -3,6 +3,16 @@
 The full narrative, with measurements and dead ends, is in [docs/history.md](docs/history.md).
 
 ## Unreleased
+- **A review of all the code, and what it found.** Each fix has a test.
+  - Hardware panel: two jobs could start on one board, or its scanner could start during a flash. Now only one job runs at a time, and USB power is never cut while a board is being flashed or while
+    someone listens with another receiver. A flash tool that says nothing is given up on after its time limit. A job's message goes away 2 minutes after it ended, a job cut off by a restart says so, and finished jobs appear in the event list again.
+  - A receiver someone listens with shows what it is doing instead of a warning.
+  - When the process that analyses captures dies, it is replaced and the capture ends with an error. Before, every later capture waited for good.
+  - Changes made on two pages at the same moment are both kept, and a stopped Listen is never brought back by the page that played it.
+  - Listen: a station that can't start no longer leaves a silent player behind, and a late answer no longer ends the station started after it.
+  - SatDump's working files, hundreds of MB for each satellite pass, are removed once the pictures are in the gallery.
+  - **Listen live** on sensors could hang when its decoder had failed. Aircraft heard while the database was busy could be lost.
+  - The Bluetooth and Zigbee groups you open or close stay that way after a reload. An AirPcap adapter shows in the hardware list again. The channel list no longer calls wide NXDN channels P25.
 - **The soundbar's sound keeps up on a busy Pi.** Decoding shared a processor core with the reading of the receiver and fell up to 5 seconds behind. It now runs in a process of its own.
   The player bridges short delays with a larger cushion, and no longer plays late sound on top of what is still playing (for every kind of Listen).
 - **Fewer clicks in the soundbar's sound.** A Wi-Fi beacon right before a packet hid it, about three times a second. The decoder now also looks where the packet is due: 2,207 of

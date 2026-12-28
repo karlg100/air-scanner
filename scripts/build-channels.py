@@ -45,9 +45,9 @@ def mode(em):
     if m[6] not in "EW": return ""
     if m[5] in "38" and m[6] == "E": return "a"
     if m[5] == "3": return "a"
+    if bw <= 4.2 or 8.2 < bw < 8.4: return "n"             # NXDN: 4K00 and 8K30, which is inside P25's range
     if 8.0 <= bw <= 10.2: return "p"
     if 7.0 <= bw < 8.0: return "m"
-    if bw <= 4.2 or 8.2 < bw < 8.4: return "n"
     return "d"
 
 

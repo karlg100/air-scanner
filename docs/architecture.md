@@ -62,7 +62,7 @@ The worker knows nothing about the hardware; everything goes through the `Receiv
    - Captures rotate round-robin across the assigned bands: BLE/Wi-Fi/802.15.4 at 2.4 GHz, busy channels first at 5 GHz,
      DECT, n41 slices, and burst inventory plus plugin decoders anywhere else.
    - Captures are skipped while the decoder has work pending.
-8. **Listeners** (`receivers8. **Listeners** (`receivers.LISTENERS`, e.g. rtl_433 on the ISM bands): `listen_s` seconds of continuous I/Q every
+8. **Listeners** (`receivers.LISTENERS`, e.g. rtl_433 on the ISM bands): `listen_s` seconds of continuous I/Q every
    `listen_every_s`, one assigned band per turn; decodes go to the `decodes` table.
 9. At least `AIRSCAN_MIN_CYCLE_S` (2 s) per cycle, so a fast receiver doesn't flood the database.
 

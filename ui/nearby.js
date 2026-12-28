@@ -1,7 +1,7 @@
 // Bluetooth and Zigbee: one list from the Pi's Bluetooth chip, the raw signal and the ESP32-C5's own 802.15.4 radio (nearby.py),
 // in four groups. Phones and trackers that change their address come last, folded up, as there are many of them.
 const NEAR_G = [["zigbee", "Zigbee and Thread"], ["link", "Connections and classic Bluetooth"], ["device", "Devices with a name or fixed address"], ["passing", "Phones, trackers and others that change their address"]];
-const NEAR_OPEN = new Set(store.get("nearopen", ["zigbee", "link", "device"])), NEAR_MAX = 30, NEAR_ALL = new Set();
+const NEAR_OPEN = new Set(store.json("nearopen", ["zigbee", "link", "device"])), NEAR_MAX = 30, NEAR_ALL = new Set();
 DEC_LIST.nearby = L => NEAR_G.map(([g, label]) => {
   const M = L.filter(e => e.data.group === g), open = NEAR_OPEN.has(g) || !!DQ.q.trim(); if (!M.length) return "";
   const S = decSort(M), n = NEAR_ALL.has(g) ? S.length : NEAR_MAX;
@@ -13,6 +13,6 @@ DEC_VIEW.nearby = (el, items) => {
 };
 $("#d-body").addEventListener("click", e => {
   const g = e.target.closest("[data-ngrp]"), a = e.target.closest("[data-nall]"); if (!g && !a) return;
-  if (a) NEAR_ALL.add(a.dataset.nall); else { const k = g.dataset.ngrp; if (!NEAR_OPEN.delete(k)) NEAR_OPEN.add(k); store.set("nearopen", [...NEAR_OPEN]); }
+  if (a) NEAR_ALL.add(a.dataset.nall); else { const k = g.dataset.ngrp; if (!NEAR_OPEN.delete(k)) NEAR_OPEN.add(k); store.set("nearopen", JSON.stringify([...NEAR_OPEN])); }
   renderDecoded();
 });

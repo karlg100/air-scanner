@@ -148,7 +148,7 @@ def decode_stream(chunks, fs, fc, timeout=15, flex=()):
         try: p.stdin.close()
         except Exception: pass
         try: p.wait(timeout)
-        except subprocess.TimeoutExpired: p.kill()
+        except subprocess.TimeoutExpired: p.kill(); p.wait()
         t.join(5)
     out = plain(out)
     for d in out:

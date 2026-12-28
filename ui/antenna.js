@@ -36,7 +36,8 @@ const myBands = r => BCAT.bands.filter(b => b.assigned === r.id && !isSurvey(b))
 const suits = (p, r) => myBands(r).filter(b => AntModel.fit(p, b.lo, b.hi) === "good").length;
 
 function renderAnt(){
-  const r = aRx(), p = antProfile(AP), adj = p.kind === "adjustable", mine = myBands(r); if (!r) return;
+  const r = aRx(); if (!r) return;
+  const p = antProfile(AP), adj = p.kind === "adjustable", mine = myBands(r);
   put($("#a-rx"), rxList().map(x => `<button data-rx="${x.id}" aria-pressed="${x.id === AR}"><i class="stdot ${rxState(x)[0] || "ok"}"></i>${esc(x.name)}</button>`).join("")); $("#antdlg-t").textContent = rxList().length > 1 ? "Antenna on" : `Antenna on the ${r.name}`; $("#a-rx").hidden = rxList().length < 2;
   drawAnt();
   const len = $("#alen"); len.hidden = !adj;
