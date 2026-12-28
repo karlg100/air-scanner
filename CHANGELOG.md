@@ -3,8 +3,8 @@
 The full narrative, with measurements and dead ends, is in [docs/history.md](docs/history.md).
 
 ## Unreleased
-- **Slower recordings without gaps, and boards without PSRAM.** With the coming ESP32-C5 firmware (`REC1M`), `msps` 2 or 1 records a narrow signal at a rate the SPI link
-  can carry without end. A board without PSRAM offers smaller SPI blocks, which the scanner now reads. Nothing changes with the firmware of today.
+- **Slower recordings without gaps, and boards without PSRAM.** With the new ESP32-C5 firmware (`REC1M`; Hardware panel, **Re-flash ESP-SDR**), `msps` 2 or 1 records a narrow signal at a rate the SPI link
+  can carry without end. A board without PSRAM offers smaller SPI blocks, which the scanner now reads. A minute at either rate lost nothing.
 
 ## v1.2.0 — 2026-12-28
 **Installing or updating:** one command, on a new Pi or over any earlier version. It keeps settings, history and recordings.

@@ -89,8 +89,9 @@ Measured on a Pi 5 with a XIAO ESP32-C5:
 | Everything, 4 MS/s, 8-bit samples | not kept up with | about 80% of 3 seconds |
 | Only signals, 8 MS/s, 8-bit samples | fills the memory in about 2 seconds on a busy link | 10 seconds of a wireless speaker link complete, almost no memory used |
 
-Firmware with `REC1M` in its `CAPS` can also record at 2 and 1 MS/s. By arithmetic, 2 MS/s with 4 bits or 1 MS/s with 8 bits need about 2.1 MB/s, half
-of what the link carries, so such a recording doesn't depend on the board's memory. Not measured yet.
+Firmware with `REC1M` in its `CAPS` can also record at 2 and 1 MS/s. 2 MS/s with 4 bits or 1 MS/s with 8 bits need about 2.1 MB/s, half
+of what the link carries, so such a recording doesn't depend on the board's memory. A minute of everything lost nothing. With the board's PSRAM
+switched off, 1 MS/s still lost nothing, and 2 MS/s 0.01 to 0.05%.
 
 These come from `tools/record_test.py`. In the scanner itself, a range up to 3.8 MHz wide is recorded at 4 MS/s, and a recording of
 everything ends at the size limit, after about 4.4 seconds. A range of 4 MHz already takes 8 MS/s, which the link can't carry nonstop: about
