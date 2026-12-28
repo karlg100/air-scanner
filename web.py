@@ -15,7 +15,8 @@ DB_PATH = os.environ.get("AIRSCAN_DB", os.path.expanduser("~/air-scanner/data/ai
 HERE = os.path.dirname(os.path.abspath(__file__))
 PORT = int(os.environ.get("AIRSCAN_HTTP_PORT", "8080"))
 
-RADIO = os.path.join(os.path.dirname(os.path.abspath(__file__)), "radio.sh")
+RADIO = "/usr/local/lib/air-scanner/radio.sh"          # root's copy (scripts/install.sh): sudo allows this one
+if not os.path.exists(RADIO): RADIO = os.path.join(os.path.dirname(os.path.abspath(__file__)), "radio.sh")
 
 def win_of(q, default_s, min_s=60, max_s=14 * 86400):
     now = time.time()

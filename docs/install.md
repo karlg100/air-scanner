@@ -57,7 +57,7 @@ Run the same command again to update. Or use the copy on the Pi:
 
 - **An update keeps** everything in `data/` and `logs/`, your `ap_names.json` and `ap_radios.json`, your own plugins, and which
   services you turned off. It doesn't start while someone is listening, following or recording.
-- **If the new version doesn't run,** the old one is put back. The program files of the last three versions are in
+- **If the new version doesn't run,** or a receiver that worked before doesn't sweep again within three minutes, the old one is put back. The program files of the last three versions are in
   `~/air-scanner-backups`. The database isn't copied, because it can be several gigabytes. To be safe before a big update, see
   [howto.md](howto.md#back-up-or-move-the-database).
 - **Firmware:** an update brings new images but doesn't flash the receivers. The Hardware panel offers that ([flashing.md](flashing.md)).
@@ -71,7 +71,7 @@ switching, udev rules and a kernel driver kept away from RTL-SDR dongles. A cont
 - installs the packages: `python3-venv python3-serial uhubctl iw rfkill bluez librtlsdr0 rtl-433`, and for the touchscreen
   `python3-numpy python3-pygame python3-evdev`;
 - makes `~/venv` with the packages in `requirements.txt`. The scanner, web server and flasher run in it. The touchscreen app and the
-  Bluetooth scan (which runs as root) use the system's `python3`;
+  Bluetooth scan use the system's `python3`;
 - builds a current rtl_433 into `~/air-scanner/tools` (`scripts/build-rtl433.sh`, once per version);
 - copies the program and `firmware/` to `~/air-scanner`, and removes program files that the new version no longer has;
 - installs `systemd/*.service` into `/etc/systemd/system`, rewritten for your user, and enables the new ones. It replaces the two capture
@@ -86,13 +86,13 @@ anything a plugin supports) and runs a scanner for each. Nothing to choose per r
 | `airscan-web` | `web.py` on :8080 | always |
 | `airscan-rx` | `rxd.py`, plus one `scanner.py` worker per receiver | every receiver: plug and play ([plugins.md](plugins.md)) |
 | `airscan-tft` | `tft.py` | PiTFT touchscreen |
-| `airscan-ble` | `ble_scan.py` (root) | passive BLE scan on hci0 |
+| `airscan-ble` | `ble_scan.py` | passive BLE scan on hci0 |
 | `airscan-radio-guard` | `radio.sh on` at boot | turns Wi-Fi/Bluetooth back on if the Pi rebooted during "quiet Pi radio" |
 
 **Sudo rule:** the web page restarts two services, power-cycles USB (`uhubctl`) and runs `radio.sh` through `sudo`, and can't type a
 password. Raspberry Pi OS asks for one since April 2026, so the installer allows your user exactly those commands in
-`/etc/sudoers.d/airscan`. `radio.sh` and the Bluetooth scan run as root from your home folder, so treat your user's account as an
-administrator, and don't open port 8080 to the internet.
+`/etc/sudoers.d/airscan`. `radio.sh` runs from a copy in `/usr/local/lib/air-scanner` that only root can change. The Bluetooth scan
+runs as your user with raw network rights, not as root. The page has no login, so don't open port 8080 to the internet.
 
 ## 4. System configuration (what install.sh puts in place)
 

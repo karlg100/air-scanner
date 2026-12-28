@@ -20,6 +20,7 @@ The full narrative, with measurements and dead ends, is in [docs/history.md](doc
 - **A new install no longer sets up a touchscreen, or turns off the desktop, unless you add `--tft`.** Existing installs keep what they have.
 - **Fix: updating with `scripts/install.sh` turned the Bluetooth scan on again** after you had turned it off on the page.
 - **Buttons that need administrator rights work on current Raspberry Pi OS,** which asks for a password for `sudo` since April 2026.
+- **The Bluetooth scan no longer runs as root.**
 - **The soundbar's sound keeps up on a busy Pi.** Decoding shared a processor core with the reading of the receiver and fell up to 5 seconds behind. It now runs in a process of its own.
   The player bridges short delays with a larger cushion, and no longer plays late sound on top of what is still playing (for every kind of Listen).
 - **Fewer clicks in the soundbar's sound.** A Wi-Fi beacon right before a packet hid it, about three times a second. The decoder now also looks where the packet is due: 2,207 of
