@@ -57,7 +57,7 @@ def test_no_site_specific_files_tracked():
 
 def test_host_allowlist(monkeypatch):
     import web
-    for ok in ("", "192.168.2.132", "::1", "fe80::1", "localhost", "air-scanner", "air-scanner.local", "pi.home.arpa", "box.lan"):
+    for ok in ("", "192.168.1.20", "::1", "fe80::1", "localhost", "air-scanner", "air-scanner.local", "pi.home.arpa", "box.lan"):
         assert web.host_allowed(ok), ok
     for bad in ("evil.example", "air-scanner.local.evil.com", "1.2.3.4.nip.io", "attacker.com"):
         assert not web.host_allowed(bad), bad

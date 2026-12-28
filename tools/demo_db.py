@@ -5,7 +5,8 @@
   AIRSCAN_DB=/tmp/demo/airscan.db AIRSCAN_HTTP_PORT=8099 python3 web.py
 
 Three receivers (two ESP32s and an RTL-SDR) with plausible sweeps of nine bands, networks with invented names, Bluetooth
-devices, sensors, cars, aircraft, station names with songs, a thunderstorm, event tags and an I/Q capture. --live keeps adding sweeps so the page behaves as it does on a running scanner.
+devices, sensors, cars, aircraft, station names with songs, a thunderstorm, walkie-talkie conversations, pictures, event tags
+and an I/Q capture. --live keeps adding sweeps so the page behaves as it does on a running scanner.
 """
 import argparse, json, os, sys, time
 import numpy as np
@@ -137,6 +138,25 @@ def decoded_rows(db, t, prev):
         decoded.store(db, "rtl", "fm", "lightning", [dict(ts=t, freq_mhz=88.0, id=f"storm {int(t / 3600)}", title="Lightning", line="Strikes about every 45 s", confidence="likely", fields={"Strength": "moderate"})])
 
 
+def conversations(db, now):
+    """Made-up walkie-talkie conversations, for the Walkies page."""
+    import walkies
+    for ago, mhz, name, secs, tone, dcs in ((95, 462.5625, "Channel 1", 14, 67.0, None), (260, 462.5625, "Channel 1", 9, 67.0, None), (900, 462.6125, "Channel 3", 22, None, "065"), (2700, 464.55, "Yellow Dot", 6, 127.3, None),
+                                            (4100, 462.7, "Channel 21", 31, None, None), (7300, 151.88, "MURS 2", 11, None, None)):
+        walkies.add(db, dict(mhz=mhz, name=name, start=now - ago, secs=secs, tone=tone, dcs=dcs, kind="voice", up=22.0, voice=True), "/nonexistent")
+
+
+def pictures(folder, now):
+    """Made-up pictures for the Pictures page: a weather chart with invented isobars, and colour bars by slow-scan TV."""
+    import imaging
+    y, x = np.mgrid[0:760, 0:1100] / 760.0; p = 1010 + 14 * np.exp(-((x - .45) ** 2 + (y - .5) ** 2) * 9) - 22 * np.exp(-((x - 1.05) ** 2 + (y - .35) ** 2) * 14) + 3 * np.sin(5 * x + 2 * y)
+    gy, gx = np.gradient(p); line = np.abs((p / 3 + .5) % 1 - .5) * 3 < 1.1 * np.hypot(gx, gy); grid = (np.abs((x * 6) % 1) < .008) | (np.abs((y * 5) % 1) < .008)
+    chart = np.where(line, 0, np.where(grid, 170, 255)).astype(np.uint8)
+    h = np.zeros((240, 320, 3), np.uint8); h[:180] = np.repeat(np.array([[255, 255, 255], [255, 255, 0], [0, 255, 255], [0, 255, 0], [255, 0, 255], [255, 0, 0], [0, 0, 255], [0, 0, 0]], np.uint8), 40, 0); h[180:] = np.linspace(0, 255, 320).astype(np.uint8)[None, :, None]
+    for n, (kind, label, mhz, mode, a, ago) in enumerate((("wefax", "Weather fax", 8.6801, "WEFAX 120/576", chart, 5000), ("sstv", "SSTV", 145.8, "Robot 36", h, 90000))):
+        k = imaging.ImageSink(folder, f"demo{n}", 1, kind, label, mhz, a.shape[1], rgb=a.ndim == 3, extra=dict(mode=mode)); k.rows = list(a); k.meta["started"] = now - ago; k.done()
+
+
 FLIGHTS = [("A0B1C2", "UAL1482", .2, 1.1, 34000, 455, 95, 0), ("A3D4E5", "SWA2210", -.5, -.7, 11000, 300, 40, 1500), ("A00001", "NDEMO1", .7, -.4, 41000, 480, 250, 0),
            ("A91B07", "SKW5521", -.25, .35, 7000, 230, 310, -900), ("AC0F33", "N9172K", .1, -.2, 6500, 105, 180, 0), ("4840D6", "KLM685", -.9, .6, 36000, 470, 220, 0)]
 
@@ -164,7 +184,8 @@ def main():
 
     class Quiet:                                             # store_band commits each sweep; here once at the end is enough
         execute, executemany, commit = db.execute, db.executemany, staticmethod(lambda: None)
-    caps = {"rtl": dict(name="RTL-SDR", chip="R820T2", bw_max=2.4, xtal=28.8, rx=[[24, 1766]], rates={"2400000": 2400000.0}, meta="rx:rtl", cfg="rx_cfg:rtl", driver="rtlsdr", profile="rtlsdr", spectrum="host", features=[])}
+    caps = {"rtl": dict(name="RTL-SDR", chip="R820T2", bw_max=2.4, xtal=28.8, rx=[[0.5, 1766]], rates={"2400000": 2400000.0}, meta="rx:rtl", cfg="rx_cfg:rtl", driver="rtlsdr", profile="rtlsdr", spectrum="host", features=[])}
+    caps["sdr5"] = dict(BD.RECEIVERS["sdr5"], features=[*BD.RECEIVERS["sdr5"]["features"], "gapfree", "gapfree4", "gapfree_hop"])          # as with the current firmware
     assign = {b: None for b in BD.BANDS}; assign.update({b: r for r, bs in RECEIVERS.items() for b in bs})
     for k, v in dict(rx_caps=caps, rx_ids={"rtl:demo": "rtl"}, rx_seen=["rtl"], band_assign=assign, station=dict(lat=39.74, lon=-104.99), band_times={b: dict(s=round(s / 5, 2), rx=r, ts=time.time()) for r, bs in RECEIVERS.items() for b in bs for s in [SWEEP_S[b]]}).items():
         scanner.meta_set(db, k, v)
@@ -227,7 +248,7 @@ def main():
     for k in range(30): db.execute("INSERT OR REPLACE INTO ble_stats VALUES (?,?,?)", (now - 60 * k, 420, 6))
     for ago, text in ((24, "turned off the flood lights"), (51, "moved the RTL-SDR antenna to the window"), (150, "microwave on")):
         db.execute("INSERT INTO events (ts, text, created, source) VALUES (?,?,?,?)", (now - ago * 60, text, now, "web"))
-    road(db, now); status(now); db.commit(); iq_capture(os.path.dirname(path), now - 240)
+    conversations(db, now); pictures(os.path.join(os.path.dirname(path), "images"), now); road(db, now); status(now); db.commit(); iq_capture(os.path.dirname(path), now - 240)
     print(f"{path}: {a.hours:g} h of made-up sweeps")
     while a.live:
         time.sleep(3); prev, now = now, time.time(); step(now, prev); status(now); db.commit()

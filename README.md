@@ -15,7 +15,9 @@ Everything is listen-only.
   - what's on the air, and the networks the radio hears;
   - a frequency map of every band, showing what your receivers and antennas can hear;
   - I/Q capture on any range;
-  - with an RTL-SDR: listening to stations, and police, fire and EMS channels near you;
+  - everything decoded, by kind: aircraft on a map, radio stations and their songs, lightning, sensors, meters, cars, Bluetooth and Zigbee devices;
+  - with an RTL-SDR: listening to stations, police, fire and EMS channels near you, walkie-talkies, and pictures sent by radio;
+  - how each receiver divides its time;
   - hardware status and settings.
 - **Touchscreen UI** on an Adafruit PiTFT 3.5" fitted to the Pi.
 
@@ -31,12 +33,20 @@ Everything is listen-only.
 <td><img src="docs/images/wifi5.png" alt="5 GHz Wi-Fi band"><br><sub>5 GHz Wi-Fi with U-NII sub-bands and DFS channels, on a light theme</sub></td>
 </tr>
 <tr>
+<td><img src="docs/images/decoded.png" alt="Decoded page: a map of aircraft above cards of what was decoded"><br><sub>Everything decoded: aircraft on the map, stations, sensors and more</sub></td>
+<td><img src="docs/images/scan-time.png" alt="Scan time dialog: a share of each receiver's time per job"><br><sub>Dividing a receiver's time between its jobs</sub></td>
+</tr>
+<tr>
+<td><img src="docs/images/walkies.png" alt="Walkies page: channels and the conversations heard on them"><br><sub>Walkie-talkie conversations, recorded with their privacy codes</sub></td>
+<td><img src="docs/images/pictures.png" alt="Pictures page: weather fax and slow-scan TV"><br><sub>Pictures sent by radio, and what can be received here</sub></td>
+</tr>
+<tr>
 <td><img src="docs/images/touchscreen.png" alt="PiTFT touchscreen UI"><br><sub>The 480×320 PiTFT touchscreen</sub></td>
 <td><img src="docs/images/phone.png" alt="Web UI on a phone" width="60%"><br><sub>The same page on a phone</sub></td>
 </tr>
 </table>
 
-<sub>The page's screenshots show made-up signals and networks.</sub>
+<sub>The screenshots show made-up signals, networks and places.</sub>
 
 ## What it does
 
@@ -49,10 +59,18 @@ Everything is listen-only.
 | Identification | Spectral classifier (Wi-Fi channels and widths, BLE, Bluetooth hopping, Zigbee/Thread, DECT, LTE/NR blocks, microwave ovens, receiver spurs). |
 | Decoders | 802.11 (OFDM L-SIG/HT/VHT/HE, legacy MAC, 802.11b DSSS), BLE advertising, IEEE 802.15.4, DECT, LTE/NR numerology. All numpy-only. |
 | Radio confirmation | The C5's own Wi-Fi receiver surveys every channel (SSIDs, BSSIDs, real channel widths, BSS colour, clients, dBm). Its 802.15.4 receiver surveys Zigbee/Thread PANs. Detections the radio confirms are marked **radio ✓**. |
-| Listening and pictures | With an RTL-SDR: AM, FM and SSB audio in the browser or on the Pi's speaker; HF weather fax and SSTV decoded to pictures; a recording schedule; Meteor-M weather-satellite passes predicted and recorded (pictures via SatDump if installed). |
+| Aircraft | With an RTL-SDR: 1090 MHz (ADS-B) and 978 MHz (UAT, US) on an offline map, with callsign, altitude, speed, tail number and airline; airliners' text messages (ACARS); weather for pilots. |
+| Radio stations | With an RTL-SDR: call sign, name, song and genre of FM stations from RDS and HD Radio. The FM band and channel spacing follow the scanner's location. |
+| Lightning | With an RTL-SDR: flashes heard as impulses near 53 MHz, marked on the waterfall ([docs/lightning.md](docs/lightning.md)). |
+| Sensors, meters and cars | With an RTL-SDR: rtl_433 for weather stations, remotes, doorbells and meters; tire pressure sensors grouped into cars, with a decoder for weak ones ([docs/decoded.md](docs/decoded.md)). |
+| Other data | With an RTL-SDR: weather alerts (SAME), pagers (POCSAG, FLEX), ships (AIS), amateur packet radio (APRS), weather balloons (RS41) and LoRa. |
+| Devices nearby | One list of Bluetooth, Zigbee and Thread devices, joined from the Pi's Bluetooth chip, the C5's 802.15.4 radio and raw samples. |
+| Unknown signals | Signals nothing can name are recorded and examined by themselves, and can become learned classifiers ([docs/unknown-signals.md](docs/unknown-signals.md)). |
+| Listening and pictures | With an RTL-SDR: AM, FM and SSB audio in the browser or on the Pi's speaker; HF weather fax and SSTV decoded to pictures; a recording schedule; Meteor-M weather-satellite passes predicted and recorded (pictures via SatDump if installed). With an ESP32-C5: a still picture from analog video, and [a soundbar's wireless speaker link](docs/soundbar-link.md) as sound. |
 | Police & Fire | With an RTL-SDR: agencies near a ZIP code or town from FCC licences (US; elsewhere by hand or CSV), ranges made for you, and a follow mode that plays or logs whichever channel is talking, with CTCSS tones. Analog and P25 are played; DMR and encrypted calls are logged with talkgroup and radio number. The location stays on the Pi. See [docs/channel-list.md](docs/channel-list.md). |
 | Walkie-talkies | With an RTL-SDR: scan FRS/GMRS, MURS and business handheld channels, stop on whoever talks, record each conversation, and read its privacy code (CTCSS or DCS). Listen or scan by channel and code. |
-| I/Q capture | Select a range and choose *Capture I/Q*: bursts are measured, classified and decoded, and the samples are saved as SigMF. |
+| I/Q capture | Select a range and choose *Capture I/Q*: bursts are measured, classified and decoded, and the samples are saved as SigMF. An ESP32-C5 can also record for seconds without gaps, over USB or faster [over SPI](docs/esp32-spi.md). |
+| Scan time | Give each job of a receiver a share of its time from the page, or leave it automatic. |
 | History | SQLite with 14-day retention. Waterfall scrolls back through history, event tags, Pi Wi-Fi link tracking, "quiet Pi radio" mode. |
 | Hardware | Status chips, per-receiver settings, flashing new ESP32 boards from the web page, receiver on/off, USB power-cycle recovery. |
 
@@ -115,13 +133,14 @@ The server runs two ways:
 | --- | --- |
 | Overview | `get_status`, `get_band_overview` (a summary per band), `list_bands`, `get_hardware` (each receiver's state, frequency range, settings and actions) |
 | What's on the air | `whats_on_the_air`, `detection_timeline`, `get_spectrum`, `get_channel_metrics` |
-| Networks and devices | `list_wifi_networks` (yours vs neighbours'), `list_zigbee_networks`, `list_bluetooth_devices`, `get_decoded_packets` (802.11, BLE, 802.15.4, DECT, rtl_433 sensors), `get_pi_wifi_link` |
-| Signal forensics | `set_scan_mode` (focus on a range), `capture_iq`, `list_iq_captures`, `get_iq_capture`, `demodulate` (pulses, symbols and bits), `get_iq_samples` (raw I/Q) |
+| Networks and devices | `list_wifi_networks` (yours vs neighbours'), `list_zigbee_networks`, `list_bluetooth_devices`, `list_decoded` (everything decoded, by kind), `get_decoded_packets` (802.11, BLE, 802.15.4, DECT, rtl_433 sensors), `get_pi_wifi_link` |
+| Signal forensics | `get_scan_mode`, `set_scan_mode` (focus on a range), `capture_iq`, `list_iq_captures`, `get_iq_capture`, `demodulate` (pulses, symbols and bits), `get_iq_samples` (raw I/Q) |
 | Unknown signals | `list_unknown_signals`, `get_unknown_signal`, `get_iq_picture`, `capture_unknown_signal`, `resolve_unknown_signal`; `list_classifiers`, `test_classifier`, `save_classifier`, `delete_classifier` |
-| Listening and pictures | `list_media`, `play_on_pi_speaker`, `stop_audio`, `list_pictures`, `get_picture`, `list_recordings`, `schedule_recording`, `delete_recording` |
+| Listening and pictures | `list_media`, `play_on_pi_speaker`, `stop_audio`, `read_radio_stations`, `get_video_still`, `list_pictures`, `get_picture`, `list_recordings`, `schedule_recording`, `delete_recording` |
 | Police & Fire | `find_safety_agencies`, `watch_safety_agency`, `list_safety_channels`, `follow_safety_channels` |
+| Walkie-talkies | `list_walkie_talkies`, `scan_walkie_talkies` |
 | Notes | `list_events`, `add_event`, `delete_event` |
-| Control | `configure_receiver`, `set_scan_time`, `assign_band`, `add_scan_range` / `delete_scan_range` (your own bands), `hardware_action`, `quiet_pi_radio`, `label_network` |
+| Control | `configure_receiver`, `get_scan_time`, `set_scan_time`, `assign_band`, `add_scan_range` / `delete_scan_range` (your own bands), `hardware_action`, `quiet_pi_radio`, `label_network` |
 
 Tools that change something are marked that way in their metadata, so clients can ask you before running them.
 Flashing firmware also needs an explicit `confirm`. The full list is in [docs/mcp.md](docs/mcp.md).
@@ -343,7 +362,7 @@ The full tool reference, transport details and security notes are in [docs/mcp.m
 | Document | Contents |
 | --- | --- |
 | [docs/install.md](docs/install.md) | Building a Pi from scratch, system configuration, services, deploying changes |
-| [docs/user-guide.md](docs/user-guide.md) | Using the web page and touchscreen: bands, antennas, history, events, I/Q capture, settings |
+| [docs/user-guide.md](docs/user-guide.md) | Using the web page and touchscreen: bands, antennas, history, listening, aircraft, walkie-talkies, pictures, I/Q capture, scan time, settings |
 | [docs/hardware.md](docs/hardware.md) | Shopping list, receivers (ESP-SDR, RTL-SDR), power, USB quirks, recovery |
 | [docs/esp32-spi.md](docs/esp32-spi.md) | Wiring one or two ESP32 boards to the Pi over SPI, for faster recordings |
 | [docs/plugins.md](docs/plugins.md) | Receiver plugins: how hardware is discovered and managed, the interface, writing your own |
@@ -353,8 +372,10 @@ The full tool reference, transport details and security notes are in [docs/mcp.m
 | [docs/architecture.md](docs/architecture.md) | Processes, file map, data flow, database tables, configuration keys, environment variables |
 | [docs/identification.md](docs/identification.md) | Classifier, packet decoders, modem layer (Wi-Fi + 802.15.4 surveys), dBm calibration, I/Q analysis, confidence tiers |
 | [docs/mcp.md](docs/mcp.md) | AI assistants: the MCP server (Claude Desktop, Claude Code), its tools, security |
+| [docs/decoded.md](docs/decoded.md) | Decoded data: how it is stored and shown, Bluetooth and Zigbee, cars |
 | [docs/lightning.md](docs/lightning.md) | Lightning: how flashes are recognised, what one dongle can and can't tell |
 | [docs/digital-voice.md](docs/digital-voice.md) | P25 and DMR: what is decoded, what isn't and why, trunked systems, adding a system |
+| [docs/soundbar-link.md](docs/soundbar-link.md) | A soundbar's wireless speaker link: how it works and how it is played |
 | [docs/unknown-signals.md](docs/unknown-signals.md) | Signals the scanner can't name: automatic captures, working them out with an AI, learned classifiers |
 | [docs/api.md](docs/api.md) | HTTP API reference |
 | [docs/channel-list.md](docs/channel-list.md) | The US police, fire and EMS channel list: source, contents, limits |
@@ -362,7 +383,7 @@ The full tool reference, transport details and security notes are in [docs/mcp.m
 | [docs/development.md](docs/development.md) | Branches, releases, CI, tests, running the page without a Pi, screenshots |
 | [docs/code-review.md](docs/code-review.md) | Code review log |
 | [CHANGELOG.md](CHANGELOG.md) | Dated summary of changes |
-| [docs/history.md](docs/history.md) | The original build log, kept verbatim |
+| [docs/history.md](docs/history.md) | The original build log |
 
 Firmware source lives in the ESP-SDR fork: github.com/karlg100/esp-sdr. The branches are:
 - `air-scanner-modem`: what the C5 runs.

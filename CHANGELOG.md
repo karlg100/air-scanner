@@ -21,6 +21,13 @@ The full narrative, with measurements and dead ends, is in [docs/history.md](doc
   - SatDump's working files, hundreds of MB for each satellite pass, are removed once the pictures are in the gallery.
   - **Listen live** on sensors could hang when its decoder had failed. Aircraft heard while the database was busy could be lost.
   - The Bluetooth and Zigbee groups you open or close stay that way after a reload. An AirPcap adapter shows in the hardware list again. The channel list no longer calls wide NXDN channels P25.
+- **Nothing is tied to one place or home any more.**
+  - The weather fax page suggests the station nearest to the scanner's location, out of eight around the world, and asks for a location when it has none. Before, it always named Boston.
+  - The FM band and its channel spacing follow the location too. `AIRSCAN_RADIO_REGION` overrides that.
+  - The touchscreen labels every 5 GHz channel, not three particular ones.
+  - Examples, tests and documentation use made-up names and addresses.
+- **Every screenshot is new, and the documentation covers every page and feature,** including Decoded, radio stations, cars, Walkies, Pictures and Scan time ([docs/user-guide.md](docs/user-guide.md)).
+- **The band's name is no longer cut off on phones.**
 - **Install or update with one command:** `curl -fsSL https://raw.githubusercontent.com/karlg100/air-scanner/main/install.sh | bash`.
   An update keeps settings, history and recordings, and puts the old version back if the new one doesn't run. `~/air-scanner/install.sh` can also roll back,
   show the version and uninstall ([docs/install.md](docs/install.md)).

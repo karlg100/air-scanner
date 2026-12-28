@@ -85,6 +85,13 @@ and raw captures follow the last one), one listener's turn, or one of the receiv
 | `receivers/rtl433.py` | The rtl_433 listener: streams I/Q as cu8 into `rtl_433 -F json`, stores the decodes. |
 | `receivers/radio.py`, `rds.py` | Radio stations: records parts of the FM band, decodes RDS, runs nrsc5 for HD Radio. |
 | `receivers/lightning.py` | The lightning listener: broadband impulses at 53 MHz, and which clusters of them are a flash ([lightning.md](lightning.md)). |
+| `receivers/datarx.py`, `datamodes/` | Data signals the scanner decodes itself, one file per system: ACARS, AIS, APRS, LoRa, pagers, SAME alerts, weather balloons. |
+| `receivers/fmlist.py` | US FM stations per channel from the FCC, to check call signs. |
+| `spilink.py` | Recordings from an ESP32 over SPI ([esp32-spi.md](esp32-spi.md)). |
+| `audio.py`, `media.py` | I/Q to sound (AM, FM, SSB), and what a signal at a frequency can be played or decoded as. |
+| `follow.py`, `channels.py`, `walkies.py` | Follow mode, which stays on whichever channel talks; the police and fire channels near you; walkie-talkie channels and conversations. |
+| `imaging.py`, `recorder.py`, `satpass.py` | Weather fax and SSTV pictures; the recording schedule and its presets; weather-satellite passes. |
+| `apitokens.py` | Tokens for the MCP endpoint. |
 | `mcp_server.py` | MCP server for AI assistants: tools over the web API; stdio, and Streamable HTTP at `/mcp` in web.py. See [mcp.md](mcp.md). |
 | `netlabels.py` | Which networks are yours: groups BSSIDs into APs (vendor-neutral), works out ownership from the Pi's own link, applies your labels. |
 | `rawjobs.py` | Raw-capture schedule per band and the analysis run in the decoder process (plus plugin decoders). |
@@ -123,6 +130,8 @@ and raw captures follow the last one), one listener's turn, or one of the receiv
 | `ui/decoded.js` | The Decoded page, and the same cards in the side panel. |
 | `ui/bands.js`, `ui/antenna.js` | The band dialog with its frequency map, and the antenna dialog. `ui/antmodel.js` is the antenna estimate, the same as `antennas.py`. |
 | `ui/hardware.js`, `ui/listen.js`, `ui/pages.js`, `ui/start.js` | Receivers and alerts; the player; Police & Fire, Media and Pictures; start-up, channel chips, keys and refresh times. |
+| `ui/walkies.js`, `ui/time.js`, `ui/cars.js`, `ui/nearby.js` | The Walkies page, the Scan time dialog, and the Decoded page's views of cars and of devices nearby. |
+| `screenctl.py` | The touchscreen's framebuffer and backlight, and when it last redrew. |
 | `tft.py` | PiTFT UI: pygame drawn offscreen, written to `/dev/fb1` as RGB565, touch through evdev. |
 | `ble_scan.py` | Passive BLE scanner over raw HCI (CAP_NET_RAW). Writes `ble_dev` and `ble_stats`. |
 | `espflash.py` | (used by the esp_sdr plugin and `scripts/flash.py`) identification (esptool) and ESP-SDR flashing (chunked for native USB). |
@@ -197,6 +206,15 @@ Everything time-stamped is pruned after `AIRSCAN_KEEP_DAYS` days.
 | `AIRSCAN_FW_DIR` | `./firmware` | espflash |
 | `AIRSCAN_API`, `AIRSCAN_FB`, `AIRSCAN_TFT_OUT`, `AIRSCAN_TFT_WAIT` | `http://127.0.0.1:8080`, fb1, –, 3 | tft. `AIRSCAN_TFT_OUT=png:/tmp/f` renders PNGs without hardware. |
 | `AIRSCAN_HCI` | 0 | ble_scan |
+| `AIRSCAN_HOSTS` | – | web: extra host names the page may be opened under, comma-separated |
+| `AIRSCAN_RADIO_REGION` | from the location | radio: `us` or `eu` FM band and channels |
+| `AIRSCAN_AUDIO_DEVICE`, `AIRSCAN_AUDIO_PORT` | headphone jack, 8091 | playing on the Pi; the local port sound goes to the web server on |
+| `AIRSCAN_RTL433`, `AIRSCAN_NRSC5`, `AIRSCAN_SATDUMP` | found on the PATH | other programs to use |
+| `AIRSCAN_METEOR_RATE`, `AIRSCAN_METEOR_PIPELINE`, `AIRSCAN_SATDUMP_MAX` | 250000, `meteor_m2-x_lrpt`, 8 | satellite recordings: sample rate, SatDump pipeline, most pictures kept per pass |
+| `AIRSCAN_IMAGES_KEEP_DAYS`, `AIRSCAN_BASEBAND_KEEP` | 90, 3 | how long pictures and how many raw recordings are kept |
+| `AIRSCAN_SPI`, `AIRSCAN_SPI_READY` | `/dev/spidev1.0`, 26 | SPI device and GPIO of the board's ready line |
+| `AIRSCAN_CHANNELS_URL`, `AIRSCAN_FMLIST_URL` | this project's `data` branch | where the US channel and FM station lists come from |
+| `AIRSCAN_TFT_BL_GPIO`, `AIRSCAN_REDRAWS`, `AIRSCAN_SYSFS_ROOT` | 18, `/dev/shm/airscan-redraws`, – | touchscreen: backlight pin, redraw times, fake tree for tests |
 
 ## Levels and frequency grid
 
