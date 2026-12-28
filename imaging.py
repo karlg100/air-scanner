@@ -9,7 +9,8 @@ take the phase step per sample.
   with the dial 1.9 kHz below the assigned frequency.
   SSTV: the VIS header names the mode (leader 1900 Hz, start bit 1200, 7 bits + parity at 30 ms: 1100 = 1, 1300 = 0),
   then lines in that mode's timing. Martin, Scottie, Robot 36 and PD modes. Each line is re-anchored on its 1200 Hz
-  sync, so a clock that's a little off doesn't slant the picture.
+  sync, so a clock that's a little off doesn't slant the picture. Without a header (it was missed, or lost in noise) the
+  mode is told by how often the syncs repeat, and the picture starts at the first line still in memory.
 
 Images grow line by line into PNG files (data/images/<id>.png with <id>.json beside it).
 """
@@ -48,16 +49,20 @@ def lum(f):
 
 
 # ---------------- PNG (no imaging library on the Pi) ----------------
-def write_png(path, rows, rgb=False):
-    """rows: uint8 array (h, w) or (h, w, 3). Written atomically (readers never see half a file)."""
+def png(rows, rgb=False):
+    """rows: uint8 array (h, w) or (h, w, 3). -> PNG bytes"""
     a = np.ascontiguousarray(rows, np.uint8)
     h, w = a.shape[:2]
     raw = b"".join(b"\x00" + a[i].tobytes() for i in range(h))
     chunk = lambda t, d: struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xffffffff)
-    png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2 if rgb else 0, 0, 0, 0)) + \
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2 if rgb else 0, 0, 0, 0)) + \
           chunk(b"IDAT", zlib.compress(raw, 6)) + chunk(b"IEND", b"")
+
+
+def write_png(path, rows, rgb=False):
+    """Written atomically (readers never see half a file)."""
     tmp = path + ".tmp"
-    with open(tmp, "wb") as f: f.write(png)
+    with open(tmp, "wb") as f: f.write(png(rows, rgb))
     os.replace(tmp, path)
 
 
@@ -84,6 +89,11 @@ class ImageSink:
         with open(tmp, "w") as f: json.dump(self.meta, f)
         os.replace(tmp, self.meta_path)
 
+    def drop(self):
+        for p in (self.path, self.meta_path):
+            try: os.remove(p)
+            except OSError: pass
+
     def done(self, state="done", **kw):
         self.meta.update(ended=time.time(), **kw); self.save(force=True, state=state)
 
@@ -107,6 +117,7 @@ class Wefax:
         self.folder, self.sid, self.mhz = folder, sid, mhz
         self.buf = np.zeros(0, np.float32); self.pos = 0.0           # pos: next line start within buf (fractional)
         self.state = "idle"; self.n = 0; self.img = None; self.phase_lines = []; self.offset = 0
+        self.toned = False                               # a start tone was heard at some point
         self.free_run = free_run; self.fax_like = 0.0; self.on_done = on_done
         self.spl = self.LINE_S * FS
         self.tone_t = 0.0; self.hist = np.zeros(0, np.float32); self.t = 0; self.hold = 0
@@ -120,6 +131,7 @@ class Wefax:
             start, stop = _tone_share(last, 300), _tone_share(last, 450)
             in_band = float(np.mean((last > 1400) & (last < 2400)))
             if start > 0.35 and self.state in ("idle", "image", "free"):
+                self.toned = True
                 if self.state != "idle": self._finish("done")
                 self.state = "start"; self.tone_t = time.time()
             elif self.state == "start" and start < 0.15:
@@ -155,17 +167,24 @@ class Wefax:
             row = np.roll(row, -self.offset)
             if self.state == "image" and not self.img.rows and np.mean(np.abs(row - self.prof)) < 30: continue   # more phasing
             self.img.add(row)
+            if self.state == "free" and len(self.img.rows) == 24 and not self._chart():      # a whistle or noise, not a chart
+                self.img.drop(); self.img = None; self.state = "idle"; self.hold = self.t + int(10 * FS); break
             if len(self.img.rows) >= 3000: self._finish("done"); self.state = "idle"
         k = int(self.pos)
         if k > 0: self.buf = self.buf[k:]; self.pos -= k
+
+    def _chart(self):
+        """Do the lines so far look like a drawing? One line of a chart is like the next; noise isn't, and a whistle has nothing on it."""
+        a = np.stack(self.img.rows).astype(np.float32)[:, :self.WIDTH // 9 * 9].reshape(len(self.img.rows), -1, 9).mean(2)
+        a -= a.mean(1, keepdims=True); sd = a.std(1)
+        if np.median(sd) < 8: return False
+        return float(np.median((a[1:] * a[:-1]).mean(1) / np.maximum(sd[1:] * sd[:-1], 1))) > 0.3
 
     def _finish(self, state):
         self.hold = self.t + int(8 * FS)                 # no free-running picture straight after one ends
         if self.img:
             if len(self.img.rows) < 10:                   # a scrap, not a chart
-                for p in (self.img.path, self.img.meta_path):
-                    try: os.remove(p)
-                    except OSError: pass
+                self.img.drop()
             else:
                 self.img.done(state)
                 if self.on_done: self.on_done(self.img.meta)
@@ -190,6 +209,10 @@ SSTV_MODES = {
 }
 
 
+JOIN_S = 12                            # seconds kept to recognise a picture without its header
+LOST = 10                              # lines without a sync that end such a picture
+
+
 def mode_line_ms(kind, t):
     if kind == "martin": s, p, c = t; return s + p + 3 * (c + p)
     if kind == "scottie": s, p, c = t; return 3 * (c + p) + s
@@ -208,12 +231,15 @@ class SSTV:
     def __init__(self, folder, sid, mhz, on_done=None):
         self.folder, self.sid, self.mhz, self.on_done = folder, sid, mhz, on_done
         self.buf = np.zeros(0, np.float32); self.base = 0       # buf[0] is absolute sample `base`
-        self.state = "vis"; self.n = 0; self.img = None; self.mode = None
+        self.state = "vis"; self.n = 0; self.img = None; self.mode = None; self.seen = 0; self.made = 0
         self.t_line = 0.0; self.line = 0; self.chroma = {}
+        self.joined = False; self.miss = 0; self.looked = 0      # joined: begun without a header
 
     def feed(self, f):
         self.buf = np.concatenate([self.buf, f])
         if self.state == "vis": self._vis()
+        if self.state == "vis" and self.base + len(self.buf) - self.looked > 2 * FS:
+            self.looked = self.base + len(self.buf); self._join()
         if self.state == "image": self._lines()
 
     # VIS: 10 ms bins. leader >= 150 ms at 1900, start bit >= 20 ms at 1200, then 8 bits of 30 ms and a stop bit.
@@ -223,7 +249,7 @@ class SSTV:
         if nb < 60: return
         m = self.buf[:nb * b].reshape(nb, b).mean(1)
         lead = np.abs(m - 1900) < 70; low = np.abs(m - 1200) < 80
-        i = 16
+        i = max(16, (self.seen - self.base) // b - 60)           # what was searched before needn't be again
         while i < nb - 1:
             if low[i] and low[i + 1] and lead[i - 16:i - 1].all():
                 t0 = i * b                                       # start bit begins (to within a bin)
@@ -246,15 +272,35 @@ class SSTV:
                 i += 3
                 continue
             i += 1
-        keep = int(FS * 0.6)                                     # keep enough to see a header that's arriving
+        keep = int(FS * JOIN_S)                                  # enough to see a header that's arriving, and to tell the mode without one
+        self.seen = self.base + len(self.buf)
         if len(self.buf) > keep:
             drop = len(self.buf) - keep; self.buf = self.buf[drop:]; self.base += drop
 
-    def _start(self, code, at):
+    def _join(self):
+        """No header: look for syncs that repeat at one mode's line time."""
+        if len(self.buf) < 5 * FS: return
+        low = np.concatenate([[0], np.cumsum(self.buf < 1350)]).astype(np.float32); best = None
+        for code, (_n, _w, _h, kind, t) in SSTV_MODES.items():
+            L = mode_line_ms(kind, t) / 1000 * FS; d = int(t[0] / 1000 * FS); n = int((len(self.buf) - 3 * d) // L)
+            if n < 6: continue
+            at = np.round(np.arange(n)[:, None] * L + np.arange(int(L))[None, :]).astype(int) + d
+            share = lambda k: ((low[at + k + d] - low[at + k]) / d)                    # how much of a sync's length is at sync tone
+            on = share(0); m = on.mean(0); j = int(np.argmax(m)); hit = int((on[:, j] > 0.7).sum())
+            around = max(share(-d)[:, j].mean(), share(d)[:, j].mean())
+            if hit < max(5, 0.6 * n) or m[j] < 0.65 or around > 0.35: continue
+            if best is None or m[j] > best[0]: best = (float(m[j]), code, j + d, L)
+        if not best: return
+        _q, code, p, L = best; kind, t = SSTV_MODES[code][3:]
+        if kind == "scottie": p -= (2 * t[1] + 2 * t[2]) / 1000 * FS          # its sync is inside the line, before red
+        while p < 0: p += L
+        self._start(code, int(p), joined=True)
+
+    def _start(self, code, at, joined=False):
         name, w, h, kind, t = SSTV_MODES[code]
-        self.mode = (name, w, h, kind, t); self.n += 1; self.line = 0; self.chroma = {}
+        self.mode = (name, w, h, kind, t); self.n += 1; self.line = 0; self.chroma = {}; self.joined = joined; self.miss = 0
         self.L = mode_line_ms(kind, t) / 1000 * FS
-        self.img = ImageSink(self.folder, self.sid, self.n, "sstv", "SSTV", self.mhz, w, rgb=True, extra=dict(mode=name, height=h))
+        self.img = ImageSink(self.folder, self.sid, self.n, "sstv", "SSTV", self.mhz, w, rgb=True, extra=dict(mode=name, height=h, **(dict(joined=True) if joined else {})))
         self.buf = self.buf[at:]; self.base += at
         # Scottie starts with a sync before the first line's green; everyone else with the line's own sync
         self.t_line = 0.0
@@ -283,6 +329,7 @@ class SSTV:
             if kind in ("martin", "robot36", "pd"):
                 s = self._sync_at(self.t_line - FS * 0.004, self.t_line + FS * 0.006 + t[0] / 1000 * FS, t[0] / 1000 * FS)
                 if s is not None: self.t_line = float(s)
+                self.miss = 0 if s is not None else self.miss + 1
             if kind == "martin":
                 sy, p, c = t
                 g = self._scan(sy + p, c, w); b = self._scan(sy + 2 * p + c, c, w); r = self._scan(sy + 3 * p + 2 * c, c, w)
@@ -291,12 +338,16 @@ class SSTV:
                 sy, p, c = t
                 s = self._sync_at(self.t_line + (2 * p + 2 * c - 3) / 1000 * FS, self.t_line + (2 * p + 2 * c + sy + 3) / 1000 * FS, sy / 1000 * FS)
                 if s is not None: self.t_line = float(s) - (2 * p + 2 * c) / 1000 * FS
+                self.miss = 0 if s is not None else self.miss + 1
                 g = self._scan(p, c, w); b = self._scan(2 * p + c, c, w); r = self._scan(2 * p + 2 * c + sy + p, c, w)
                 self.img.add(np.stack([r, g, b], -1).astype(np.uint8))
             elif kind == "robot36":
                 sy, p, ys, sep, p2, cs = t
                 y = self._scan(sy + p, ys, w); c = self._scan(sy + p + ys + sep + p2, cs, w)
-                self.chroma["v" if self.line % 2 == 0 else "u"] = c
+                even = self.line % 2 == 0
+                if self.joined:                                  # the tone between the scans says which color comes: 1500 Hz red, 2300 Hz blue
+                    a = self.t_line + (sy + p + ys) / 1000 * FS; even = np.median(self.buf[max(0, int(a)):int(a + sep / 1000 * FS)]) < 1900
+                self.chroma["v" if even else "u"] = c
                 u = self.chroma.get("u", np.full(w, 128.0)); v = self.chroma.get("v", np.full(w, 128.0))
                 self.img.add(yuv(y, u, v))
             else:   # pd: Y(even), R-Y, B-Y, Y(odd)
@@ -306,15 +357,20 @@ class SSTV:
                 self.img.add(yuv(y1, u, v)); self.img.add(yuv(y2, u, v))
             self.line += rows_per
             self.t_line += self.L
-            k = int(self.t_line - FS * 0.02)
+            if self.joined and self.miss >= LOST:                # nobody said where the picture ends: it's where the syncs stop
+                self.t_line -= self.miss * self.L; del self.img.rows[-self.miss * rows_per:]
+                k = max(0, int(self.t_line - FS)); self.buf = self.buf[k:]; self.base += k; self.seen = self.base     # the next header may be in there
+                self._finish("partial"); return
+            k = int(self.t_line - FS * 0.02 - (self.miss * self.L + FS if self.joined else 0))
             if k > 0: self.buf = self.buf[k:]; self.base += k; self.t_line -= k
         self._finish("done")
 
     def _finish(self, state):
-        if self.img:
-            self.img.done(state)
+        if self.img and self.joined and len(self.img.rows) < 16: self.img.drop()          # a scrap
+        elif self.img:
+            self.img.done(state); self.made += 1
             if self.on_done: self.on_done(self.img.meta)
-        self.img = None; self.state = "vis"
+        self.img = None; self.state = "vis"; self.looked = self.base + len(self.buf)
 
     def close(self):
         if self.img: self._finish("partial")
@@ -323,13 +379,14 @@ class SSTV:
 class Decoder:
     """What a listening session runs on its audio: 'wefax', 'sstv' or 'auto' (both). Audio in, pictures out."""
     def __init__(self, which, folder, sid, mhz, on_done=None):
-        self.tf = ToneFreq()
+        self.tf = ToneFreq(); self.tonal = 0.0          # share of the last seconds spent on picture tones: noise and speech wander off them, a closed squelch is silent
         self.parts = []
         if which in ("wefax", "auto"): self.parts.append(Wefax(folder, sid, mhz, free_run=which == "wefax", on_done=on_done))
         if which in ("sstv", "auto"): self.parts.append(SSTV(folder, sid, mhz, on_done=on_done))
 
     def feed(self, pcm):
-        f, _lvl = self.tf(pcm)
+        f, lvl = self.tf(pcm)
+        if len(f): k = min(1.0, len(f) / FS / 2); self.tonal += k * (float(np.mean((f > 1100) & (f < 2400) & (lvl > 0.003))) - self.tonal)
         for p in self.parts: p.feed(f)
 
     def status(self):
@@ -337,8 +394,11 @@ class Decoder:
         for p in self.parts:
             img = getattr(p, "img", None)
             out.append(dict(decoder=type(p).__name__.lower(), state=p.state, image=img.id if img else None,
-                            lines=len(img.rows) if img else 0, mode=(p.mode[0] if isinstance(p, SSTV) and p.mode and img else None)))
+                            tones=self.tonal > 0.9, lines=len(img.rows) if img else 0, mode=(p.mode[0] if isinstance(p, SSTV) and p.mode and img else None)))
         return out
+
+    toned = property(lambda self: any(getattr(p, "toned", False) for p in self.parts))          # a fax start tone was heard
+    began = property(lambda self: any(isinstance(p, SSTV) and p.n > 0 for p in self.parts))     # an SSTV header was read
 
     def close(self):
         for p in self.parts: p.close()

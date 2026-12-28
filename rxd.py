@@ -17,13 +17,14 @@ data older than AIRSCAN_KEEP_DAYS, and power-cycling USB for a receiver that dro
 working: a Pi 3's USB sockets share one power switch).
 """
 import os, sqlite3, sys, time, json, signal, logging, subprocess, threading
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")       # before numpy: four cores at once were no faster, used 2.5 times the CPU, and made a weak power supply dip
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path: sys.path.insert(0, HERE)
 
 import bands as BD
 import receivers
-from receivers.base import Job
+from receivers.base import Job, COMMON_SETTINGS
 from receivers import usbutil
 from scanner import open_db, meta_get, meta_set
 
@@ -55,7 +56,7 @@ class Supervisor:
         self.worker_cmd = worker_cmd or [PY, "-u", os.path.join(HERE, "scanner.py")]
         self._link = {"t": 0, "key": None}
         self._prune = time.monotonic() - 3600 + 300          # first pass 5 min after start, then hourly
-        self._migrate()
+        self._migrate(); self._interrupted()
         import recorder
         self.rec = recorder.Recorder(self.db, meta_get, meta_set)
 
@@ -63,6 +64,12 @@ class Supervisor:
         ig = meta_get(self.db, "esp_ignored")
         if ig and not meta_get(self.db, "rx_ignored"):
             meta_set(self.db, "rx_ignored", [f"esp_sdr:{k}" for k in ig])
+
+    def _interrupted(self):
+        """A hardware job that was running when the supervisor last stopped didn't finish: say so, or the page shows it as running for good."""
+        j = meta_get(self.db, "rx_job"); why = "interrupted: the scanner restarted meanwhile"
+        if j and j.get("state") == "running": meta_set(self.db, "rx_job", dict(j, state="error", msg=why, finished=time.time()))
+        self.db.execute("UPDATE rx_cmd SET state = 'error', result = ?, done_ts = ? WHERE state = 'running'", (json.dumps(why), time.time())); self.db.commit()
 
     # ---- ids ----
     def assign_ids(self, cands):
@@ -112,7 +119,8 @@ class Supervisor:
         new = [rid for rid in ids.values() if rid not in seen and rid in BD.RECEIVERS]
         if not new: return
         m = dict(self.db.execute("SELECT key, value FROM meta"))
-        a = BD.read_assign(m)
+        BD.load_receivers(m)                                  # custom ranges too: read_assign leaves out bands it doesn't know,
+        a = BD.read_assign(m)                                 # and writing that back would stop their sweeps
         for rid in new:
             got = [b for b in BD.BAND_ORDER if a.get(b) is None and BD.support(rid, b) == "yes" and BD.BANDS[b].get("auto", True)]
             for b in got: a[b] = rid
@@ -206,7 +214,7 @@ class Supervisor:
             except Exception: acts = []
             devs.append(dict(uid=c.uid, id=rid, driver=c.driver, title=drv.title, cand=c.to_json(), running=run,
                              pid=w["proc"].pid if run else None, restarts=(w or {}).get("restarts", 0),
-                             last_exit=(w or {}).get("last_exit"), settings=drv.settings(c) if rid else [],
+                             last_exit=(w or {}).get("last_exit"), settings=drv.settings(c) + COMMON_SETTINGS if rid else [],
                              actions=acts, firmware=fw, ignored=c.uid in ignored, locked=c.uid in self.locked))
         gone = [dict(id=rid, uid=uid, missing_since=self.missing.get(rid), running=self.running(rid))
                 for uid, rid in ids.items() if uid not in self.cands]
@@ -224,6 +232,7 @@ class Supervisor:
             R = self.recover.setdefault(rid, dict(tries=0, ts=0, held=False))
             now = time.time()
             if R["tries"] >= AUTO_RECOVER_MAX or now - since < AUTO_RECOVER_AFTER or now - R["ts"] < AUTO_RECOVER_EVERY: continue
+            if self.busy(): continue                          # flashing: cutting the power now could ruin the board
             if self.other_working(rid):
                 if not R["held"]:
                     log.warning("%s missing, but not power-cycling USB: another receiver is working on the same (ganged) USB power", rid)
@@ -241,6 +250,7 @@ class Supervisor:
             if other == rid: continue
             st = meta_get(self.db, BD.meta_keys(other)[0], {}) or {}
             if st.get("state") == "ok" and time.time() - (st.get("last_ok") or 0) < 120: return True
+            if st.get("state") == "listening" and self.running(other): return True         # for hours, maybe, without a sweep
         return False
 
     # ---- hardware jobs from the web page / touchscreen ----
@@ -249,11 +259,12 @@ class Supervisor:
             try: args = json.loads(args or "{}")
             except Exception: args = {}
             try:
-                res = self.command(target, action, args)
+                res = self.command(target, action, args, cid)
                 state = "running" if res == "started" else "done"
             except Exception as e:
                 res, state = str(e), "error"
-            self.db.execute("UPDATE rx_cmd SET state = ?, result = ?, done_ts = ? WHERE id = ?",
+            # a short job may have finished and written its own result by now: leave that
+            self.db.execute("UPDATE rx_cmd SET state = ?, result = ?, done_ts = ? WHERE id = ? AND state = 'queued'",
                             (state, json.dumps(res), None if state == "running" else time.time(), cid))
             self.db.commit()
 
@@ -264,9 +275,13 @@ class Supervisor:
         uid = next((u for u, i in ids.items() if i == target), None)
         return target, uid, self.cands.get(uid) if uid else None
 
-    def command(self, target, action, args):
+    def busy(self):
+        return bool(self.job and self.job.state == "running")
+
+    def command(self, target, action, args, cid=None):
         rid, uid, c = self._resolve(target)
         if action == "power_cycle":
+            if self.busy(): raise ValueError("busy with another hardware job; try again in a moment")
             ok, msg = usbutil.hub_power_cycle(); return dict(ok=ok, msg=msg)
         if action == "restart":
             if not rid: raise ValueError("not a receiver")
@@ -278,17 +293,16 @@ class Supervisor:
             (ig.add if action == "ignore" else ig.discard)(uid or target)
             meta_set(self.db, "rx_ignored", sorted(ig)); return dict(ok=True)
         if c is None: raise ValueError("device not found (unplugged?)")
-        if self.job and self.job.state == "running": raise ValueError("busy with another hardware job; try again in a moment")
-        drv = self.drivers[c.driver]
-        threading.Thread(target=self._job, args=(drv, rid, c, action, args), daemon=True).start()
+        if self.busy() or c.uid in self.locked: raise ValueError("busy with another hardware job; try again in a moment")
+        drv = self.drivers[c.driver]; db = open_db(check_same_thread=False)       # the job thread's own connection
+        job = Job(lambda j: meta_set(db, "rx_job", dict(j.to_json(), uid=c.uid, id=rid, action=action, started=j.started, finished=j.finished)))
+        job.started, job.finished = time.time(), None
+        self.job = job; self.locked.add(c.uid)           # before the thread starts: no second job, and no new worker for it, from here on
+        threading.Thread(target=self._job, args=(drv, rid, c, action, args, job, db, cid), daemon=True).start()
         return "started"
 
-    def _job(self, drv, rid, c, action, args):
-        def sink(j):
-            meta_set(self.dbj, "rx_job", dict(j.to_json(), uid=c.uid, id=rid, action=action, started=j.started))
-        self.dbj = open_db()                             # this thread's own connection
-        job = self.job = Job(sink); job.started = time.time()
-        self.locked.add(c.uid)
+    def _job(self, drv, rid, c, action, args, job, db, cid):
+        state = "done"                                   # job.state stays "running" until everything here is finished
         try:
             if rid and self.running(rid):                 # the job needs the device to itself
                 job.update(msg="Stopping the scanner for this receiver…"); self.stop_worker(rid)
@@ -297,26 +311,25 @@ class Supervisor:
             elif action == "reset": job.update(msg=drv.reset(c, job, hard=False))
             elif action == "hard_reset": job.update(msg=drv.reset(c, job, hard=True))
             else: drv.action(c, action, job, args)
-            job.state = "done"
-            self.event(f"{c.label}: {action} done" + (f" · {job.msg}" if job.msg else ""))
+            self.event(f"{c.label}: {action} done" + (f" · {job.msg}" if job.msg else ""), db)
         except Exception as e:
-            job.state = "error"; job.msg = str(e)
+            state = "error"; job.msg = str(e)
             log.warning("%s %s failed: %s", c.uid, action, e)
         finally:
-            job.finished = time.time(); sink(job)
-            self.locked.discard(c.uid)
             if rid in self.workers: self.workers[rid]["backoff_until"] = 0
+            job.finished = time.time(); job.state = state
+            self.locked.discard(c.uid)
             try:
-                self.dbj.execute("UPDATE rx_cmd SET state = ?, result = ?, done_ts = ? WHERE id = (SELECT max(id) FROM rx_cmd WHERE target IN (?, ?) AND action = ?)",
-                                 (job.state, json.dumps(job.msg), time.time(), c.uid, rid or "", action)); self.dbj.commit()
-                self.dbj.close()
-            except Exception:
-                pass
+                job._sink(job)
+                if cid is not None: db.execute("UPDATE rx_cmd SET state = ?, result = ?, done_ts = ? WHERE id = ?", (state, json.dumps(job.msg), time.time(), cid)); db.commit()
+            except Exception: log.exception("the result of %s %s", c.uid, action)
+            finally: db.close()
 
     # ---- host duties ----
-    def event(self, text):
-        try:
-            self.db.execute("INSERT INTO events (ts, text, created, source) VALUES (?,?,?,?)", (time.time(), text, time.time(), "system")); self.db.commit()
+    def event(self, text, db=None):
+        """db: the connection of the thread that calls this, when it isn't the main one."""
+        db = db or self.db
+        try: db.execute("INSERT INTO events (ts, text, created, source) VALUES (?,?,?,?)", (time.time(), text, time.time(), "system")); db.commit()
         except Exception:
             pass
 
@@ -362,7 +375,10 @@ class Supervisor:
                 time.sleep(0.05)
         self.db.execute("DELETE FROM rx_cmd WHERE ts < ?", (time.time() - 86400,))
         self.db.commit()
-        from scanner import IMG_DIR                       # pictures: kept longer than the scan data
+        import unknowns
+        from scanner import IMG_DIR, IQ_DIR
+        unknowns.prune(self.db, IQ_DIR, cut)
+        # pictures: kept longer than the scan data
         cut_img = time.time() - float(os.environ.get("AIRSCAN_IMAGES_KEEP_DAYS", "90")) * 86400
         try:
             for f in os.listdir(IMG_DIR):

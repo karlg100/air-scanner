@@ -1,18 +1,23 @@
 #!/usr/bin/env python3
 """air-scanner web UI: serves index.html and JSON from the capture database."""
-import os, json, time, base64, sqlite3, subprocess, threading, re
+import collections, os, json, time, base64, sqlite3, subprocess, threading, re
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 import numpy as np
 import classify as clf
+import aircraft
 import antennas
 import channels
+import unknowns
+from recorder import new_id
+import decoded, nearby, cars, timeshare, walkies
 
 DB_PATH = os.environ.get("AIRSCAN_DB", os.path.expanduser("~/air-scanner/data/airscan.db"))
 HERE = os.path.dirname(os.path.abspath(__file__))
 PORT = int(os.environ.get("AIRSCAN_HTTP_PORT", "8080"))
 
-RADIO = os.path.join(os.path.dirname(os.path.abspath(__file__)), "radio.sh")
+RADIO = "/usr/local/lib/air-scanner/radio.sh"          # root's copy (scripts/install.sh): sudo allows this one
+if not os.path.exists(RADIO): RADIO = os.path.join(os.path.dirname(os.path.abspath(__file__)), "radio.sh")
 
 def win_of(q, default_s, min_s=60, max_s=14 * 86400):
     now = time.time()
@@ -25,10 +30,12 @@ def win_of(q, default_s, min_s=60, max_s=14 * 86400):
     secs = min(max(float(q.get("seconds", default_s)), min_s), max_s)
     return now - secs, now
 
-def db_rw():
+def db_rw(change=False):
+    """change: for reading something and writing it back changed. Nobody else can write in between, until commit() or close()."""
     c = sqlite3.connect(DB_PATH, timeout=10)
     c.execute("CREATE TABLE IF NOT EXISTS quiet (start REAL PRIMARY KEY, end REAL)")
     c.execute("CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL, text TEXT, created REAL, source TEXT)")
+    if change: c.execute("BEGIN IMMEDIATE")
     return c
 
 # ---- user event tags ("powered down the HDMI wireless adapter") shown on every chart ----
@@ -148,6 +155,31 @@ def scan_set(q):
         c.close()
     return cfg
 
+def classify_context(m, band):
+    """What the classifiers can use beyond the sweeps: the country (from the position set for channels or satellite
+    passes), the crystals of the receiver that made the sweeps and of the boards beside it, and the channels picked."""
+    import classifiers
+    region = None
+    for k in ("chan_loc", "station"):
+        try: p = json.loads(m.get(k) or "null") or {}
+        except ValueError: p = {}
+        region = region or classifiers.region_of(p.get("lat"), p.get("lon"))
+    _load_rx(m)
+    own = BD.read_assign(m).get(band); R = BD.RECEIVERS
+    xt = [R[own].get("xtal")] if own in R else []
+    if own in R and R[own].get("spectrum") != "onboard":            # the ESP boards' own logic handles their spurs
+        xt += [x for x in dict.fromkeys(r.get("xtal") for r in R.values()) if x and x not in xt]
+    else: xt = []
+    try:
+        c = db_rw()
+        try: names = [(r["mhz"], f"{r['agency']} {r['mhz']:.4f} MHz") for r in channels.selected(c)]
+        finally: c.close()
+    except Exception: names = []
+    try: learned = _unknown_db(unknowns.rules)
+    except Exception: learned = []
+    return dict(region=region, xtals=xt, names=names, learned=learned)
+
+
 _CLS_CACHE = {}
 def classify_band(band, seconds):
     key = (band, int(seconds))
@@ -179,7 +211,7 @@ def classify_band(band, seconds):
         if band == "wifi5":
             try: aps = ap_channels_from_survey() or None
             except Exception: aps = None
-        res = clf.classify(M, X, f_lo, step, ts, band, aps=aps)
+        res = clf.classify(M, X, f_lo, step, ts, band, aps=aps, **classify_context(m, band))
         res.update(band=band, t0=float(ts[0]), t1=float(ts[-1]))
         if band == "wifi":
             try: res["detections"] = cross_check(res["detections"], res["t0"], res["t1"])
@@ -190,6 +222,7 @@ def classify_band(band, seconds):
         if band not in BUILTIN_BANDS and band != "focus":
             try: res["detections"] = cross_check_decoded(res["detections"], band, res["t0"], res["t1"])
             except Exception: pass
+        annotate_cases(res["detections"])
         if band in ("wifi", "wifi5"):
             try: res["detections"] = cross_check_radio(res["detections"], band, res["t0"], res["t1"])
             except Exception: pass
@@ -198,47 +231,64 @@ def classify_band(band, seconds):
     return res
 
 # ---- listeners (rtl_433 and the like): what they decoded, and which detections that confirms ----
-_DEC_KEYS = (("temperature_C", "{:.1f} °C"), ("temperature_F", "{:.1f} °F"), ("humidity", "{:.0f} %"), ("pressure_kPa", "{:.1f} kPa"),
-             ("pressure_PSI", "{:.1f} psi"), ("wind_avg_km_h", "wind {:.1f} km/h"), ("rain_mm", "rain {:.1f} mm"), ("battery_ok", None),
-             ("state", "{}"), ("button", "button {}"), ("cmd", "cmd {}"), ("code", "code {}"), ("consumption_data", "{} units"))
+def decoded_devices(band, t0, t1, kind=None):
+    """What decoders read in a band (decoded.py): [{kind, model, id, source, n, first, last, freq, rssi, snr, brief}], most recent first."""
+    c = db()
+    try: L = decoded.items(c, t0, t1, [band], kind) if band != "focus" else []
+    finally: c.close()
+    return [dict(kind=e["kind"], model=e["model"] or e["title"], id=e["id"] if e["model"] else "", title=e["title"], source=e["source"], n=e["n"],
+                 first=e["first"], last=e["last"], freq=e["freq"], rssi=e["rssi"], snr=e["snr"], brief=e["line"] or "") for e in L]
 
-def _dec_brief(data):
-    out = []
-    for k, f in _DEC_KEYS:
-        if k not in data: continue
-        v = data[k]
-        if k == "battery_ok": out.append("battery " + ("ok" if v else "LOW")); continue
-        try: out.append(f.format(v))
-        except Exception: out.append(f"{k} {v}")
-    return ", ".join(out[:4])
-
-def decoded_devices(band, t0, t1):
-    """Devices a listener decoded in a band: [{model, id, source, n, first, last, freq, rssi, snr, brief}], most recent first."""
+def decoded_page(t0, t1, band=None, kind=None, trail=False):
+    """/api/decoded: every item in the window, and when lightning struck. trail: where each has been, too."""
+    if kind and kind not in decoded.KINDS: raise ValueError("kind: " + ", ".join(decoded.KINDS))
+    c = db()
     try:
-        rows = dbq("SELECT ts, source, freq, model, dev_id, rssi, snr, data FROM decodes WHERE band = ? AND ts BETWEEN ? AND ? ORDER BY ts",
-                   (band, t0, t1))
-    except sqlite3.OperationalError:
-        return []
-    g = {}
-    for ts, src, f, model, did, rssi, snr, data in rows:
-        e = g.setdefault((model, did), dict(model=model, id=did, source=src, n=0, first=ts, last=ts, freqs=[], rssi=None, snr=None, brief=""))
-        e["n"] += 1; e["last"] = ts; e["freqs"].append(f)
-        if rssi is not None: e["rssi"] = max(rssi, e["rssi"] if e["rssi"] is not None else rssi)
-        if snr is not None: e["snr"] = snr
-        try: e["brief"] = _dec_brief(json.loads(data or "{}")) or e["brief"]
-        except Exception: pass
-    out = []
-    for e in g.values():
-        e["freq"] = round(float(np.median(e.pop("freqs"))), 4); out.append(e)
-    return sorted(out, key=lambda e: -e["last"])
+        bands = [band] if band else None
+        if band in SURVEYS: bands += [k for k, _ in survey_parts(band, dict(c.execute("SELECT key, value FROM meta")))]
+        L = decoded.items(c, t0, t1, bands, kind)
+        for k in {e["kind"] for e in L if e["lat"] is not None} if trail else ():
+            T = decoded.trails(c, k, max(t0, t1 - 1800), t1)
+            for e in L:
+                if e["kind"] == k: e["trail"] = T.get(e["id"], [])
+        if kind in (None, "sensor") and band is None: L = [e for e in L if e["fields"].get("Type") != "TPMS"]          # they're under Cars
+        if kind in (None, cars.KIND): L += cars.items(c, t0, t1, band)
+        if kind in (None, nearby.KIND) and band in (None, nearby.BAND): L += nearby.items(c, t0, t1)
+        strikes = decoded.times(c, "lightning", t0, t1) if kind in (None, "lightning") else []
+    finally: c.close()
+    n = {k: sum(e["kind"] == k for e in L) for k in decoded.KINDS}
+    return dict(t0=t0, t1=t1, kinds=[dict(id=k, n=n[k], **v) for k, v in decoded.KINDS.items()], items=L, strikes=strikes)
+
+def decoded_history(kind, ident, model, t0, t1):
+    if kind not in decoded.KINDS: raise ValueError("kind: " + ", ".join(decoded.KINDS))
+    c = db()
+    try: return dict(rows=cars.log(c, ident) if kind == cars.KIND else decoded.history(c, kind, ident, t0, t1, model))
+    finally: c.close()
+
+def cars_page():
+    """/api/cars: every car ever heard, whenever that was."""
+    c = db()
+    try: return dict(cars.summary(c), items=cars.items(c))
+    finally: c.close()
+
+def cars_set(body):
+    c = db_rw()
+    try: return cars.forget(c, body.get("id")) if body.get("forget") is True else cars.rename(c, body.get("id"), body.get("name"))
+    finally: c.close()
 
 def cross_check_decoded(dets, band, t0, t1):
     """Detections that a listener's decodes explain become "decoded ✓" with the device names; decoded devices that no
     detection covers (too brief for the sweeps to catch) are added as detections of their own."""
-    devs = decoded_devices(band, t0 - 120, t1 + 60)
-    if not devs: return dets
+    name_by_data(dets, band, t0, t1)
+    air = [d for d in dets if (d.get("decoded") or [{}])[0].get("kind") == "aircraft"] if band not in BUILTIN_BANDS else []
+    if len(air) > 1:                                          # one entry for the channel, not one per piece
+        air[0].update(lo=min(d["lo"] for d in air), hi=max(d["hi"] for d in air), center=air[0]["decoded"][0]["freq"])
+        dets[:] = [d for d in dets if not any(d is x for x in air[1:])]
+    devs = [e for e in decoded_devices(band, t0 - 120, t1 + 60) if e["kind"] not in OWN_NAMES]
+    if not devs: return _dets_sorted(dets)
     used = set()
     for d in dets:
+        if d["hi"] - d["lo"] > 1.0 or d["kind"] in ("comb", "spur", "cell") or d.get("decoded"): continue    # one meter doesn't explain a network hopping 25 MHz, or a noise comb
         hit = [e for e in devs if d["lo"] - 0.03 <= e["freq"] <= d["hi"] + 0.03]
         if not hit: continue
         used.update(id(e) for e in hit)
@@ -249,11 +299,62 @@ def cross_check_decoded(dets, band, t0, t1):
         d["confidence"] = "decoded"; d["decoded"] = hit
         d["evidence"] = f"{hit[0]['source']} decoded {n} packet(s): " + "; ".join(
             f"{e['model']} #{e['id']}" + (f" ({e['brief']})" if e["brief"] else "") for e in hit[:4]) + ". " + d.get("evidence", "")
-    for e in devs:
-        if id(e) in used: continue
+    left = [e for e in devs if id(e) not in used]; crowd = {}
+    for e in left: crowd.setdefault((e["model"], e["freq"]), []).append(e)
+    for (model, f), es in crowd.items():                          # many of a kind on one frequency (aircraft) are one entry, not a pile
+        if len(es) < 2: continue
+        left = [e for e in left if e not in es]
+        dets.append(clf._det("decoded", f"{model} ({len(es)})", f - 0.02, f + 0.02, "decoded",
+                             f"{es[0]['source']} decoded {len(es)} at {f:.3f} MHz: " + ", ".join(str(e["id"]) for e in es[:8]) + (" and more" if len(es) > 8 else ""), decoded=es))
+    for e in left:
         dets.append(clf._det("decoded", e["model"] + (f" #{e['id']}" if e["id"] else ""), e["freq"] - 0.02, e["freq"] + 0.02, "decoded",
                              f"{e['source']} decoded {e['n']} packet(s) at {e['freq']:.3f} MHz" + (f": {e['brief']}" if e["brief"] else "") +
                              (f", RSSI {e['rssi']:.1f} dB" if e.get("rssi") is not None else "") + "; too brief to show in the sweeps", decoded=[e]))
+    return _dets_sorted(dets)
+
+OWN_NAMES = ("station", "aircraft", "flight weather", "lightning")          # kinds that don't name a signal the way a sensor does
+
+def on_aircraft_channel(d, f):
+    """A detection that aircraft can be the source of: their pulses are 1-2 MHz wide and often found in pieces."""
+    return d["lo"] <= f + 0.7 and d["hi"] >= f - 0.7 and d["hi"] - d["lo"] <= 3
+
+def name_by_data(dets, band, t0, t1):
+    """Signals that say who they are carry that name: a station its call sign; the aircraft channel, how many are on it."""
+    at = lambda d, f: d["lo"] - 0.03 <= f <= d["hi"] + 0.03 and d["hi"] - d["lo"] <= 1.5 and d["kind"] not in ("comb", "spur", "cell")
+    names = decoded_devices(band, t0 - decoded.STATION_LOOKBACK_S, t1 + 60, "station")
+    for d in dets:
+        e = min((e for e in names if at(d, e["freq"])), key=lambda e: abs(e["freq"] - (d["lo"] + d["hi"]) / 2), default=None)
+        if e: d.update(label=e["title"], confidence="decoded", decoded=[e], evidence=f"Named by its own data ({e['source']}). " + d.get("evidence", ""))
+    air = decoded_devices(band, t0, t1 + 5, "aircraft")
+    if air:
+        f = air[0]["freq"]; txt = f"{len(air)} aircraft"
+        ev = f"{sum(e['n'] for e in air)} reports decoded: " + ", ".join(e["title"] for e in air[:8]) + ("…" if len(air) > 8 else "") + ". "
+        hit = [d for d in dets if on_aircraft_channel(d, f)]
+        for d in hit: d.update(label=txt, confidence="decoded", decoded=air[:20], evidence=ev + d.get("evidence", ""))
+        if not hit: dets.append(clf._det("decoded", txt, f - 0.5, f + 0.5, "decoded", ev, decoded=air[:20]))
+    return dets
+
+def name_boxes(boxes, band, t0, t1):
+    """The same for the timeline, where a sensor also names the signal it was read from."""
+    air = decoded_devices(band, t0, t1, "aircraft")
+    if air and not any(on_aircraft_channel(b, air[0]["freq"]) for b in boxes):
+        boxes.append(dict(clf._det("decoded", "", air[0]["freq"] - 0.5, air[0]["freq"] + 0.5, "decoded", ""), t0=min(e["first"] for e in air),
+                          t1=max(e["last"] for e in air) + 1, chunks=1, wide=False))
+    name_by_data(boxes, band, t0, t1)
+    air = [b for b in boxes if b.get("decoded") and b["decoded"][0]["kind"] == "aircraft"]
+    if len(air) > 1:                                          # pulses found in pieces, chunk by chunk: one box for the channel
+        air[0].update(lo=min(b["lo"] for b in air), hi=max(b["hi"] for b in air), center=air[0]["decoded"][0]["freq"], t0=min(b["t0"] for b in air), t1=max(b["t1"] for b in air))
+        boxes[:] = [b for b in boxes if not any(b is x for x in air[1:])]
+    for e in decoded_devices(band, t0, t1):
+        if e["kind"] in OWN_NAMES: continue
+        for b in boxes:
+            if b.get("decoded") or b["hi"] - b["lo"] > 1.0 or b["kind"] in ("comb", "spur", "cell"): continue
+            if b["lo"] - 0.03 <= e["freq"] <= b["hi"] + 0.03 and b["t0"] - 60 <= e["last"] and e["first"] <= b["t1"] + 60:
+                b.update(label=e["title"], confidence="decoded", decoded=[e], evidence=f"{e['source']} decoded {e['n']} message(s)" +
+                         (f": {e['brief']}" if e["brief"] else "") + ". " + b.get("evidence", ""))
+    return boxes
+
+def _dets_sorted(dets):
     order = {"decoded": -1, "radio": -1, "high": 0, "likely": 1, "possible": 2}
     dets.sort(key=lambda d: (order.get(d["confidence"], 3), d["lo"]))
     return dets
@@ -270,7 +371,7 @@ def iq_selection(q):
     return out
 
 
-# ---- custom ranges and the band catalogue (the page's Bands dialog, band cards, MCP) ----
+# ---- custom ranges and the band catalogue (the band dialog, MCP) ----
 _CUST = {"t": 0.0}
 
 
@@ -304,7 +405,7 @@ def custom_add(body):
     if hi - lo < 0.02: raise ValueError("make the range at least 20 kHz wide")
     if hi - lo > 3000: raise ValueError("ranges up to 3000 MHz wide")
     label = " ".join(str(body.get("label") or "").split())[:40] or f"{lo:g}–{hi:g} MHz"
-    c = db_rw()
+    c = db_rw(change=True)
     try:
         m = dict(c.execute("SELECT key, value FROM meta")); _load_rx(m)
         can = [d for d in BD.RECEIVERS if any(min(b, hi) > max(a, lo) for a, b in BD.RECEIVERS[d].get("rx", []))]
@@ -333,7 +434,7 @@ def custom_add(body):
 
 def custom_delete(body):
     key = str(body.get("key") or body.get("band") or "")
-    c = db_rw()
+    c = db_rw(change=True)
     try:
         rows = _custom_rows(c)
         row = next((r for r in rows if r.get("key") == key), None)
@@ -364,6 +465,12 @@ def antenna_of(m, dev):
     return v or antennas.DEFAULT_BY_DRIVER.get((BD.RECEIVERS.get(dev) or {}).get("driver"), "unknown")
 
 
+def antenna_cm(m, dev):
+    """The length (cm) a receiver's telescopic antenna is set to, when the user has said so."""
+    try: return float(json.loads(m.get(BD.meta_keys(dev)[1]) or "{}").get("antenna_cm") or 0) or None
+    except (ValueError, KeyError, TypeError): return None
+
+
 def sweep_cost(m, dev, band, measured=None):
     """Seconds one sweep of `band` takes on `dev`: measured when the scanner has timed it, else estimated."""
     if measured and measured.get("rx") == dev: return dict(s=measured["s"], measured=True)
@@ -379,7 +486,7 @@ def sweep_cost(m, dev, band, measured=None):
 
 
 def bands_catalogue():
-    """Everything the Bands dialog needs: every band with its group, range, which receivers can hear it, who sweeps
+    """Everything the band dialog needs: every band with its group, range, which receivers can hear it, who sweeps
     it, what it costs per sweep on each receiver, and when it was last swept; plus the receivers and their cycles."""
     sync_custom()
     c = db()
@@ -405,7 +512,7 @@ def bands_catalogue():
                           lo=B["f_lo"], hi=B["f_hi"], step=B["step"], about=B.get("about", ""), color=B.get("color"),
                           auto=B.get("auto", True), custom=k in BD.CUSTOM, every_s=B.get("every_s"), assigned=a.get(k),
                           support=sup, notes={d: BD.support_note(d, k) for d, v in sup.items() if v == "partial"},
-                          antenna={d: antennas.fit(antenna_of(m, d), B["f_lo"], B["f_hi"]) for d, v in sup.items() if v != "no"},
+                          antenna={d: antennas.fit(antenna_of(m, d), B["f_lo"], B["f_hi"], antenna_cm(m, d)) for d, v in sup.items() if v != "no"},
                           cost=cost, last_sweep=last.get(k)))
     receivers = []
     for d in rxs:
@@ -413,11 +520,34 @@ def bands_catalogue():
         mine = [b for b in bands if b["assigned"] == d]
         est = sum((b["cost"].get(d) or {}).get("s", 0) for b in mine if not b["every_s"])
         receivers.append(dict(id=d, name=R.get("name", d), ranges=[list(r) for r in R.get("rx", [])], state=st.get("state"),
-                              antenna=antenna_of(m, d), antenna_label=antennas.PRESETS.get(antenna_of(m, d), ("?",))[0],
-                              streams=R.get("spectrum") == "host",
+                              antenna=antenna_of(m, d), antenna_cm=antenna_cm(m, d), antenna_label=antennas.PRESETS.get(antenna_of(m, d), ("?",))[0],
+                              plays=audio_ranges(R), gapfree="gapfree" in (R.get("features") or []), gapfree4="gapfree4" in (R.get("features") or []),
                               bands=[b["id"] for b in mine], cycle_est_s=round(est, 1),
                               cycle_s=((bt.get("_cycle") or {}).get(d) or {}).get("s")))
-    return dict(bands=bands, receivers=receivers, groups=BD.GROUP_ORDER, now=time.time(), antenna_options=antennas.options())
+    return dict(bands=bands, receivers=receivers, groups=BD.GROUP_ORDER, now=time.time(), antenna_options=antennas.options(),
+                antennas=antennas.profiles())
+
+
+def _time_names(m):
+    """The receivers with something to do."""
+    _load_rx(m); a = set(BD.read_assign(m).values())
+    return {d: R.get("name", d) for d, R in BD.RECEIVERS.items() if d in a}
+
+
+def scan_time():
+    """How each receiver divides its time: its jobs, their shares, and what they really got (timeshare.py)."""
+    c = db()
+    try: m = dict(c.execute("SELECT key, value FROM meta")); return timeshare.summary(c, m, _time_names(m))
+    finally: c.close()
+
+
+def scan_time_set(body):
+    m = dict(dbq("SELECT key, value FROM meta")); rx = body.get("rx"); names = _time_names(m)
+    if rx not in names: raise ValueError("rx: one of " + ", ".join(names))
+    c = db_rw()
+    try: timeshare.save(c, body, json.loads(m.get(timeshare.jobs_key(rx)) or "null"))
+    finally: c.close()
+    return scan_time()
 
 
 _OV = {}
@@ -425,7 +555,7 @@ _OV = {}
 
 def band_overview(seconds=900):
     """One summary per band being swept or with recent data: receiver, timing, floor and peak, a small average
-    spectrum, the classifier's findings and decodes. Cached 20 s; the page's band cards."""
+    spectrum, the classifier's findings and decodes. Cached 20 s; for the band dialog and MCP."""
     seconds = min(max(float(seconds), 60), 86400)
     hit = _OV.get(int(seconds))
     if hit and time.time() - hit[0] < 20: return hit[1]
@@ -519,15 +649,28 @@ def _audio_meta(c=None):
     return req, st
 
 
-def audio_receivers(mhz):
-    """Receivers that can play `mhz`: they tune it and stream continuous I/Q (host-spectrum receivers: RTL-SDR...)."""
+def audio_ranges(R, link=False):
+    """Where a receiver can play sound: [[lo, hi]...]. All it tunes if it streams continuous I/Q (host-spectrum receivers: RTL-SDR...);
+    only a soundbar's wireless link if it records without gaps (an ESP32-C5). link: where it can play such a link that was recognised."""
+    import soundlink
+    if link: return [[max(a, soundlink.BAND[0]), min(b, soundlink.BAND[1])] for a, b in R.get("rx", []) if a < soundlink.BAND[1] and b > soundlink.BAND[0]] if "gapfree4" in (R.get("features") or []) else []
+    if R.get("spectrum") == "host": return [list(r) for r in R.get("rx", [])]
+    lo, hi = soundlink.LO, soundlink.HI
+    return [[lo, hi]] if "gapfree4" in (R.get("features") or []) and any(a <= lo and hi <= b for a, b in R.get("rx", [])) else []
+
+
+def audio_receivers(mhz, link=None):
+    """Receivers that can play `mhz`: they tune it and stream continuous I/Q (host-spectrum receivers: RTL-SDR...), or, for a
+    soundbar's wireless link, record it without gaps (an ESP32-C5)."""
+    import soundlink
+    if link is None: link = soundlink.LO <= mhz <= soundlink.HI
     c = db()
     try: m = dict(c.execute("SELECT key, value FROM meta"))
     finally: c.close()
     _load_rx(m)
     out = []
     for d, R in BD.RECEIVERS.items():
-        if R.get("spectrum") != "host" or not any(a <= mhz <= b for a, b in R.get("rx", [])): continue
+        if not ("gapfree4" in (R.get("features") or []) if link else R.get("spectrum") == "host") or not any(a <= mhz <= b for a, b in R.get("rx", [])): continue
         st = rx_status(m, d).get("state")
         if st in ("disabled", "absent", "gone"): continue
         out.append((0 if st == "ok" else 1, d))
@@ -535,28 +678,123 @@ def audio_receivers(mhz):
 
 
 def follow_start(body):
-    """Follow the picked police/fire/EMS channels: sound in this browser, on the Pi (pi) or nowhere (quiet: only the call log)."""
+    """Follow the picked police/fire/EMS channels, or with what=walkies the walkie-talkie channels: sound in this browser, on the
+    Pi (pi) or nowhere (quiet: only the call log, and the recordings of walkie-talkies)."""
+    what = body.get("what") or None
+    if what not in (None, "walkies"): raise ValueError("what: walkies, or leave it out for police and fire")
     c = db_rw()
-    try: rows = channels.selected(c); c.commit()
+    try:
+        src = walkies.Source(CALL_DIR, only=walkies.only(body)) if what else channels.Source(); src.load(c); c.commit()
+        ws = walkies.settings(_meta_json(c, "walkies")) if what else {}
     finally: c.close()
-    fs = [r["mhz"] for r in channels.follow_list(rows)]
-    if not fs: raise ValueError("pick some analog channels first: digital ones can't be followed")
+    fs = [r["mhz"] for r in src.chans(lambda f: True)]
+    if not fs: raise ValueError("switch on some channels first" if what else "pick some analog, P25 or DMR channels first")
     can = {}
     for f in set(fs):
         for d in audio_receivers(f): can[d] = can.get(d, 0) + 1
     if not can: raise ValueError("no receiver here can play these channels")
     rx = max(can, key=can.get); pi, quiet = bool(body.get("pi")), bool(body.get("quiet"))
     minutes = min(max(float(body.get("minutes") or 60), 1), 1440)
-    req = dict(id=f"{int(time.time() * 1000) % 10**10:x}", rx=rx, mode="follow", pi=pi and not quiet, quiet=quiet, label="Police & fire",
+    req = dict(id=new_id(), rx=rx, mode="follow", pi=pi and not quiet, quiet=quiet, label="Walkie-talkies" if what else "Police & fire",
                until=time.time() + (minutes * 60 if pi or quiet else 45), started=time.time())
+    if what:
+        req.update(what=what, only=src.only, record=ws["record"] if body.get("record") is None else bool(body["record"]))
+        cur, _ = _audio_meta()
+        if quiet and cur and cur.get("until", 0) > time.time() and cur.get("what") != what and not body.get("force"):
+            raise ValueError("the receiver is in use (listening, following or recording); stop that first")
     _audio_request(req, body.get("force"))
     return dict(req, fs=31250, rx_name=(BD.RECEIVERS.get(rx) or {}).get("name", rx), channels=can[rx],
                 note="this receiver does nothing else while it follows")
 
 
+CALL_DIR = os.path.join(os.path.dirname(DB_PATH), "calls")
+
+
+def _meta_json(c, k):
+    try: return json.loads((c.execute("SELECT value FROM meta WHERE key = ?", (k,)).fetchone() or ["null"])[0])
+    except ValueError: return None
+
+
+def _following(what=None):
+    """The running follow session of police and fire (None) or of walkie-talkies, for its page."""
+    au = audio_status(); r = au["request"] if au["active"] else None
+    return dict(request=r, state=au["state"]) if r and r.get("mode") == "follow" and r.get("what") == what else None
+
+
+def walkies_page(limit=100, mhz=None):
+    c = db_rw()
+    try: out = walkies.page(c, _meta_json(c, "walkies"), CALL_DIR, min(max(int(limit), 1), 500), mhz); m = dict(c.execute("SELECT key, value FROM meta")); c.commit()
+    finally: c.close()
+    _load_rx(m)
+    for x in out["channels"]: x["receiver"] = _chan_can(m, x["mhz"])
+    return dict(out, following=_following("walkies"), ts=time.time())
+
+
+def walkies_expire():
+    c = db_rw()
+    try: walkies.table(c); walkies.prune(c, CALL_DIR); c.commit()
+    finally: c.close()
+
+
+def walkies_post(what, body):
+    """set {group, on} · {mhz, mute} · {mhz, code, on} · {add, name} · {remove} · {record}; delete {ids | all}"""
+    if what == "set": return dict(ok=True, settings=walkies.settings(_meta_rw("walkies", lambda s: walkies.change(s, body))))
+    if not body.get("all") and not isinstance(body.get("ids"), list): raise ValueError("ids: which conversations to delete, or all")
+    c = db_rw()
+    try: n = walkies.delete(c, CALL_DIR, None if body.get("all") else body["ids"]); c.commit()
+    finally: c.close()
+    return dict(ok=True, deleted=n)
+
+
+def aircraft_start(body):
+    """Stay on 1090 MHz while someone watches. The page keeps it going with /api/audio/keep; `minutes` runs without one."""
+    can = audio_receivers(1090.0)
+    if not can: raise ValueError("no receiver here can stream 1090 MHz")
+    mins = body.get("minutes"); mins = min(max(float(mins), 1), 240) if mins else None
+    req = dict(id=new_id(), rx=can[0], mhz=1090.0, mode="aircraft", label="Aircraft", quiet=bool(mins),
+               until=time.time() + (mins * 60 if mins else 45), started=time.time())
+    cur, _ = _audio_meta()
+    if cur and cur.get("until", 0) > time.time() and cur.get("mode") != "aircraft" and not body.get("force"):
+        raise ValueError("the receiver is in use (listening, following or recording); stop that first")
+    _audio_request(req, body.get("force"))
+    return dict(req, rx_name=(BD.RECEIVERS.get(can[0]) or {}).get("name", can[0]), note="sweeps on this receiver pause meanwhile")
+
+
+def sensors_start(body):
+    """Stay on one sensor band while someone waits for a remote or sensor, instead of a few seconds a minute shared between bands."""
+    from receivers import rtl433
+    band = body.get("band") or "ism433"
+    if band not in rtl433.LIVE: raise ValueError("band: " + ", ".join(rtl433.LIVE))
+    fc = rtl433.LISTEN[band][0][0]; can = audio_receivers(fc)
+    if not rtl433.available(): raise ValueError("rtl_433 isn't installed on the scanner")
+    if not can: raise ValueError(f"no receiver here can stream {fc:g} MHz")
+    c = db()
+    try: rx = BD.read_assign(dict(c.execute("SELECT key, value FROM meta"))).get(band)
+    finally: c.close()
+    rx = rx if rx in can else can[0]
+    mins = body.get("minutes"); mins = min(max(float(mins), 1), 240) if mins else None
+    req = dict(id=new_id(), rx=rx, mhz=fc, mode="sensors", band=band, label=f"{BD.BANDS[band]['short']} MHz sensors", quiet=bool(mins),
+               until=time.time() + (mins * 60 if mins else 45), started=time.time())
+    cur, _ = _audio_meta()
+    if cur and cur.get("until", 0) > time.time() and cur.get("mode") != "sensors" and not body.get("force"):
+        raise ValueError("the receiver is in use (listening, following or recording); stop that first")
+    _audio_request(req, body.get("force"))
+    return dict(req, rx_name=(BD.RECEIVERS.get(rx) or {}).get("name", rx), note="sweeps on this receiver pause meanwhile")
+
+
+def aircraft_status():
+    """For the aircraft map: where this scanner is (if it was told), who can receive 1090 MHz, and whether someone is watching live."""
+    c = db()
+    try: m = dict(c.execute("SELECT key, value FROM meta"))
+    finally: c.close()
+    _load_rx(m); au = audio_status(); rq = au["request"] or {}; rx = BD.read_assign(m).get("adsb"); cfg = _rx_cfg(m, rx) if rx else {}
+    return dict(home=aircraft.home(m), receivers=audio_receivers(1090.0), band_rx=rx, listen_s=cfg.get("air_s", 4), every_s=cfg.get("air_every_s", 30),
+                live=dict(id=rq["id"], until=rq["until"], state=au["state"]) if rq.get("mode") == "aircraft" else None, busy=bool(rq) and rq.get("mode") != "aircraft")
+
+
 def audio_skip():
     """Leave the channel being played and don't come back to it for a minute."""
-    c = db_rw()
+    c = db_rw(change=True)
     try:
         req, _ = _audio_meta(c)
         if not req or req.get("mode") != "follow": raise ValueError("nothing is being followed")
@@ -568,7 +806,7 @@ def audio_skip():
 
 
 def _audio_request(req, force=False):
-    c = db_rw()
+    c = db_rw(change=True)
     try:
         cur, _ = _audio_meta(c)
         if cur and cur.get("kind") == "rec" and cur.get("until", 0) > time.time() and not force:
@@ -580,31 +818,56 @@ def _audio_request(req, force=False):
 
 
 def audio_start(body):
-    import audio
+    import audio, soundlink
     if body.get("mode") == "follow": return follow_start(body)
+    if body.get("mode") == "aircraft": return aircraft_start(body)
+    if body.get("mode") == "sensors": return sensors_start(body)
     try: mhz = float(body.get("mhz"))
     except (TypeError, ValueError): raise ValueError("mhz: the station's frequency in MHz")
     mode = (body.get("mode") or "auto").lower()
+    if mode == "soundlink" or soundlink.LO <= mhz <= soundlink.HI:
+        mode, mhz = "soundlink", soundlink.place(mhz)
+        if mhz is None: raise ValueError(f"a soundbar's link can be at {soundlink.BAND[0]}-{soundlink.BAND[1]} MHz")
+    channel = _channel(body.get("channel"))
     if mode == "auto": mode = audio.auto_mode(mhz)
-    if mode not in audio.MODES: raise ValueError(f"mode: auto, {', '.join(audio.MODES)}")
-    can = audio_receivers(mhz)
+    if mode not in audio.MODES and mode != "soundlink": raise ValueError(f"mode: auto, {', '.join(audio.MODES)}")
+    can = audio_receivers(mhz, link=mode == "soundlink")
     rx = body.get("rx") or (can[0] if can else None)
     if not rx or rx not in can:
-        raise ValueError(f"no receiver here can play {mhz:g} MHz (it needs a streaming receiver such as an RTL-SDR that tunes it)")
+        raise ValueError("no receiver here can play this link (it needs an ESP32-C5 with the current firmware)" if mode == "soundlink" else f"no receiver here can play {mhz:g} MHz (it needs a streaming receiver such as an RTL-SDR that tunes it)")
     pi = bool(body.get("pi"))
     dec = body.get("decoder") or None
     if dec not in (None, "wefax", "sstv", "auto"): raise ValueError("decoder: wefax, sstv or auto (pictures from the audio)")
     minutes = min(max(float(body.get("minutes") or 30), 1), 240)
-    sid = f"{int(time.time() * 1000) % 10**10:x}"
-    req = dict(id=sid, rx=rx, mhz=round(mhz, 6), mode=mode, pi=pi, squelch=body.get("squelch"), decoder=dec,
+    sid = new_id()
+    req = dict(id=sid, rx=rx, mhz=round(mhz, 6), mode=mode, pi=pi, squelch=body.get("squelch"), decoder=dec if mode != "soundlink" else None,
                until=time.time() + (minutes * 60 if pi else 45), started=time.time())
+    if mode == "soundlink": req["channel"] = channel
     _audio_request(req, body.get("force"))
-    return dict(req, fs=audio.FS_AUDIO, label=audio.MODES[mode]["label"], rx_name=(BD.RECEIVERS.get(rx) or {}).get("name", rx),
+    return dict(req, fs=audio.FS_AUDIO, label="Soundbar link" if mode == "soundlink" else audio.MODES[mode]["label"], rx_name=(BD.RECEIVERS.get(rx) or {}).get("name", rx),
                 note="sweeps on this receiver pause while it plays")
 
 
+def _channel(v):
+    try: n = int(v or 0)
+    except (TypeError, ValueError): n = -1
+    if not 0 <= n <= 8: raise ValueError("channel: 0 for all together, or a channel's number from the state's channels")
+    return n
+
+
+def audio_channel(body):
+    """Play another channel of the soundbar's link that is on now, without a break."""
+    n = _channel(body.get("channel")); c = db_rw(change=True)
+    try:
+        req, _ = _audio_meta(c)
+        if not req or req.get("mode") != "soundlink" or body.get("id") not in (None, req.get("id")): raise ValueError("no soundbar link is playing")
+        req["channel"] = n; c.execute("INSERT OR REPLACE INTO meta VALUES (?,?)", ("audio", json.dumps(req))); c.commit()
+    finally: c.close()
+    return dict(ok=True, id=req["id"], channel=n)
+
+
 def audio_stop(body=None):
-    c = db_rw()
+    c = db_rw(change=True)
     try:
         req, _ = _audio_meta(c)
         if req and (not body or not body.get("id") or body.get("id") == req.get("id")):
@@ -614,9 +877,23 @@ def audio_stop(body=None):
     return dict(ok=True)
 
 
+def listen_now(body):
+    """Read every radio station now (or whatever a band's scheduled listeners decode), instead of waiting for their turns."""
+    import receivers
+    band = body.get("band") or "fm"; receivers.load(); c = db_rw()
+    try:
+        m = dict(c.execute("SELECT key, value FROM meta")); _load_rx(m); rx = BD.read_assign(m).get(band)
+        if not any(getattr(f, "schedule", None) for _n, f in receivers.LISTENERS.get(band, [])): raise ValueError(f"nothing to read on band {band}")
+        if not rx: raise ValueError(f"no receiver scans the {BD.BANDS[band]['label']} band; assign it to one first")
+        turns = min(max(int(body.get("turns") or 10), 1), 20)
+        c.execute("INSERT OR REPLACE INTO meta VALUES ('listen_now', ?)", (json.dumps(dict(band=band, turns=turns, ts=time.time())),)); c.commit()
+    finally: c.close()
+    return dict(ok=True, band=band, receiver=rx, seconds=turns * 14, note="results come in part by part; listening or recording stops it")
+
+
 def audio_extend(sid, seconds=45):
     """A browser is still listening: keep the session alive (Pi-speaker sessions keep their own end time)."""
-    c = db_rw()
+    c = db_rw(change=True)
     try:
         req, _ = _audio_meta(c)
         if req and req.get("id") == sid and not req.get("pi") and not req.get("quiet") and not req.get("kind") and req["until"] < time.time() + seconds:
@@ -679,22 +956,39 @@ def media_page():
         c.close()
     _load_rx(m)
     assign = BD.read_assign(m); now = time.time()
-    streams = {d: R for d, R in BD.RECEIVERS.items() if R.get("spectrum") == "host"}
-    def tuners(lo, hi):
-        return [d for d, R in streams.items() if any(a <= lo and hi <= b for a, b in R.get("rx", []))]
+    plays = {d: r for d, R in BD.RECEIVERS.items() if (r := audio_ranges(R))}
+    links = {d: r for d, R in BD.RECEIVERS.items() if (r := audio_ranges(R, link=True))}
+    def tuners(lo, hi, mode=None):
+        return [d for d, r in (links if mode == "soundlink" else plays).items() if any(a <= lo and hi <= b for a, b in r)]
     def bands_over(lo, hi):
         return [k for k, B in BD.BANDS.items() if B["f_lo"] <= lo and hi <= B["f_hi"] and k not in ("survey", "hfsurvey")]
+    c = db()
+    try: names = decoded.items(c, now - 7 * 86400, now, kind="station")
+    finally: c.close()
+    def near(f):
+        e = min((e for e in names if abs(e["freq"] - f) < 0.03), key=lambda e: abs(e["freq"] - f), default=None)
+        return e and dict(title=e["title"], line=e["line"], line_ts=e["line_ts"])
     heard = [dict(type=t, mode=mo, decoder=de, mhz=f, band=b, label=l, first=a, last=z, times=n, peak_db=p,
-                  live=z > now - 400, receivers=tuners(f, f)) for t, mo, de, f, b, l, a, z, n, p in seen]
+                  live=z > now - 400, receivers=tuners(f, f, mo), station=near(f)) for t, mo, de, f, b, l, a, z, n, p in seen]
+    keep = []                                                 # one FM station, however its centre was measured: the frequency it was seen on most
+    for h in sorted(heard, key=lambda h: -h["times"]):
+        k = next((k for k in keep if h["mode"] == "wfm" and k["mode"] == "wfm" and abs(k["mhz"] - h["mhz"]) < 0.15
+                  and (not (h["station"] and k["station"]) or h["station"]["title"] == k["station"]["title"])), None)       # two names are two stations
+        if not k: keep.append(h); continue
+        k.update(times=k["times"] + h["times"], first=min(k["first"], h["first"]), last=max(k["last"], h["last"]), live=k["live"] or h["live"],
+                 peak_db=max(k["peak_db"] or 0, h["peak_db"] or 0), station=k["station"] or h["station"])
+    heard = sorted(keep, key=lambda h: -h["last"])
     places = []
     for e in media.catalogue():
         bs = bands_over(e["lo"], e["hi"])
         scanned = [dict(band=k, rx=assign.get(k)) for k in bs if assign.get(k)]
-        places.append(dict(e, receivers=tuners(e["lo"], e["hi"]), bands=bs, scanned=scanned,
+        ds = tuners(e["lo"], e["hi"])
+        weak = bool(ds) and (antennas.fit(antenna_of(m, ds[0]), e["lo"], e["hi"], antenna_cm(m, ds[0])) or {}).get("fit") == "poor"
+        places.append(dict(e, receivers=ds, weak=weak, bands=bs, scanned=scanned,
                            heard=sum(1 for h in heard if e["lo"] - 0.002 <= h["mhz"] <= e["hi"] + 0.002)))
     pics = pictures(limit=6)["pictures"]
     return dict(heard=heard, places=places, pictures=pics, ts=now,
-                receivers=[dict(id=d, name=R.get("name", d), ranges=R.get("rx", [])) for d, R in streams.items()])
+                receivers=[dict(id=d, name=BD.RECEIVERS[d].get("name", d), ranges=r) for d, r in plays.items()])
 
 # ---- police, fire and EMS channels near here (channels.py; the Police & Fire page) ----
 CHAN_REF = os.path.join(os.path.dirname(DB_PATH), "channels-us.db")
@@ -722,7 +1016,7 @@ def _chan_cover(m, f, own=True):
 
 def channels_sync():
     """Make the scan ranges match the picked channels: a range is kept while it's still needed, added or removed otherwise."""
-    c = db_rw()
+    c = db_rw(change=True)
     try:
         m = dict(c.execute("SELECT key, value FROM meta")); _load_rx(m)
         fs = [r["mhz"] for r in channels.selected(c)]
@@ -768,11 +1062,10 @@ def channels_page():
     for r in sel:
         r["receiver"] = _chan_can(m, r["mhz"]); r["band"] = _chan_cover(m, r["mhz"])
         r["live"] = bool(r["last"] and r["last"] > now - 90)
-        r["playable"] = bool(r["receiver"]) and "a" in r["modes"]; r["tones"] = tones.get(r["mhz"], [])
+        r["playable"] = bool(r["receiver"]) and bool(set(r["modes"]) & set("ap")); r["followable"] = bool(r["receiver"]) and channels.followable(r["modes"]); r["tones"] = tones.get(r["mhz"], [])
     rs = [dict(key=k, lo=B["f_lo"], hi=B["f_hi"], rx=BD.read_assign(m).get(k)) for k, B in BD.BANDS.items()
           if any(r["band"] == k for r in sel)]
-    au = audio_status(); fo = au["request"] if au["active"] and au["request"].get("mode") == "follow" else None
-    return dict(following=dict(request=fo, state=au["state"]) if fo else None, calls=calls, location=loc, station=st.get("lat") is not None, selected=sel, ranges=rs, data=channels.ref_info(CHAN_REF), categories=channels.CATS,
+    return dict(following=_following(), calls=calls, location=loc, station=st.get("lat") is not None, selected=sel, ranges=rs, data=channels.ref_info(CHAN_REF), categories=channels.CATS,
                 modes=channels.MODES, tunable=[r for d in _chan_rx(m) for r in BD.RECEIVERS[d].get("rx", [])], ts=now)
 
 
@@ -899,6 +1192,23 @@ def pictures(limit=200):
     return dict(pictures=imgs[:limit])
 
 
+def pictures_page():
+    """The Pictures page: the pictures, how the last tries for one ended, and which kinds can be received here (pictures.py)."""
+    import pictures as P, scanner
+    c = db()
+    try: m = dict(c.execute("SELECT key, value FROM meta"))
+    finally: c.close()
+    _load_rx(m)
+    try: off = {d for d, on in json.loads(m.get("rx_enabled") or "{}").items() if on is False}
+    except ValueError: off = set()
+    off |= {g["id"] for g in json.loads(m.get("rx_inventory") or "{}").get("absent") or [] if not g.get("running")}
+    rx = {d: (R.get("name", d), R.get("rx", [])) for d, R in BD.RECEIVERS.items() if d not in off}
+    streams = {d: v for d, v in rx.items() if BD.RECEIVERS[d].get("spectrum") == "host"}
+    gapfree = {d: v for d, v in rx.items() if "gapfree" in (BD.RECEIVERS[d].get("features") or ())}
+    fit = lambda d, lo, hi: antennas.fit(antenna_of(m, d), lo, hi, antenna_cm(m, d))
+    return dict(pictures(), tries=P.tries(m), sources=P.sources(streams, gapfree, fit, json.loads(m.get("station") or "{}"), bool(scanner.satdump_bin()), home=aircraft.home(m)))
+
+
 def picture_delete(body):
     i = str(body.get("id") or "")
     if not _SAFE_ID.match(i): raise ValueError("id")
@@ -934,14 +1244,14 @@ def recordings_get():
     st = j("station", {}) or {}
     ps = (j("passes", {}) or {}).get("passes", []) if st.get("sats") else []
     import satpass
-    return dict(recordings=recs, presets=recorder.PRESETS, station=st, passes=[p for p in ps if p["los"] > now][:12],
+    return dict(recordings=recs, presets=recorder.presets(aircraft.home(m)), station=st, passes=[p for p in ps if p["los"] > now][:12],
                 satellites=[dict(catnr=k, **v) for k, v in satpass.SATS.items()],
                 tles={k: dict(name=v.get("name"), fetched=v.get("fetched")) for k, v in (j("tles", {}) or {}).items()},
                 meteor_pipeline=recorder.METEOR_PIPELINE)
 
 
 def _meta_rw(key, fn):
-    c = db_rw()
+    c = db_rw(change=True)
     try:
         row = c.execute("SELECT value FROM meta WHERE key = ?", (key,)).fetchone()
         cur = json.loads(row[0]) if row else None
@@ -962,7 +1272,7 @@ def recording_save(body):
     dec = body.get("decoder") or None
     if dec not in (None, "wefax", "sstv", "auto"): raise ValueError("decoder: wefax, sstv or auto")
     minutes = min(max(float(body.get("minutes") or 15), 1), 240)
-    r = dict(id=str(body.get("id") or f"r{int(time.time() * 1000) % 10**9:x}"), label=str(body.get("label") or f"{mhz:g} MHz")[:80],
+    r = dict(id=str(body.get("id") or "r" + new_id()), label=str(body.get("label") or f"{mhz:g} MHz")[:80],
              mhz=round(mhz, 6), mode=mode, decoder=dec, minutes=minutes, rx=body.get("rx") or None, enabled=body.get("enabled", True) is not False)
     if body.get("daily"):
         hh, mm = (int(x) for x in str(body["daily"]).split(":")[:2])
@@ -1420,17 +1730,79 @@ def dbm_cal():
     _CAL.update(t=time.time(), v=out)
     return out
 
+# ---- signals nothing could name: cases, their captures, and the classifiers added for them (unknowns.py) ----
+def _unknown_db(fn, *a, **kw):
+    c = db_rw()
+    try: unknowns.ensure(c); return fn(c, *a, **kw)
+    finally: c.close()
+
+def annotate_cases(dets):
+    try: return _unknown_db(lambda c: unknowns.annotate(dets, unknowns.cases(c)))
+    except Exception: return dets                                     # the detections matter more than their notes
+
+def unknown_watch(band, boxes):
+    if band not in SURVEYS and band not in ("focus", "lightning"): _unknown_db(unknowns.observe, band, boxes)     # a survey's bins are too coarse; focus is someone looking; lightning is all about noise
+
+def screen_watch(band):
+    """Weak signals on the touchscreen's frequencies often show only when 15 minutes of sweeps are looked at together, not in the
+    timeline's 2-minute pieces: open their cases from that view."""
+    if band in SURVEYS or band in BUILTIN_BANDS or band in ("focus", "lightning"): return
+    if not _unknown_db(lambda c: unknowns.screen_lines(unknowns.cases(c))): return
+    r = classify_band(band, 900)
+    L = [dict(d, t0=r["t0"], t1=r["t1"]) for d in r["detections"] if d.get("screen_line")]
+    if L: _unknown_db(unknowns.observe, band, L)
+
+def _case_brief(k):
+    R = k["result"] or {}
+    return dict({a: k[a] for a in ("id", "band", "lo", "hi", "center", "label", "state", "level", "steady", "first", "last", "seen", "tries", "note", "rule_id")},
+                found=R.get("label"), how=R.get("how"), summary=R.get("summary"), captured=R.get("ts"), capture=R.get("sid"))
+
+def unknown_list(state=None, band=None):
+    if state and state not in unknowns.STATES: raise ValueError("state: " + ", ".join(unknowns.STATES))
+    ks = _unknown_db(unknowns.cases); counts = {s: sum(k["state"] == s for k in ks) for s in unknowns.STATES}
+    return dict(counts=counts, signals=[_case_brief(k) for k in ks if (not state or k["state"] == state) and (not band or k["band"] == band)])
+
+def unknown_get(cid):
+    def go(c):
+        k = unknowns.case(c, cid)
+        return dict(_case_brief(k), result=k["result"], captures=unknowns.captures(c, IQ_DIR, k["id"]),
+                    classifier=next((r for r in unknowns.rules(c) if r["id"] == k["rule_id"]), None))
+    return _unknown_db(go)
+
+def unknown_capture(body):
+    """Capture a case's range now, on request (an automatic one waits for the signal to show in a sweep)."""
+    m = dict(dbq("SELECT key, value FROM meta")); _load_rx(m)
+    k = _unknown_db(unknowns.case, body.get("id"))
+    dev = iq_pick_device(k["lo"], k["hi"], m)
+    if not dev: raise ValueError(f"no switched-on receiver tunes {k['center']:g} MHz")
+    lo, hi = unknowns.selection(k, BD.RECEIVERS[dev]["bw_max"])
+    return iq_request(dict(lo=lo, hi=hi, n=body.get("n") or 24, seconds=body.get("seconds") or 20, msps=body.get("msps")), case=k["id"], steady=bool(k["steady"]))
+
+def classifiers_post(what, body):
+    if what == "test":
+        from classifiers import learned
+        out = _unknown_db(unknowns.test_rule, IQ_DIR, body.get("rule"), body.get("case"))
+        s = out["rule"]["sweep"]; on = BD.read_assign(dict(dbq("SELECT key, value FROM meta")))
+        near = [b for b, B in BD.BANDS.items() if on.get(b) and b not in SURVEYS and B["f_lo"] < s["hi"] and B["f_hi"] > s["lo"]][:4]
+        out["would_name_now"] = [dict(band=b, center=d["center"], width_khz=round((d["hi"] - d["lo"]) * 1e3, 1), duty=d.get("duty"), label=d["label"])
+                                 for b in near for d in classify_band(b, 900)["detections"] if learned.fits(s, d) and (d.get("case") or unknowns.is_unknown(d))]
+        return out
+    res = _unknown_db(unknowns.delete_rule, body.get("id")) if what == "delete" else _unknown_db(unknowns.save_rule, IQ_DIR, body.get("rule"), body.get("case"))
+    _TL_CACHE.clear(); _CLS_CACHE.clear(); _OV.clear()                # past detections get the new names too
+    return res
+
 # ---- "Capture I/Q" sessions (the scanner does the capture; see scanner.run_iq / iqanalyse.py) ----
 IQ_DIR = os.path.join(os.path.dirname(DB_PATH), "iqdwell")     # data/iq holds older bench captures
 
-def iq_pick_device(lo, hi, m):
-    """The receiver that sweeps the band containing the selection, else any switched-on receiver that can tune it."""
+def iq_pick_device(lo, hi, m, feature=None):
+    """The receiver that sweeps the band containing the selection, else any switched-on receiver that can tune it. feature: only
+    one that has it."""
     _load_rx(m)
     assign = BD.read_assign(m)
     try: en = json.loads(m.get("rx_enabled") or "{}")
     except Exception: en = {}
     on = lambda d: en.get(d, True) is not False
-    covers = lambda d: any(a <= lo and hi <= b for a, b in BD.RECEIVERS[d]["rx"])
+    covers = lambda d: any(a <= lo and hi <= b for a, b in BD.RECEIVERS[d]["rx"]) and (not feature or feature in (BD.RECEIVERS[d].get("features") or []))
     c = (lo + hi) / 2
     for band, B in BD.BANDS.items():
         d = assign.get(band)
@@ -1439,24 +1811,44 @@ def iq_pick_device(lo, hi, m):
         if on(d) and covers(d): return d
     return None
 
-def iq_request(q):
+def iq_request(q, case=None, steady=False, still=None):
     lo, hi = sorted((float(q["lo"]), float(q["hi"])))
     if hi - lo < 0.05: lo, hi = (lo + hi) / 2 - 0.5, (lo + hi) / 2 + 0.5        # a click: 1 MHz around it
     n = min(max(int(q.get("n", 24)), 2), 60); secs = min(max(float(q.get("seconds", 20)), 3), 120)
+    msps = min(max(float(q["msps"]), 0.2), 80.0) if q.get("msps") else None
+    rec = {}
+    if str(q.get("gapfree") or "0").lower() not in ("0", "false"):
+        secs = min(max(float(q.get("seconds") or 5), 0.1), 60); rec = dict(gapfree=True, squelch_db=min(max(float(q["squelch_db"]), 0), 40) if q.get("squelch_db") not in (None, "") else 6)
+        bits = int(q.get("bits") or 8)
+        if bits not in (4, 8): raise ValueError("bits: 4 or 8")
+        if bits == 4:
+            if (msps or 8) > 8: raise ValueError("4-bit samples go up to 8 million samples a second")
+            rec["bits"] = 4
+        if still: rec.update(still=True, mhz=round(still, 4))
     c = db_rw()
     try:
+        unknowns.ensure(c); c.commit(); c.execute("BEGIN IMMEDIATE")         # held until the request is stored (unknowns.free_id)
         m = dict(c.execute("SELECT key, value FROM meta"))
         cur = json.loads(m["iq_req"]) if m.get("iq_req") else {}
         if cur.get("state") in ("queued", "capturing") and time.time() - cur.get("ts", 0) < 300:
             raise ValueError("an I/Q capture is already running")
-        dev = iq_pick_device(lo, hi, m)
+        dev = iq_pick_device(still or lo, still or hi, m, ("gapfree4" if rec.get("bits") == 4 else "gapfree") if rec else None)     # a video signal may reach over the end of the receiver's range
+        if not dev and still: raise ValueError(f"no switched-on receiver can record video at {still:g} MHz: it takes an ESP32-C5 with the current firmware, which covers 2.4 and 5 GHz")
+        if not dev and rec: raise ValueError(f"no switched-on receiver can record {lo:.1f}-{hi:.1f} MHz without gaps; an ESP32-C5 with the current firmware can, at 2.4 and 5 GHz")
         if not dev: raise ValueError(f"no switched-on receiver can tune {lo:.1f}-{hi:.1f} MHz")
-        if hi - lo > BD.RECEIVERS[dev]["bw_max"] * 0.85: raise ValueError(f"too wide for one capture with the {BD.RECEIVERS[dev]['name']} (max about {BD.RECEIVERS[dev]['bw_max'] * 0.85:.3g} MHz)")
-        req = dict(id=time.strftime("%Y%m%d-%H%M%S"), ts=time.time(), lo=round(lo, 4), hi=round(hi, 4), n=n, seconds=secs, device=dev, state="queued")
+        if not still and hi - lo > BD.RECEIVERS[dev]["bw_max"] * 0.85: raise ValueError(f"too wide for one capture with the {BD.RECEIVERS[dev]['name']} (max about {BD.RECEIVERS[dev]['bw_max'] * 0.85:.3g} MHz)")
+        req = dict(id=unknowns.free_id(c, IQ_DIR, time.time()), ts=time.time(), lo=round(lo, 4), hi=round(hi, 4), n=n, seconds=secs, device=dev, state="queued", **(dict(msps=msps) if msps else {}), **rec, **(dict(case=case, steady=steady) if case else {}), **({} if q.get("by") == "page" else dict(program=True)))
         c.execute("INSERT OR REPLACE INTO meta VALUES ('iq_req', ?)", (json.dumps(req),)); c.commit()
         return req
     finally:
         c.close()
+
+def video_still(body):
+    """Record a quarter second around mhz and try to make a picture of it, if it's analog video (videostill.py)."""
+    import videostill
+    f = float(body.get("mhz") or 0)
+    if not 0 < f < 1e5: raise ValueError("mhz: the middle of the signal")
+    return iq_request(dict(lo=f - videostill.HALF_MHZ, hi=f + videostill.HALF_MHZ, gapfree=1, squelch_db=0, seconds=videostill.SECONDS, msps=videostill.RATE, by=body.get("by")), still=f)
 
 def iq_list():
     c = db()
@@ -1469,7 +1861,7 @@ def iq_list():
             if not f.endswith(".json"): continue
             try: j = json.load(open(os.path.join(IQ_DIR, f)))
             except Exception: continue
-            out.append({k: j.get(k) for k in ("id", "ts", "lo", "hi", "fc", "fs", "device", "captures", "active_captures", "verdict", "error")})
+            out.append({k: j.get(k) for k in ("id", "ts", "lo", "hi", "fc", "fs", "device", "captures", "active_captures", "verdict", "error", "case", "program", "still")})
     return dict(request=req, sessions=out)
 
 def iq_result(i):
@@ -1711,6 +2103,7 @@ def classify_timeline(band, t0, t1):
         ts = np.array([r[0] for r in rows])
         M = np.stack([np.frombuffer(r[1], np.float16).astype(np.float32) for r in rows])
         X = np.stack([np.frombuffer(r[2], np.float16).astype(np.float32) for r in rows])
+    cctx = None
     for cs in need:
         sel = (ts >= cs) & (ts < cs + chunk) if rows else np.zeros(0, bool)
         if sel.sum() >= 3:
@@ -1719,29 +2112,34 @@ def classify_timeline(band, t0, t1):
             if band == "wifi5":
                 try: aps = ap_channels_from_survey() or None
                 except Exception: aps = None
-            r = clf.classify(M[idx], X[idx], f_lo, step, ts[idx], band, aps=aps)
+            if cctx is None: cctx = classify_context(m, band)
+            r = clf.classify(M[idx], X[idx], f_lo, step, ts[idx], band, aps=aps, **cctx)
             dets = r["detections"]
         else:
             dets = []
         _TL_CACHE[(band, chunk, cs, f_lo, step)] = dets
-    # merge identical detections in consecutive chunks into one box
+    # merge the same signal in consecutive chunks into one box
+    rank = {"high": 0, "likely": 1, "possible": 2}
     boxes, open_ = [], {}
     for cs in range(start, int(stop), chunk):
-        dets = _TL_CACHE.get((band, chunk, cs, f_lo, step), [])
-        keys = set()
-        for d in dets:
+        for d in _TL_CACHE.get((band, chunk, cs, f_lo, step), []):
             if d["kind"] == "spur": continue
-            k = (d["kind"], d["label"], round(d["lo"]), round(d["hi"]))
-            keys.add(k)
-            b = open_.get(k)
-            if b and b["t1"] >= cs - 1:
-                b["t1"] = cs + chunk; b["chunks"] += 1; b["evidence"] = d["evidence"]
-                if {"high": 0, "likely": 1, "possible": 2}[d["confidence"]] < {"high": 0, "likely": 1, "possible": 2}[b["confidence"]]:
-                    b["confidence"] = d["confidence"]
+            # a measured centre wobbles by a bin, and the name with it (FM station 90.8, 90.9, 91.0): the same name but for
+            # its numbers, on mostly the same frequencies, is the same signal
+            # (not on the Wi-Fi, DECT and cell bands: overlapping channels there are different signals)
+            name = d["label"] if band in BUILTIN_BANDS else re.sub(r"\d+(\.\d+)?", "#", d["label"])
+            same = lambda b: min(b["hi"], d["hi"]) - max(b["lo"], d["lo"]) >= 0.5 * max(b["hi"] - b["lo"], d["hi"] - d["lo"], step) or \
+                b["label"] == d["label"] and (round(b["lo"]), round(b["hi"])) == (round(d["lo"]), round(d["hi"]))
+            b = next((b for b in open_.get((d["kind"], name), ()) if cs - 1 <= b["t1"] < cs + chunk and same(b)), None)
+            if b:
+                b["t1"] = cs + chunk; b["chunks"] += 1; b["evidence"] = d["evidence"]; b["seen"].append(d)
+                if rank.get(d["confidence"], 3) < rank.get(b["confidence"], 3): b["confidence"] = d["confidence"]
             else:
-                b = dict(d, t0=cs, t1=cs + chunk, chunks=1); open_[k] = b; boxes.append(b)
-        for k in list(open_):
-            if k not in keys and open_[k]["t1"] < cs: del open_[k]
+                b = dict(d, t0=cs, t1=cs + chunk, chunks=1, seen=[d]); boxes.append(b)
+                open_[(d["kind"], name)] = [o for o in open_.get((d["kind"], name), ()) if o["t1"] >= cs - 1] + [b]
+    for b in boxes:                                          # named and placed as it was measured most often
+        L = b.pop("seen"); best = collections.Counter(d["label"] for d in L).most_common(1)[0][0]; d = next(d for d in L if d["label"] == best)
+        b.update({k: d[k] for k in ("label", "lo", "hi", "center", "media", "channel") if k in d})
     for b in boxes:
         b["t0"] = max(b["t0"], t0); b["t1"] = min(b["t1"], t1, now)
         b["wide"] = b["hi"] - b["lo"] > 60                                    # band-wide labels: list only, no box
@@ -1758,6 +2156,10 @@ def classify_timeline(band, t0, t1):
     if band in ("wifi", "wifi5"):
         try: boxes = cross_check_radio(boxes, band, t0, t1)
         except Exception: pass
+    if band not in BUILTIN_BANDS and band != "focus" and band not in SURVEYS:
+        try: boxes = name_boxes(boxes, band, t0, t1)
+        except Exception as e: print(f"web: naming signals in {band}: {e!r}", flush=True)
+    annotate_cases(boxes)
     if band in SURVEYS:                       # the survey also lists what the bands inside its range found
         for k, B in survey_parts(band, m):
             try: sub = classify_timeline(k, t0, t1)["boxes"]
@@ -2016,9 +2418,9 @@ def hw_status(force=False):
         elif not present: state, summ = ("bad" if assign and rid in assign.values() else "absent"), "unplugged / not connected"
         elif not alive: state, summ = "off", "receiver supervisor (airscan-rx) not running"
         else:
-            state = {"ok": "ok", "error": "warn", "stalled": "bad", "disconnected": "bad", "idle": "off", "stopped": "off"}.get(s, "warn")
+            state = {"ok": "ok", "error": "warn", "stalled": "bad", "disconnected": "bad", "idle": "off", "stopped": "off", "listening": "ok"}.get(s, "warn")
             summ = {"ok": "receiving · " + bands_line(rid), "error": "not answering", "stalled": "no new sweeps", "idle": "idle · no bands assigned",
-                    "disconnected": "dropped off USB", "stopped": "worker stopped"}.get(s, s or "starting")
+                    "disconnected": "dropped off USB", "stopped": "worker stopped", "listening": (st.get("doing") or "listening") + " · sweeps paused"}.get(s, s or "starting")
         details = [x for x in (st.get("details") or cand.get("details") or []) if x[0] != "Receives"]   # replaced by the two rows below
         if R.get("rx"): details[:0] = [["Can scan", fmt_ranges(R["rx"])], ["Bands it can sweep", band_coverage(rid)]]
         details += [["Scanning", bands_line(rid)], ["Last sweep", ago(st.get("last_ok"))]]
@@ -2037,7 +2439,7 @@ def hw_status(force=False):
                        help="Off: not used, no 'offline' warnings, and the scanner never power-cycles USB for it. Its bands stay assigned for when it's back."),
                   band_pills(rid),
                   dict(key="antenna", label="Antenna", type="select", value=antenna_of(m, rid), options=antennas.options(),
-                       help="Which antenna is connected. The Bands dialog and band cards then show how well it suits each band "
+                       help="Which antenna is connected. The band dialog and the antenna dialog then show how well it suits each band "
                             "(and, for a telescopic dipole, how long to set the arms).")] if rid in BD.RECEIVERS else []
         for f in schema:
             v = cfgv.get(f["key"], f.get("default"))
@@ -2113,7 +2515,7 @@ def hw_status(force=False):
                  ["Advice", "Use the official supply (5.1 V, 2.5 A for a Pi 3; 5 V, 5 A for a Pi 5) and a short, thick cable. Undervoltage can make USB devices drop off."]],
         config=[], actions=[]))
     # AirPcap + anything else on USB
-    if "cace:0102" in ids:
+    if any(u[0] == "cace:0102" for u in usb):
         out.append(dict(id="airpcap", name="AirPcap", title="AirPcap · 802.11b/g USB adapter", state="off", summary="plugged in · not used",
                         details=[["Chip", "ZD1211B + AL2230 (b/g only, no I/Q)"], ["Status", "Parked. Possible future use: beacon/SSID inventory per channel."]], config=[], actions=[]))
     other = [u for u in usb if u[0] not in USB_KNOWN and u[0][:4] not in ("303a", "1a86", "10c4", "0403") and u[0] not in claimed]
@@ -2127,7 +2529,7 @@ def hw_status(force=False):
 def set_band(dev, band, on):
     """Give `band` to receiver `dev` (taking it from the other one), or stop `dev` sweeping it."""
     if band not in BD.BANDS: raise ValueError("unknown band")
-    c = db_rw()
+    c = db_rw(change=True)
     try:
         m = dict(c.execute("SELECT key, value FROM meta"))
         _load_rx(m)
@@ -2162,7 +2564,7 @@ def hw_config(body):
     m = dict(dbq("SELECT key, value FROM meta")); _load_rx(m)
     if dev in BD.RECEIVERS and key == "enabled":
         on = val in (True, "true", 1, "1", "on")
-        c = db_rw()
+        c = db_rw(change=True)
         try:
             r = c.execute("SELECT value FROM meta WHERE key = 'rx_enabled'").fetchone()
             en = json.loads(r[0]) if r else {}
@@ -2187,16 +2589,33 @@ def hw_config(body):
     if dev in BD.RECEIVERS and key == "antenna":
         if val not in antennas.PRESETS: raise ValueError("unknown antenna")
         ck = BD.meta_keys(dev)[1]
-        c = db_rw()
+        c = db_rw(change=True)
         try:
             r = c.execute("SELECT value FROM meta WHERE key = ?", (ck,)).fetchone()
             cfg = json.loads(r[0]) if r else {}
+            if cfg.get("antenna") != val: cfg.pop("antenna_cm", None)       # a length belongs to the antenna it was set for
             cfg["antenna"] = val
             c.execute("INSERT OR REPLACE INTO meta VALUES (?,?)", (ck, json.dumps(cfg))); c.commit()
         finally:
             c.close()
         _HW["t"] = 0; _OV.clear()
         return dict(ok=True, note=f"antenna: {antennas.PRESETS[val][0]}")
+    if dev in BD.RECEIVERS and key == "antenna_cm":
+        good = antennas.PRESETS[antenna_of(m, dev)][1]
+        if not isinstance(good, tuple): raise ValueError("this antenna's length can't be set")
+        cm = float(val) if val not in (None, "") else None
+        if cm is not None and not good[1] <= cm <= good[2]: raise ValueError(f"length must be {good[1]:g}–{good[2]:g} cm")
+        ck = BD.meta_keys(dev)[1]
+        c = db_rw(change=True)
+        try:
+            r = c.execute("SELECT value FROM meta WHERE key = ?", (ck,)).fetchone()
+            cfg = json.loads(r[0]) if r else {}
+            cfg["antenna_cm"] = cm
+            c.execute("INSERT OR REPLACE INTO meta VALUES (?,?)", (ck, json.dumps(cfg))); c.commit()
+        finally:
+            c.close()
+        _HW["t"] = 0; _OV.clear()
+        return dict(ok=True, note=f"length: {cm:g} cm" if cm else "length: set for each band")
     if dev in BD.RECEIVERS:
         sch = _schema(m, dev).get(key)
         if not sch: raise ValueError("unknown setting")
@@ -2210,7 +2629,7 @@ def hw_config(body):
             if not lo <= v <= hi: raise ValueError(f"{key} must be {lo:g}–{hi:g}")
             if v.is_integer() and not sch.get("step"): v = int(v)
         ck = BD.meta_keys(dev)[1]
-        c = db_rw()
+        c = db_rw(change=True)
         try:
             r = c.execute("SELECT value FROM meta WHERE key = ?", (ck,)).fetchone()
             cfg = json.loads(r[0]) if r else {}
@@ -2259,65 +2678,18 @@ def hw_action(body):
     raise ValueError("unknown device or action")
 
 BUILTIN_BANDS = ("wifi", "wifi5", "dect", "n41")
+UI_DIR = os.path.join(HERE, "ui")
+UI_TYPES = {".css": "text/css; charset=utf-8", ".json": "application/json", ".js": "text/javascript; charset=utf-8"}
 
-def generic_bands(m):
-    """Bands beyond the four the page knows by heart that are worth a panel: some receiver sweeps them, or they have data."""
-    _load_rx(m)
-    a = BD.read_assign(m); out = []
-    for k in BD.BAND_ORDER:
-        if k in BUILTIN_BANDS: continue
-        B = BD.BANDS[k]
-        if not a.get(k):
-            try:
-                if not dbq("SELECT 1 FROM band_sweeps WHERE band = ? LIMIT 1", (k,)): continue
-            except Exception:
-                continue
-        out.append(dict(id=k, label=B["label"], short=B["short"], f_lo=B["f_lo"], f_hi=B["f_hi"], color=B.get("color"), about=B.get("about", ""),
-                        regions={str(c): list(r) for c, r in B["regions"].items()}))
-    return out
-
-def _panel_html(g):
-    from html import escape as e
-    b = g["id"]; lab = e(g["label"]); sh = e(g["short"])
-    return f"""<div id="panel-{b}" class="bandblk" data-band="{b}" hidden>
-<section>
-  <h2>{lab} · {g['f_lo']:g}–{g['f_hi']:g} MHz</h2>
-  <p class="sub">{e(g.get('about') or '')} <span class="mutedc">Swept by a receiver plugin.</span></p>
-  <div class="chart"><canvas id="spec-{b}" data-h="200"></canvas><div class="tip"></div></div>
-</section>
-<div class="wfwrap">
-<section id="wfsec-{b}" class="wfstick" data-band="{b}">
-  <div class="chart minispec"><canvas id="spec-{b}-mini" data-h="96"></canvas><div class="tip"></div></div>
-  <h2>{sh} · waterfall</h2>
-  <div class="chart"><canvas id="wf-{b}" data-h="150" data-full="260"></canvas><div class="tip"></div></div>
-</section>
-<section>
-  <h2>What's on the air · {sh} <span class="hnote airwin"></span></h2>
-  <div class="iqbox" data-band="{b}"></div>
-  <div id="dets-{b}" class="detlist"><span class="mutedc">analysing…</span></div>
-  <h3 style="margin:12px 0 6px">Decoded from raw captures</h3><div id="dec-{b}"><span class="mutedc">waiting…</span></div>
-</section>
-</div>
-<section id="floor-{b}">
-  <h2>{sh} · noise floor <span class="hnote">quietest level (10th percentile); a rising floor means interference or constant traffic</span></h2>
-  <div class="cards" id="cards-{b}"></div>
-  <div class="chart"><canvas id="trend-{b}" data-h="180"></canvas><div class="tip"></div></div>
-  <div class="legend" id="trlegend-{b}"></div>
-</section>
-</div>
-"""
+def ui_file(path):
+    """A file of the web page (/ui/name.js or .css) -> (bytes, type), or None."""
+    name = path[len("/ui/"):]
+    ctype = UI_TYPES.get(os.path.splitext(name)[1])
+    if not ctype or not re.fullmatch(r"[a-z0-9_-]+\.[a-z]+", name) or not os.path.isfile(os.path.join(UI_DIR, name)): return None
+    with open(os.path.join(UI_DIR, name), "rb") as f: return f.read(), ctype
 
 def page_html():
-    """index.html with panels for the plugin bands that are in use."""
-    with open(os.path.join(HERE, "index.html"), encoding="utf-8") as f: html = f.read()
-    try:
-        m = dict(dbq("SELECT key, value FROM meta"))
-        gb = generic_bands(m)
-    except Exception:
-        gb = []
-    html = html.replace("<!--GENERIC_PANELS-->", "".join(_panel_html(g) for g in gb), 1)
-    html = html.replace("/*GENERIC_JSON*/[]", json.dumps(gb).replace("</", "<\\/"), 1)
-    return html.encode("utf-8")
+    with open(os.path.join(HERE, "index.html"), "rb") as f: return f.read()
 
 def my_ap_blocks5():
     """Your APs' 5 GHz channel blocks [[first, last], ...] as their beacons announce them (for the touchscreen)."""
@@ -2425,6 +2797,31 @@ def waterfall(c, t0, t1, rows, kind, band="wifi"):
         out.append([float(edges[b]), float(edges[b + 1]), enc(v)])
     return dict(t0=t0, t1=t1, rows=out)
 
+def wf_crop(res, band, q):
+    """Fewer columns for a waterfall: only f0..f1 MHz, and at most `cols` of them (neighbours merged, keeping the
+    strongest), so a wide band sends what a screen can show instead of tens of MB. Adds f_lo and step (MHz) of the
+    columns sent. Does nothing unless cols, f0 or f1 is asked for."""
+    if not any(k in q for k in ("cols", "f0", "f1")) or not res["rows"]: return res
+    B = BD.BANDS.get(band)
+    if B: lo, step = B["f_lo"], B["step"]
+    else:
+        g = json.loads(dict(dbq("SELECT key, value FROM meta WHERE key = 'focus_grid'")).get("focus_grid") or "{}")
+        lo, step = g["f_lo"], g["step"]
+    n = len(base64.b64decode(res["rows"][0][2]))
+    a = max(0, min(n - 1, int(np.floor((float(q.get("f0", lo)) - lo) / step))))
+    b = max(a + 1, min(n, int(np.ceil((float(q.get("f1", lo + step * n)) - lo) / step)) + 1))
+    k = max(1, int(np.ceil((b - a) / min(max(int(q.get("cols", 4096)), 16), 4096))))
+    m = -(-(b - a) // k)
+    for r in res["rows"]:
+        v = np.frombuffer(base64.b64decode(r[2]), np.uint8)[a:b]
+        if k > 1:
+            v = np.where(v == 255, -1, v.astype(np.int16))                 # 255: no data, must not win the maximum
+            v = np.pad(v, (0, m * k - len(v)), constant_values=-1).reshape(m, k).max(1)
+            v = np.where(v < 0, 255, v).astype(np.uint8)
+        r[2] = base64.b64encode(v.tobytes()).decode()
+    return dict(res, f_lo=lo + a * step + (k - 1) * step / 2, step=step * k)
+
+
 def survey_waterfall(c, t0, t1, rows, kind, band):
     """The survey's own sweeps (every few minutes, whole range) with the bands being swept inside it filled in at their
     own times: a row where only those bands were swept shows them, and leaves the rest empty (255 = no data)."""
@@ -2486,14 +2883,15 @@ def spectrum_at(c, band, t0, t1):
     return dict(t0=float(min(x[0] for x in r)), t1=float(max(x[0] for x in r)), sweeps=len(r),
                 mean_avg=enc(10 * np.log10((10 ** (mean / 10)).mean(0))), max_hold=enc(mx.max(0)))
 
-def metrics(c, t0, t1, buckets):
+def metrics(c, t0, t1, buckets, chans=None):
     seconds = t1 - t0
     width = max(seconds / buckets, 1)
     out = {}
+    only = f" AND ch IN ({','.join('?' * len(chans))})" if chans else ""
     # one range scan on the (ts, ch) primary key; "SELECT DISTINCT ch" first would read the whole table every poll
-    for ch, b, f, l, p in c.execute("""SELECT ch, CAST((ts - ?) / ? AS INT) AS b, avg(floor), avg(level), max(peak)
-                                       FROM metrics WHERE ts >= ? AND ts <= ? GROUP BY ch, b ORDER BY ch, b""",
-                                    (t0, width, t0, t1)):
+    for ch, b, f, l, p in c.execute(f"""SELECT ch, CAST((ts - ?) / ? AS INT) AS b, avg(floor), avg(level), max(peak)
+                                       FROM metrics WHERE ts >= ? AND ts <= ?{only} GROUP BY ch, b ORDER BY ch, b""",
+                                    (t0, width, t0, t1, *(chans or []))):
         out.setdefault(str(ch), []).append([t0 + (b + 0.5) * width, round(f, 2), round(l, 2), round(p, 2)])
     return dict(t0=t0, t1=t1, series=out)
 
@@ -2539,7 +2937,7 @@ class H(BaseHTTPRequestHandler):
                     idle += 1; chunk = None
                     req, _ = _audio_meta()
                     if not req or req.get("id") != sid: break                    # stopped or replaced
-                    if req.get("mode") == "follow": chunk = bytes(int(audio.FS_AUDIO) // 2 * 2)      # nobody talking: silence, which also finds out if the browser left
+                    if req.get("mode") in ("follow", "soundlink"): chunk = bytes(int(audio.FS_AUDIO) // 2 * 2)      # nobody talking, or the music is off: silence, which also finds out if the browser left
                     elif idle > 30: break                                        # the worker never came
                 if chunk: self.wfile.write(chunk)
                 if time.monotonic() - t_ext > 10:
@@ -2560,6 +2958,25 @@ class H(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(b)))
         self.end_headers()
         self.wfile.write(b)
+
+    def send_call(self, q):
+        """A recorded walkie-talkie conversation (WAV). Safari plays sound only from a server that can send parts of a file."""
+        name = q.get("file") or ""
+        if not walkies.SAFE.match(name): return self.send(400, "bad file name", "text/plain")
+        try:
+            with open(os.path.join(CALL_DIR, name), "rb") as f: b = f.read()
+        except OSError: return self.send(404, "not found", "text/plain")
+        n = len(b); m = re.match(r"^bytes=(\d*)-(\d*)$", self.headers.get("Range") or ""); lo, hi = 0, n - 1
+        if m and (m[1] or m[2]):
+            lo, hi = (int(m[1]), min(int(m[2] or n - 1), n - 1)) if m[1] else (max(0, n - int(m[2])), n - 1)
+            if lo > hi: self.send_response(416); self.send_header("Content-Range", f"bytes */{n}"); self.send_header("Content-Length", "0"); return self.end_headers()
+            self.send_response(206); self.send_header("Content-Range", f"bytes {lo}-{hi}/{n}")
+        else: self.send_response(200)
+        self.send_header("Content-Type", "audio/wav"); self.send_header("Accept-Ranges", "bytes"); self.send_header("Content-Length", str(hi - lo + 1)); self.send_header("Cache-Control", "no-store")
+        if q.get("download"): self.send_header("Content-Disposition", f'attachment; filename="{name}"')
+        self.end_headers()
+        try: self.wfile.write(b[lo:hi + 1])
+        except (BrokenPipeError, ConnectionResetError): pass
 
     def send_data_file(self, path, q):
         """A picture (PNG) or a raw recording (streamed: they're hundreds of MB)."""
@@ -2587,12 +3004,16 @@ class H(BaseHTTPRequestHandler):
         sync_custom()
         u = urlparse(self.path); q = {k: v[0] for k, v in parse_qs(u.query).items()}
         if u.path == "/api/audio/stream": return self.audio_stream(q.get("id", ""))
+        if u.path == "/api/walkies/audio": return self.send_call(q)
         if u.path in ("/api/picture", "/api/baseband/file"): return self.send_data_file(u.path, q)
         if u.path == "/mcp":                       # no server-initiated stream: POST only
             self.send_response(405); self.send_header("Allow", "POST"); self.send_header("Content-Length", "0"); self.end_headers(); return
         try:
             if u.path in ("/", "/index.html"):
                 return self.send(200, page_html(), "text/html; charset=utf-8")
+            if u.path.startswith("/ui/"):
+                f = ui_file(u.path)
+                return self.send(200, *f) if f else self.send(404, "not found", "text/plain")
             c = db()
             try:
                 if u.path == "/api/meta":
@@ -2600,8 +3021,10 @@ class H(BaseHTTPRequestHandler):
                 elif u.path == "/api/waterfall":
                     band = q.get("band", "wifi")
                     if band not in BD.BANDS and band != "focus": return self.send(400, "bad band", "text/plain")
-                    t0, t1 = win_of(q, 3600)
-                    res = waterfall(c, t0, t1, min(int(q.get("rows", 300)), 1200), q.get("kind", "max"), band)
+                    # a window given exactly is kept, even if it ends in the future: its rows are the page's time grid
+                    t0, t1 = sorted((float(q["t0"]), float(q["t1"]))) if "t0" in q and "t1" in q else win_of(q, 3600)
+                    res = waterfall(c, t0, t1, min(max(int(q.get("rows", 300)), 1), 2000), q.get("kind", "max"), band)
+                    res = wf_crop(res, band, q)
                 elif u.path == "/api/latest":
                     band = q.get("band", "wifi")
                     if band not in BD.BANDS and band != "focus": return self.send(400, "bad band", "text/plain")
@@ -2627,6 +3050,18 @@ class H(BaseHTTPRequestHandler):
                     res = iq_list()
                 elif u.path == "/api/iq/result":
                     res = iq_result(q.get("id", ""))
+                elif u.path == "/api/unknowns":
+                    res = unknown_list(q.get("state"), q.get("band"))
+                elif u.path == "/api/unknowns/one":
+                    res = unknown_get(q.get("id", 0))
+                elif u.path == "/api/classifiers":
+                    res = dict(classifiers=_unknown_db(unknowns.rules))
+                elif u.path == "/api/iq/picture":
+                    import iqdemod, imaging
+                    rows, notes = iqdemod.picture(iqdemod.load(IQ_DIR, q.get("id", "")), **iq_selection(q))
+                    b = imaging.png(rows)
+                    if q.get("json") != "1": return self.send(200, b, "image/png")
+                    res = dict(notes, png=base64.b64encode(b).decode())
                 elif u.path in ("/api/iq/samples", "/api/iq/demod"):
                     import iqdemod
                     try:
@@ -2653,14 +3088,23 @@ class H(BaseHTTPRequestHandler):
                     res = modem_summary(*win_of(q, 1800, 60, 14 * 86400))
                 elif u.path == "/api/rawcap":
                     res = rawcap_summary(*win_of(q, 900, 60, 86400))
+                elif u.path == "/api/decoded":
+                    res = decoded_page(*win_of(q, 3600, 60, 14 * 86400), band=q.get("band"), kind=q.get("kind"), trail=q.get("trail") == "1")
+                elif u.path == "/api/cars": res = cars_page()
+                elif u.path == "/api/decoded/history":
+                    res = decoded_history(q.get("kind"), q.get("id", ""), q.get("model"), *win_of(q, 86400, 60, 14 * 86400))
                 elif u.path == "/api/scan":
                     res = scan_get()
                 elif u.path == "/api/tokens":
                     res = token_list()
+                elif u.path == "/api/time":
+                    res = scan_time()
                 elif u.path == "/api/bands":
                     res = bands_catalogue()
                 elif u.path == "/api/audio":
                     res = audio_status()
+                elif u.path == "/api/aircraft":
+                    res = aircraft_status()
                 elif u.path == "/api/media":
                     res = media_page()
                 elif u.path == "/api/channels":
@@ -2668,8 +3112,11 @@ class H(BaseHTTPRequestHandler):
                 elif u.path == "/api/channels/near":
                     try: res = channels_near()
                     except ValueError as e: return self.send(400, json.dumps(dict(error=str(e))), "application/json")
+                elif u.path == "/api/walkies":
+                    try: res = walkies_page(q.get("limit") or 100, float(q["mhz"]) if q.get("mhz") else None)
+                    except ValueError: return self.send(400, json.dumps(dict(error="limit and mhz must be numbers")), "application/json")
                 elif u.path == "/api/pictures":
-                    res = pictures()
+                    res = pictures_page()
                 elif u.path == "/api/recordings":
                     res = recordings_get()
                 elif u.path == "/api/baseband":
@@ -2682,7 +3129,7 @@ class H(BaseHTTPRequestHandler):
                     res = quiet_list(min(float(q.get("seconds", 86400)), 14 * 86400))
                 elif u.path == "/api/metrics":
                     t0, t1 = win_of(q, 86400)
-                    res = metrics(c, t0, t1, min(int(q.get("buckets", 300)), 2000))
+                    res = metrics(c, t0, t1, min(int(q.get("buckets", 300)), 2000), [int(x) for x in q.get("ch", "").split(",") if x][:200])
                 elif u.path == "/api/spectrum_at":
                     band = q.get("band", "wifi")
                     if band not in BD.BANDS and band != "focus": return self.send(400, "bad band", "text/plain")
@@ -2741,7 +3188,7 @@ class H(BaseHTTPRequestHandler):
                 self.send_response(401); self.send_header("WWW-Authenticate", 'Bearer realm="air-scanner"')
                 self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(b))); self.end_headers()
                 self.wfile.write(b.encode()); return
-            code, out = mcp_server.handle_http(body, scope)
+            code, out = mcp_server.handle_http(body, scope, f"http://{self.headers['Host']}" if self.headers.get("Host") else None)
             if out is None:
                 self.send_response(202); self.send_header("Content-Length", "0"); self.end_headers(); return
             return self.send(code, json.dumps(out, default=str), "application/json")
@@ -2752,7 +3199,10 @@ class H(BaseHTTPRequestHandler):
                 return self.send(200, json.dumps(quiet_end()), "application/json")
             if u.path == "/api/scan":
                 return self.send(200, json.dumps(scan_set(q)), "application/json")
+            if u.path == "/api/audio/keep": audio_extend(str(self._json_body().get("id"))); return self.send(200, json.dumps(audio_status()), "application/json")
+            if u.path == "/api/listen/now": return self.send(200, json.dumps(listen_now(self._json_body())), "application/json")
             if u.path == "/api/audio/skip": return self.send(200, json.dumps(audio_skip()), "application/json")
+            if u.path == "/api/audio/channel": return self.send(200, json.dumps(audio_channel(self._json_body())), "application/json")
             if u.path in ("/api/audio/start", "/api/audio/stop"):
                 body = self._json_body()
                 res = audio_start(body) if u.path == "/api/audio/start" else audio_stop(body)
@@ -2762,6 +3212,8 @@ class H(BaseHTTPRequestHandler):
                 fn = {"/api/recordings": recording_save, "/api/recordings/delete": recording_delete, "/api/recordings/enable": recording_enable,
                       "/api/station": station_set, "/api/pictures/delete": picture_delete}[u.path]
                 return self.send(200, json.dumps(fn(body)), "application/json")
+            if u.path in ("/api/walkies/set", "/api/walkies/delete"):
+                return self.send(200, json.dumps(walkies_post(u.path.rsplit("/", 1)[1], self._json_body())), "application/json")
             if u.path in ("/api/channels/location", "/api/channels/data", "/api/channels/pick", "/api/channels/add", "/api/channels/import", "/api/channels/remove", "/api/channels/set"):
                 return self.send(200, json.dumps(channels_post(u.path.rsplit("/", 1)[1], self._json_body())), "application/json")
             if u.path in ("/api/custom-range", "/api/custom-range/delete"):
@@ -2772,6 +3224,8 @@ class H(BaseHTTPRequestHandler):
             if u.path in ("/api/tokens", "/api/tokens/revoke"):
                 body = self._json_body()
                 return self.send(200, json.dumps(token_create(body) if u.path == "/api/tokens" else token_revoke(body)), "application/json")
+            if u.path == "/api/time": return self.send(200, json.dumps(scan_time_set(self._json_body())), "application/json")
+            if u.path == "/api/cars": return self.send(200, json.dumps(cars_set(self._json_body())), "application/json")
             if u.path == "/api/netlabel":
                 body = self._json_body()
                 return self.send(200, json.dumps(netlabel_set(body)), "application/json")
@@ -2787,6 +3241,14 @@ class H(BaseHTTPRequestHandler):
                 return self.send(200, json.dumps(res), "application/json")
             if u.path == "/api/iq":
                 return self.send(200, json.dumps(iq_request(q)), "application/json")
+            if u.path == "/api/video/still": return self.send(200, json.dumps(video_still(self._json_body())), "application/json")
+            if u.path in ("/api/unknowns/capture", "/api/unknowns/state"):
+                body = self._json_body()
+                res = unknown_capture(body) if u.path == "/api/unknowns/capture" else \
+                    _case_brief(_unknown_db(unknowns.set_state, body.get("id"), body.get("state"), body.get("note")))
+                return self.send(200, json.dumps(res), "application/json")
+            if u.path in ("/api/classifiers", "/api/classifiers/test", "/api/classifiers/delete"):
+                return self.send(200, json.dumps(classifiers_post(u.path.rsplit("/", 1)[1], self._json_body()), default=str), "application/json")
             if u.path == "/api/sdr/recover":
                 return self.send(200, json.dumps(sdr_recover()), "application/json")
             self.send(404, "not found", "text/plain")
@@ -2812,6 +3274,7 @@ def _warm_timelines():
                 c = db()
                 try: m = dict(c.execute("SELECT key, value FROM meta"))
                 finally: c.close()
+                _load_rx(m)                                # the receivers found so far, also when nobody has opened the page
                 live = [b for b in BD.BAND_ORDER if BD.read_assign(m).get(b)] + (["focus"] if m.get("focus_grid") else [])
             except Exception:
                 live = list(VALID_BANDS)
@@ -2821,10 +3284,19 @@ def _warm_timelines():
                 for band in live:
                     try:
                         tl = classify_timeline(band, time.time() - secs, time.time())
-                        if secs == 900 and band != "focus": media_record(band, tl.get("boxes") or [])
-                    except Exception: pass
+                    except Exception: continue
+                    if secs != 900: continue
+                    for watch in ([media_record] if band != "focus" else []) + [unknown_watch]:
+                        try: watch(band, tl.get("boxes") or [])
+                        except Exception as e: print(f"{watch.__name__} {band}:", e, flush=True)
+                    if n % 5 == 1:
+                        try: screen_watch(band)
+                        except Exception as e: print(f"screen_watch {band}:", e, flush=True)
             try: channels_watch()
             except Exception as e: print("channels:", e, flush=True)
+            if n % 60 == 1:                              # old walkie-talkie recordings go even when no scan adds new ones
+                try: walkies_expire()
+                except Exception as e: print("walkies:", e, flush=True)
             trim()
             time.sleep(60)
     threading.Thread(target=run, daemon=True, name="warm").start()

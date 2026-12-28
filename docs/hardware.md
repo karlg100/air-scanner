@@ -85,6 +85,16 @@ chip also makes **self-spurs** at its LO and at crystal harmonics; the classifie
 Raw captures are **snapshots**: about 16 k samples each, roughly 0.8 ms at 20 MS/s, with gaps between captures. Steady
 or repeating signals show clearly. Very rare short bursts can be missed.
 
+The ESP32-C5 can also **record without gaps** (firmware with `REC` in its `CAPS`; needs a board with PSRAM, such as Seeed's XIAO ESP32-C5).
+It drops the silence itself, because USB carries only about 1 MB/s, half a million samples a second:
+
+Four extra wires to the Pi's second SPI bus carry such recordings (at 5 GHz, and with shielded wires at 2.4 GHz too) almost four times as fast as USB (3.9 MB/s measured): see [esp32-spi.md](esp32-spi.md).
+
+| Rate | Everything, silence included | Only signals |
+| --- | --- | --- |
+| 4, 8, 10 MS/s | about 4 million samples (0.5 s at 8 MS/s), no gaps | as long as you like while signals fill less than about 1/16 of the time at 8 MS/s; 8 MB of memory takes up the peaks. A signal on the air 27% of the time fills it in about 2.3 s; with 4-bit samples 5 s of it lost nothing |
+| 20 MS/s | 3072 of every 8192 samples (38%), evenly spread, for at least 0.25 s: enough for [a still from analog video](user-guide.md#stills-from-analog-video) | nearly without gaps: 2,000 of 60 million samples lost on a home's 5 GHz band |
+
 ## RTL-SDR dongles (`rtl0`, …)
 
 | | RTL2832U + R820T2 (Nooelec NESDR Smart, RTL-SDR Blog V3) |
@@ -105,11 +115,21 @@ or repeating signals show clearly. Very rare short bursts can be missed.
 - **What's identified:** the generic classifier finds signals in any band (width, duty cycle, steady or bursty) and
   names them from the band's list of expected signals (433.92 MHz remotes, Z-Wave, LoRaWAN channels, ADS-B). **Capture
   I/Q** works as on the ESP32s.
+- **Radio stations:** with the FM band assigned, every `radio_every_s` (90 s) the dongle records 2 MHz of it for `radio_s` (12 s), at
+  a gain it finds itself, and every station in there is read: RDS always, HD Radio with `scripts/install-nrsc5.sh`. A Pi 5 or
+  a PC is needed; a Pi 3 or 4 leaves this off. A weak station (up to
+  about 11 dB below what its name and song need) is shown by its call sign first, sometimes only after a few rounds. Its name and text
+  are put together from their repeats: every third turn stays on one such station for a minute, and stops when you want the receiver.
+  Call signs are checked against the FCC's list of stations on each channel, which the scanner downloads once a month. An antenna away from the computer and its screen helps more than gain does.
 - **rtl_433 decoding:** every `listen_every_s` (60 s) the dongle stops sweeping for `listen_s` (10 s) and listens on
   433.92, 868.3 or 915 MHz (one assigned band per turn), streaming its I/Q into rtl_433. Every sensor, remote or meter
   rtl_433 recognises (250+ protocols) is stored with its readings; the matching detection becomes **decoded ✓** and
-  the band's "Decoded" list shows the devices. Needs `rtl-433` (install.sh installs it). An ADS-B decoder (dump1090)
-  could plug in the same way ([plugins.md](plugins.md#listeners)).
+  the band's "Decoded" list shows the devices. install.sh installs the packaged `rtl-433` and builds a current one with
+  `scripts/build-rtl433.sh` (`tools/rtl_433`), which is used first because it knows more devices. Other decoders can plug in
+  the same way ([plugins.md](plugins.md#listeners)).
+- **Aircraft:** while 1090 MHz is assigned to it, the dongle receives aircraft for `air_s` (4 s) every `air_every_s` (30 s), and on 978 MHz for
+  `uat_s` (3 s) every `uat_every_s` (120 s; set `uat_s` to 0 outside the US); see
+  [the user guide](user-guide.md#aircraft).
 - **USB reset:** the card's **USB reset** re-enumerates the dongle (it has no reset line of its own).
 
 ### Which dongle
@@ -150,6 +170,10 @@ The scanner's auto-recovery therefore never power-cycles while another receiver 
 
 **Mitigations that work today:** touchscreen backlight off (MORE → Screen off) and the original ESP32 switched off (its
 ON/OFF pill).
+
+**Radio noise from the PiTFT:** an SDR beside the display hears it. On a Pi 5 with an RTL-SDR, each redraw was a 0.1 s burst
+from below 433 to above 434.7 MHz, and the lit backlight raised the noise near 434.3 MHz by about 5 dB. The scanner stops
+redraws while rtl_433 listens below 450 MHz. For the best reception there, switch the screen off: that ends both.
 
 ## Flashing ESP-SDR
 

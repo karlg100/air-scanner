@@ -54,24 +54,24 @@ def test_your_labels_win_and_name_things():
     db = sqlite3.connect(":memory:"); NL.ensure_table(db)
     for b in B: NL.set_label(db, "bssid", b, owner="neighbour")                  # "that one's the flat downstairs"
     for b in N: NL.set_label(db, "bssid", b, name="Smiths' router")
-    NL.set_label(db, "bssid", A[0], name="Basement")
+    NL.set_label(db, "bssid", A[0], name="Office")
     NL.set_label(db, "ssid", "Neighbour5G", name="Smiths")
     ns = nets(); NL.resolve(ns, NL.load_labels(db), pi_bssid=A[3])
     by = {n["bssid"]: n for n in ns}
     assert all(by[b]["owner"] == "neighbour" for b in B)
-    assert all(by[b]["ap_name"] == "Basement" for b in A)                       # one BSSID's name names the AP
+    assert all(by[b]["ap_name"] == "Office" for b in A)                       # one BSSID's name names the AP
     assert by[N[0]]["ap_name"] == "Smiths' router" and by[N[0]]["owner"] == "neighbour" and by[N[0]]["ssid_name"] == "Smiths"
     NL.set_label(db, "bssid", A[0], owner="auto", name="")                       # back to automatic, name cleared
     assert db.execute("SELECT count(*) FROM net_labels WHERE key = ?", (A[0],)).fetchone()[0] == 0
 
 
 def test_ap_names_json_is_imported_once(tmp_path, monkeypatch):
-    (tmp_path / "ap_names.json").write_text('{"_comment": "x", "11:22:33:44": "Basement"}')
+    (tmp_path / "ap_names.json").write_text('{"_comment": "x", "11:22:33:44": "Office"}')
     monkeypatch.setattr(NL, "HERE", str(tmp_path))
     db = sqlite3.connect(":memory:"); db.execute("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT)")
     assert NL.seed_from_legacy(db, nets())
     L = NL.load_labels(db)
-    assert {b for b, v in L["bssid"].items() if v["name"] == "Basement"} == set(A) and not any(L["bssid"][b]["owner"] for b in A)
+    assert {b for b, v in L["bssid"].items() if v["name"] == "Office"} == set(A) and not any(L["bssid"][b]["owner"] for b in A)
     ns = nets(); NL.resolve(ns, L, legacy=NL.legacy_names())
-    assert all(n["owner"] == "mine" and n["ap_name"] == "Basement" for n in ns if n["bssid"] in A)     # listed: yours, no Pi link needed
+    assert all(n["owner"] == "mine" and n["ap_name"] == "Office" for n in ns if n["bssid"] in A)     # listed: yours, no Pi link needed
     assert not NL.seed_from_legacy(db, nets())                                   # only once

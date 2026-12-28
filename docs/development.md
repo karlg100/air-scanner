@@ -16,6 +16,8 @@ git checkout main && git merge --ff-only dev && git push
 git tag -a v1.1.0 -m "v1.1.0" && git push origin v1.1.0
 ```
 
+`install.sh` installs the latest release that isn't marked as a pre-release, so a new release reaches users as soon as it's published.
+
 Add a dated section to [CHANGELOG.md](../CHANGELOG.md) before tagging.
 
 ## Continuous integration
@@ -27,9 +29,10 @@ Add a dated section to [CHANGELOG.md](../CHANGELOG.md) before tagging.
 | --- | --- |
 | compileall | every `.py` file in the repo compiles |
 | pyflakes | no undefined names or other real errors (style warnings are ignored) |
-| shellcheck | `scripts/*.sh`, `tools/*.sh` and `radio.sh` at warning level |
+| shellcheck | `install.sh`, `scripts/*.sh`, `tools/*.sh` and `radio.sh` at warning level |
 | pytest | the unit tests in `tests/` |
 | systemd | every unit has an `ExecStart` |
+| installer | `tests/installer.sh` on fresh x86 and ARM machines: install, update, a broken update, roll back, uninstall |
 
 `.github/workflows/channels.yml` rebuilds the police, fire and EMS channel list ([channel-list.md](channel-list.md)) at
 09:17 UTC on the 3rd of each month and replaces the one commit on the `data` branch. GitHub runs schedules only from the
@@ -51,6 +54,7 @@ The tests need the packages in `requirements.txt`, a C compiler for the fake lib
 | `test_bands.py` | band grids, which receiver supports which band, sweep plans, the C5's 19 LOs, band assignment |
 | `test_iqanalyse.py` | synthetic Bluetooth, chirp and OFDM bursts classify correctly; pure noise gives no bursts; SigMF round trip |
 | `test_phy154.py` | a synthetic 802.15.4 frame at 8 MS/s decodes with a valid FCS; MAC header parsing |
+| `test_datamodes.py` | the data decoders (APRS, AIS, SAME, RS41, POCSAG, FLEX, LoRa) on simulated transmissions in noise, and their listeners |
 | `test_modem.py` | grouping Zigbee/Thread PANs from survey results |
 | `test_repo.py` | markdown links resolve, the page's scripts parse (`node --check`), no secrets or site-specific files are committed, firmware folders are complete, `deploy.sh` restarts every service that uses a changed module |
 | `test_plugins.py` | plugin registry, host-side spectra, the generic sweep plan, the simulated receiver, the generic classifier, a drop-in plugin adding a band, classifier and decoder |
@@ -59,7 +63,12 @@ The tests need the packages in `requirements.txt`, a C compiler for the fake lib
 | `test_catalogue.py` | the band catalogue, 902–928 MHz detectors, the rtl_433 rotation |
 | `test_channels.py` | Police & Fire: the FCC list builder, finding agencies, ranges, activity (all data invented) |
 | `test_follow.py` | follow mode against a simulated band: voices with tones, a digital channel, noise |
+| `test_walkies.py` | walkie-talkie channels, CTCSS and DCS codes, scanning by code, recordings and their limits, the page's requests |
+| `test_timeshare.py` | time shares: every job gets its part, no catching up, the record of what was done, the settings, the scanner following them |
 | `test_audio.py`, `test_imaging.py` | demodulators, weather fax and SSTV from synthetic signals |
+| `test_decoded.py` | decoded data: storing, grouping, history, and the names it gives signals |
+| `test_digital.py` | P25 and DMR calls made by `radio_tx.py`: error correction, speech codec, weak signals, encryption, call log |
+| `test_unknowns.py`, `test_unknowns_mcp.py` | unknown signals: cases, captures, decoding, learned classifiers; the whole route over MCP against a simulated scanner |
 | `test_mcp.py` | the MCP server over HTTP and stdio, against a simulated scanner |
 
 New decoders should come with a synthetic-signal test like the ones in `test_iqanalyse.py` and `test_phy154.py`.
@@ -79,35 +88,27 @@ variables), and `tests/fake_librtlsdr.c` a fake RTL-SDR.
 
 ## Running the page without a Pi
 
-`tools/api_snapshot.py` saves every API response the page needs into one JSON file. `tools/snapshot_server.py` serves
-`index.html` against that file, so you can work on the UI on a laptop:
+`tools/demo_db.py` makes a database of made-up sweeps, networks, sensors and events from three receivers. With `--live` it
+keeps adding sweeps, so the page behaves as on a running scanner:
 
 ```sh
-# on the Pi
-~/venv/bin/python ~/air-scanner/tools/api_snapshot.py /tmp/snap.json
-# on the laptop
-scp pi@air-scanner.local:/tmp/snap.json tools/snap.json
-python tools/snapshot_server.py tools/snap.json --port 8099    # then open http://localhost:8099
+python tools/demo_db.py /tmp/demo/airscan.db --live &          # takes a few seconds before it's ready
+AIRSCAN_DB=/tmp/demo/airscan.db AIRSCAN_HTTP_PORT=8099 python web.py     # then open http://localhost:8099
 ```
 
-`tools/snap.json` is in `.gitignore`: a snapshot contains your neighbours' network names.
+The page is `index.html` and the files in `ui/`: edit one and reload.
 
 ## Screenshots
 
-The images in `docs/images/` are made by `tools/screenshots.py`, from a snapshot:
+`tools/screenshots.py` makes the page's images in `docs/images/` from that demo database, so nobody's real networks are in them:
 
 ```sh
-pip install playwright pygame && playwright install chromium
-python tools/screenshots.py tools/snap.json --out docs/images
+pip install playwright && playwright install chromium
+python tools/screenshots.py --out docs/images
 ```
 
-- **Clock:** it freezes the browser clock at the snapshot's time, so "last 1 h" windows match the data.
-- **Privacy:** it replaces every SSID with Network-A, -B… and every MAC address with a made-up `02:00:00:…` address,
-  and blurs the Bluetooth device list. `--raw` turns that off, for local use only.
-- **Touchscreen:** the touchscreen image comes from `tft.py` itself, rendered off-screen (`SDL_VIDEODRIVER=dummy`,
-  `AIRSCAN_TFT_OUT=png:`).
-
-Before committing new screenshots, check them for anything you don't want public.
+The touchscreen's image comes from `tft.py` itself, rendered off-screen (`SDL_VIDEODRIVER=dummy`, `AIRSCAN_TFT_OUT=png:`,
+`AIRSCAN_API=http://localhost:8099/`).
 
 ## Code layout
 

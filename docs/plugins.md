@@ -85,7 +85,9 @@ hardware card and the touchscreen.
 | `iq_plan(lo, hi)` | LO, rate and filter for a **Capture I/Q** selection |
 | `focus_plan(lo, hi)` | Fine-resolution sweep of a focus range |
 | `jobs()` | On-device extras run between sweeps: `[fn(ctx) -> (tag, replaces_raw) or None]` |
+| `tasks(bands)` | Those extras that can have a share of the receiver's time: `[dict(id, title, about, run, turn_s, every_s, ready)]`. While `ctx.scheduled` is set, `jobs()` leaves them out |
 | `stream(fc, rate, seconds, chunk)` | Continuous I/Q for listeners: yields `(samples, raw_int16 or None)`. The default strings captures together; override it if the device can stream (the RTL-SDR plugin does). |
+| `record(rate, seconds, squelch_db, keep_going, max_samples, bits, burst_us, on_frame)` | Optional, with `"gapfree"` in `caps.features`: a recording without gaps that leaves the silence out, for **Record without gaps** (`iqrec.py`). `bits=4` and `burst_us` only with `"gapfree4"` |
 | `status()` | Extra `[label, value]` rows for the hardware card |
 | `close()` | Let go of the device |
 
@@ -180,15 +182,33 @@ seconds every `listen_every_s`, one assigned band per turn. It calls `fn(rx, ban
 `rx.tune()`, reads `rx.stream(fc, rate, seconds)` (gap-free on an RTL-SDR, strung-together captures elsewhere) and
 returns decodes as dicts with `model`, `id`, `freq_mhz`, `ts` and any readings. They're stored in the `decodes` table,
 and `web.py` marks the matching detections **decoded ✓**. Give the function an `available()` attribute if it depends
-on an external program.
+on an external program or on the time of day, and `every_s` if one turn in so many seconds is enough. `rx.home` is
+the scanner's position, (lat, lon), or None if nobody set it. Aircraft, stations and
+other things that aren't sensors are returned with a `kind`, as described in [decoded.md](decoded.md); the page then shows them
+without any change to it.
 
-The built-in one is `receivers/rtl433.py`: it pipes the I/Q as cu8 into `rtl_433 -r cu8:- -F json` for the 433, 868
+Optional attributes of the function:
+
+| Attribute | Effect |
+| --- | --- |
+| `fn.schedule = ("air_s", "air_every_s")` | Its own clock instead of a turn in the shared rotation. Names two receiver settings: seconds per turn, and seconds between turns. 0 or missing turns it off. Checked between bands; it gives way to anyone who wants the receiver. |
+| `fn.title`, `fn.about` | What it is called and what it brings in, for the Scan time dialog; `fn.titles = {band: (title, about)}` where one function serves several bands |
+| `fn.every(db, usual)` | Seconds until the next turn, in place of the second setting: lightning listens more often during a storm. |
+| `fn.store(db, device, band, decodes, source)` | Keeps the decodes itself, in place of the usual rows in `decodes`. |
+| `fn.gain = "own"` | It sets the gain itself. Otherwise the receiver's `listen_gain` is used. The sweep gain is restored either way. |
+| `fn.decode(recording, state)` | `fn(rx, band, seconds, state)` then only records and returns something picklable (or None), and `decode` makes the decodes in the decoder process. Each half keeps its own `state`, a JSON dict, between turns; `fn` can read decode's in `state["decoded"]`. |
+
+`receivers/radio.py` uses all three: it records 2 MHz of the FM band for 12 s, and the decoder process then reads the RDS
+(`rds.py`) and HD Radio (`nrsc5`, a separate GPL-3 program) of every station in it. `POST /api/listen/now {"band": "fm"}` runs a
+band's scheduled listeners turn after turn, at once.
+
+The built-in ones are `receivers/datarx.py` (the scanner's own decoders in `datamodes/`: APRS, weather balloons, pagers, AIS; see
+[identification.md](identification.md#data-signals)) and `receivers/rtl433.py`: it pipes the I/Q as cu8 into `rtl_433 -r cu8:- -F json` for the 433, 868
 and 915 MHz bands. rtl_433 is GPL-2.0 and runs as a separate process, so nothing of it is linked in.
 
-```python
-def register(api):
-    api.add_listener("adsb", "dump1090", my_dump1090_listener)   # e.g. pipe 2 MS/s cu8 into dump1090 --ifile -
-```
+Aircraft on 1090 and 978 MHz have two more: `receivers/adsb.py` and `uat978.py` decode them themselves (`modes.py`, `uat.py`, `aircraft.py`), with no
+external program. They have schedules of their own: `listen.schedule = ("air_s", "air_every_s")` names the settings for how
+long and how often, so they don't wait for a turn among the sensor bands.
 
 Installed Python packages can register the same way, through an `airscan.plugins` entry point that names a
 `register(api)` function. `AIRSCAN_DRIVERS=esp_sdr,rtlsdr` limits which drivers run. `meta.rxd.plugins` lists what

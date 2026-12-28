@@ -8,7 +8,7 @@ and a 26 MHz band needs about 15 tunings.
 The kernel's DVB-T TV driver grabs these dongles first; scripts/install.sh blacklists it (system/modprobe.d). The driver
 shows that as the reason when it happens.
 """
-import os, sys, ctypes, ctypes.util, logging
+import os, sys, time, ctypes, ctypes.util, logging
 import numpy as np
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -36,6 +36,11 @@ DEFAULT_RATE = 2400000
 _v = np.arange(65536)
 _LUT = ((_v & 0xFF) - 128).astype(np.float32) + 1j * ((_v >> 8) - 128).astype(np.float32)
 _LUT = _LUT.astype(np.complex64); del _v
+
+
+_ASYNC_CB = ctypes.CFUNCTYPE(None, ctypes.c_void_p, ctypes.c_uint32, ctypes.c_void_p)
+USB_BYTES, USB_BUFFERS = 65536, 32      # a stream's transfers: 2 MB waiting at any time, 0.4 s at 2.4 MS/s (Linux allows 16 MB)
+STALL_S = 5.0                           # no samples for this long: the dongle is gone
 
 
 class _Lib:
@@ -67,6 +72,9 @@ class _Lib:
         for name, args in (("rtlsdr_set_bias_tee", [vp, i32]), ("rtlsdr_set_tuner_bandwidth", [vp, u32])):   # newer versions only
             if hasattr(L, name):
                 f = getattr(L, name); f.restype = i32; f.argtypes = args
+        if hasattr(L, "rtlsdr_read_async") and hasattr(L, "rtlsdr_cancel_async"):
+            L.rtlsdr_read_async.restype = i32; L.rtlsdr_read_async.argtypes = [vp, _ASYNC_CB, vp, u32, u32]
+            L.rtlsdr_cancel_async.restype = i32; L.rtlsdr_cancel_async.argtypes = [vp]
         cls._lib = L
         return L
 
@@ -174,6 +182,15 @@ class RtlSdrDriver(Driver):
                           "HF (0.1-65 MHz) instead of VHF/UHF. 0 = none. An RTL-SDR Blog V4 has HF built in and needs none."),
                 dict(key="raw_every", label="Raw I/Q captures per sweep", type="number", default=2, min=0, max=10,
                      help="Captures for burst analysis and decoders in each assigned band. 0 turns them off."),
+                dict(key="lightning_s", label="Lightning listen time (s)", type="number", default=10, min=0, max=60,
+                     help="With the Lightning band assigned: how long the dongle stays at 53 MHz to listen for flashes. 0 turns it off."),
+                dict(key="lightning_every_s", label="Listen for lightning every (s)", type="number", default=120, min=20, max=3600,
+                     help="It's every 20 s for 20 minutes after a flash. Listening longer and more often catches more flashes; sweeps get slower."),
+                dict(key="radio_s", label="Radio station listen time (s)", type="number", default=12, min=0, max=60,
+                     help="When the FM band is assigned here, sweeping pauses to record 2 MHz of it for this long, and every station in it is read: "
+                          "name, call sign, song (RDS, and HD Radio if nrsc5 is installed). Under 12 s counts as 12. 0 turns it off."),
+                dict(key="radio_every_s", label="Read radio stations every (s)", type="number", default=90, min=15, max=3600,
+                     help="One 2 MHz part of the FM band per turn, 10 parts in all; parts without stations come up less often."),
                 dict(key="listen_s", label="rtl_433 listen time (s)", type="number", default=10, min=0, max=60,
                      help="Sweeping pauses while the dongle listens continuously on 433.92 / 868.3 / 915 MHz and rtl_433 decodes sensors, remotes and meters (needs rtl_433: sudo apt install rtl-433). 0 turns it off."),
                 dict(key="listen_gain", label="rtl_433 listen gain (dB)", type="number", default=49.6, min=0, max=50, step=0.1,
@@ -181,7 +198,17 @@ class RtlSdrDriver(Driver):
                           "steps: at the sweep gain (30 dB) a weak sensor sits within a few counts of zero and is never seen. "
                           "Lower it if strong nearby transmitters overload it."),
                 dict(key="listen_every_s", label="rtl_433 listen every (s)", type="number", default=60, min=10, max=3600,
-                     help="One assigned ISM band per turn. Most sensors transmit every 30-60 s, so longer listens catch more.")]
+                     help="One assigned ISM band per turn. Most sensors transmit every 30-60 s, so longer listens catch more."),
+                dict(key="air_s", label="Aircraft listen time (s)", type="number", default=4, min=0, max=60,
+                     help="While the 1090 MHz band is assigned: sweeping pauses while the dongle receives aircraft (callsign, position, altitude, speed). 0 turns it off."),
+                dict(key="air_every_s", label="Aircraft listen every (s)", type="number", default=30, min=5, max=3600,
+                     help="Apart from the sensor bands' turns. More often gives smoother tracks and slower sweeps."),
+                dict(key="uat_s", label="978 MHz aircraft listen time (s)", type="number", default=3, min=0, max=60,
+                     help="US only, while the 1090 MHz band is assigned: small aircraft that use 978 MHz, and weather for pilots from ground stations. 0 turns it off."),
+                dict(key="uat_every_s", label="978 MHz aircraft listen every (s)", type="number", default=120, min=5, max=3600),
+                dict(key="acars_s", label="ACARS listen time (s)", type="number", default=8, min=0, max=60,
+                     help="While the Airband range is assigned: airliners' text messages near 131 MHz. They're short and rare, so longer and more often catches more. 0 turns it off."),
+                dict(key="acars_every_s", label="ACARS listen every (s)", type="number", default=120, min=10, max=3600)]
 
 
 class RtlSdrReceiver(Receiver):
@@ -241,9 +268,17 @@ class RtlSdrReceiver(Receiver):
         if r < 0:
             raise DeviceGone(f"{what} failed ({r})") if r in (-1, -4) else RuntimeError(f"{what} failed ({r})")
 
+    def _set(self, what, *a):
+        """Change a setting of the dongle. One in thousands of these small USB messages fails (-7 no answer in time, -9 refused),
+        mostly right after a stream; the next try goes through."""
+        for left in (3, 2, 1, 0):
+            r = getattr(self.L, "rtlsdr_" + what)(self.dev, *a)
+            if r not in (-7, -9) or not left: return self._ok(r, what)
+            log.info("%s failed (%d), trying again", what, r); time.sleep(0.05)
+
     def _set_rate(self, code):
         if code != self.rate:
-            self._ok(self.L.rtlsdr_set_sample_rate(self.dev, int(code)), "set_sample_rate"); self.rate = code
+            self._set("set_sample_rate", int(code)); self.rate = code
 
     def tune(self, mhz):
         """Tune to `mhz` (the frequency on the air: an upconverter's offset is added here) and return it."""
@@ -251,16 +286,16 @@ class RtlSdrReceiver(Receiver):
         if hz != self._fc:
             want = 2 if (self.ds and not self.upconv and mhz < 24.0) else 0       # Q branch below the tuner's range
             if want != self.ds_mode:
-                self._ok(self.L.rtlsdr_set_direct_sampling(self.dev, want), "set_direct_sampling"); self.ds_mode = want
+                self._set("set_direct_sampling", want); self.ds_mode = want
                 if not want and self.gain is not None: g, self.gain = self.gain, None; self.set_gain(g)
-            self._ok(self.L.rtlsdr_set_center_freq(self.dev, hz), "set_center_freq"); self._fc = hz
+            self._set("set_center_freq", hz); self._fc = hz
             self._read(16384, raw=False)                    # the PLL settles in a few ms: drop what came in meanwhile
         return hz / 1e6 - self.upconv
 
     def set_gain(self, g):
         g = min(self.gains, key=lambda x: abs(x - float(g)))
         if g != self.gain:
-            self._ok(self.L.rtlsdr_set_tuner_gain(self.dev, int(round(g * 10))), "set_tuner_gain"); self.gain = g
+            self._set("set_tuner_gain", int(round(g * 10))); self.gain = g
 
     def configure(self, settings):
         self.settings.update(settings); notes = []
@@ -328,36 +363,56 @@ class RtlSdrReceiver(Receiver):
         return x, RATES[self.rate], raw
 
     def stream(self, fc, rate, seconds, chunk=131072):
-        """Gap-free I/Q straight from the dongle's USB stream. A reader thread keeps calling read_sync while the caller
-        works on the previous block: read_sync only moves data while it's being called, so a single thread that reads,
-        then processes, loses whatever arrives meanwhile (a quarter of it at 250 kS/s on a Pi 3)."""
-        import time, threading, queue
+        """Gap-free I/Q straight from the dongle's USB stream, in blocks of `chunk` samples. librtlsdr keeps many transfers
+        waiting (read_async), on a thread of their own, so samples have somewhere to go while Python is busy. With read_sync
+        nothing waits between two calls: now and then a few samples were lost at a block's edge, too few to notice in a
+        level or a sensor's message but enough to break what follows a signal's phase for seconds, such as weak RDS."""
+        import threading, queue
         self._set_rate(rate)
         if fc is not None: self.tune(fc)
-        q = queue.Queue(maxsize=max(8, int(4 * RATES[self.rate] / chunk)))     # ~4 s of slack
-        stop = threading.Event(); err = []
+        fs = RATES[self.rate]; size = max(512, 2 * chunk // 512 * 512); usb = min(size, USB_BYTES); want = 2 * int(seconds * fs)
+        q = queue.Queue(maxsize=max(8, int(4 * 2 * fs / usb)))              # ~4 s of slack
+        stop = threading.Event(); state = dict(got=0, lost=0, r=0)
+
+        def on_data(buf, n, _ctx):
+            if stop.is_set(): return
+            try: q.put_nowait(ctypes.string_at(buf, n)); state["got"] += n
+            except queue.Full: state["lost"] += n                           # the consumer stalled: drop rather than block USB
+            if state["got"] >= want: stop.set(); self.L.rtlsdr_cancel_async(self.dev)
+
         def reader():
-            first = True; end = time.monotonic() + seconds
             try:
-                while not stop.is_set() and time.monotonic() < end:
-                    blk = self._read(chunk, reset=first, raw="u8"); first = False
-                    try: q.put(blk, timeout=2)
-                    except queue.Full: pass                        # the consumer stalled: drop rather than block USB
-            except Exception as e: err.append(e)
-            finally:
-                try: q.put_nowait(None)
-                except queue.Full:
-                    try: q.get_nowait(); q.put_nowait(None)
-                    except (queue.Empty, queue.Full): pass
+                if hasattr(self.L, "rtlsdr_read_async"): state["r"] = self.L.rtlsdr_read_async(self.dev, cb, None, USB_BUFFERS, usb)
+                else:
+                    buf = (ctypes.c_ubyte * usb)(); got = ctypes.c_int(0)
+                    while not stop.is_set() and state["r"] >= 0 and (state["got"] == 0 or got.value):
+                        state["r"] = self.L.rtlsdr_read_sync(self.dev, buf, usb, ctypes.byref(got))
+                        if state["r"] >= 0 and got.value: on_data(ctypes.addressof(buf), got.value, None)
+            finally: state["over"] = True
+
+        def block(b):
+            a = np.frombuffer(b, np.uint8); return _LUT[a.view("<u2")], a.reshape(-1, 2)
+
+        cb = _ASYNC_CB(on_data); self.L.rtlsdr_reset_buffer(self.dev); have = bytearray(); quiet = 0.0
         t = threading.Thread(target=reader, daemon=True); t.start()
         try:
             while True:
-                blk = q.get()
-                if blk is None: break
-                yield blk
-            if err: raise err[0]
+                try: have += q.get(timeout=0.25); quiet = 0.0
+                except queue.Empty:
+                    quiet += 0.25
+                    if state.get("over") and q.empty():
+                        if stop.is_set(): break
+                        raise DeviceGone(f"the stream ended by itself ({state['r']})")       # what an unplugged dongle does
+                    if quiet >= STALL_S: raise DeviceGone("the stream stopped")
+                    continue
+                while len(have) >= size: b = bytes(have[:size]); del have[:size]; yield block(b)
+            if len(have) >= 512: yield block(bytes(have[:len(have) // 512 * 512]))
         finally:
-            stop.set(); t.join(timeout=3)
+            stop.set()
+            if t.is_alive() and hasattr(self.L, "rtlsdr_cancel_async"): self.L.rtlsdr_cancel_async(self.dev)
+            t.join(timeout=5)                                               # (cb has to live until the reader is done)
+            if t.is_alive(): raise DeviceGone("the stream doesn't stop")
+            if state["lost"]: log.warning("the scanner was too busy: %.0f ms of samples left out", state["lost"] / 2 / fs * 1000)
 
     def iq_plan(self, lo, hi):
         span = hi - lo; c = (lo + hi) / 2

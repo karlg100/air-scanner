@@ -1,10 +1,10 @@
 from espsdr import ESPSDR, spec_run
-import numpy as np, subprocess, time
+import numpy as np, subprocess, sys, time          # argument: an address to ping, for example your router's
 d = ESPSDR(baud=230400, run_baud=None)
 d.cmd("GAIN MANUAL 60")
 for rate, rcode, bw, lo in ((40, 1, 36, 2437), (16, 6, 12, 2437), (80, 0, 67, 2427)):
     d.cmd(f"BANDWIDTH {bw}"); d.cmd(f"FREQ {lo}")
-    p = subprocess.Popen(["ping","-q","-i","0.003","-s","1400","-w","30","192.168.1.1"],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+    p = subprocess.Popen(["ping","-q","-i","0.003","-s","1400","-w","30",sys.argv[1]],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
     time.sleep(0.5); acc=[]
     for _ in range(12):
         x,_ = d.cap16(4096, rcode); X = x.reshape(-1,256)*np.hanning(256)

@@ -3,6 +3,7 @@ import types
 import numpy as np
 import pytest
 import audio, follow as F
+import radio_tx as TX
 
 FS = F.FS
 
@@ -12,13 +13,6 @@ def voice(n, fs, tone=None, seed=0):
     t = np.arange(n) / fs; f0 = 125 + 25 * np.sin(2 * np.pi * 0.7 * t + seed); ph = 2 * np.pi * np.cumsum(f0) / fs
     s = sum(np.sin(k * ph) * a for k, a in ((1, .3), (3, .5), (5, .7), (8, .5), (12, .3))) * (0.5 + 0.5 * np.sin(2 * np.pi * 3 * t)) * 1100
     return s + (600 * np.sin(2 * np.pi * tone * t) if tone else 0)
-
-
-def c4fm(n, fs, seed=0, word="5575F5FF77FF"):
-    rng = np.random.default_rng(seed); b = bin(int(word, 16))[2:].zfill(48); sy = [1 if b[i:i + 2] == "01" else -1 for i in range(0, 48, 2)]
-    s = np.concatenate([np.concatenate([sy, rng.choice([-1, -1 / 3, 1 / 3, 1], 840)]) for _ in range(int(n / fs * 4800 / 864) + 2)])
-    x = s[(np.arange(n) * 4800 / fs).astype(int)] * 1800; w = max(1, int(fs / 4800 * 0.7))
-    return np.convolve(x, np.ones(w) / w, "same")
 
 
 class Rx:
@@ -76,11 +70,32 @@ def test_tone_filter():
     assert 5 * FS < len(pcm) < 7 * FS                                               # the call and its hang time, from its first word
 
 
-def test_digital_is_named_and_not_played():
-    for word, kind in (("5575F5FF77FF", "P25"), ("755FD7DF75F7", "DMR")):
-        ch = [dict(mhz=155.1, name="Both", modes="ap")]
-        pcm, calls, _ = follow([(155.1, 0.5, 5, lambda n, fs: c4fm(n, fs, word=word))], ch, 7)
-        assert calls and calls[0]["kind"] == kind and len(pcm) == 0
+def on_air(levels, kind):
+    def g(n, fs): x = TX.modulate(levels, fs, kind); return np.r_[x, np.zeros(max(0, n - len(x)))][:n]
+    return g
+
+
+VOWEL, F0 = TX.vowel(108)
+
+
+def test_p25_is_played_with_who_is_talking():
+    ch = [dict(mhz=155.1, name="Next town", modes="p")]
+    pcm, calls, states = follow([(155.1, 0.5, 2.8, on_air(TX.p25_call(0x37F, 1001, 4021, VOWEL), "p25"))], ch, 7)
+    assert [(c["kind"], c["played"], c["why"]) for c in calls] == [("P25", True, "end")]
+    i = calls[0]["info"]; assert (i["nac"], i["tg"], i["unit"], i["enc"]) == ("37F", 1001, 4021, False)
+    said = np.abs(pcm).reshape(-1, 64).max(1) > 300; assert 1.7 < np.ptp(np.flatnonzero(said)) * 64 / FS < 2.3 and any(s.get("info", {}) and s["info"].get("unit") == 4021 for s in states)
+    x = pcm[FS_i(0.6):FS_i(1.6)].astype(float); S = np.abs(np.fft.rfft(x * np.hanning(len(x)))); f = np.fft.rfftfreq(len(x), 1 / FS)
+    assert abs(f[np.argmax(S)] - 5 * F0) < 5 and np.abs(pcm).max() > 8000             # the vowel's strongest harmonic, at its own pitch
+
+
+def test_digital_that_cannot_be_played_is_logged_and_left():
+    ch = [dict(mhz=155.1, name="Both", modes="apm")]
+    for lv, kind, why in ((TX.p25_call(0x37F, 1001, 4021, VOWEL, alg=0x84), "p25", "encrypted"), (TX.dmr_call(91, 3101, frames=6), "dmr", "digital")):
+        pcm, calls, _ = follow([(155.1, 0.5, 2.8, on_air(lv, kind))], ch, 6)
+        assert calls and calls[0]["kind"] == kind.upper() and calls[0]["why"] == why and calls[0]["info"]["unit"] in (4021, 3101) and len(pcm) == 0
+    ctl = TX.p25_control(0x1C2, [(0x3B, 0xBEE00 << 36 | 0x1A2 << 24), (0x3A, 2 << 32 | 7 << 24)]) * 45
+    pcm, calls, _ = follow([(155.1, 0.2, 3.5, on_air(ctl, "p25"))], ch, 9)
+    assert [(c["why"], c["info"]["system"], c["info"]["site"]) for c in calls] == [("control", "BEE00-1A2", "2-7")] and len(pcm) == 0
     s = F.SyncDetector(); s.feed(voice(int(20 * FS), FS, 94.8) / 5000); assert s.kind is None
     rng = np.random.default_rng(0); s.feed(rng.normal(size=int(20 * FS))); assert s.kind is None
 

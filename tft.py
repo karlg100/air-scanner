@@ -22,6 +22,7 @@ W, H = 480, 320
 DATA_DIR = os.environ.get("AIRSCAN_DATA", os.path.expanduser("~/air-scanner/data"))
 STATE_FILE = os.path.join(DATA_DIR, "tft_state.json")
 CALIB_FILE = os.path.join(DATA_DIR, "touch_calib.json")
+TOUCH_AWAKE_S = 10                                   # keep redrawing this long after a touch, whatever else asks for quiet
 OUT = os.environ.get("AIRSCAN_TFT_OUT", "")          # "png:/path/prefix" for testing without hardware
 
 # ---------------- colours ----------------
@@ -33,10 +34,11 @@ PAL = {1: "#14b8a6", 2: "#e11d48", 3: "#f59e0b", 4: "#6366f1", 5: "#84cc16", 6: 
        8: "#f97316", 9: "#8b5cf6", 10: "#22c55e", 11: "#ca8a04", 12: "#64748b", 13: "#b45309",
        101: "#7c3aed", 102: "#c026d3", 141: "#0369a1", 900: "#ffa62b"}
 def hexc(h): return tuple(int(h[i:i + 2], 16) for i in (1, 3, 5))
-PAL.update({1036: "#0d9488", 1100: "#e11d48", 1108: "#e11d48", 1149: "#2563eb"})
+C5 = [*range(36, 65, 4), *range(100, 145, 4), *range(149, 178, 4)]                                                          # 5 GHz channels; their metrics codes are 1000 + channel
+PAL.update({1000 + c: ("#0d9488", "#e11d48", "#2563eb", "#d97706", "#7c3aed", "#65a30d", "#db2777")[i % 7] for i, c in enumerate(C5)})
 def ccol(k): return hexc(PAL.get(int(k), "#9aa3ae"))
 def ink_on(c): return (17, 17, 17) if 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2] > 150 else (255, 255, 255)
-LABEL = {101: "EU DECT", 102: "US DECT", 141: "n41", 900: "Focus", **{1000 + c: f"5G {c}" for c in (36, 108, 149)}}
+LABEL = {101: "EU DECT", 102: "US DECT", 141: "n41", 900: "Focus", **{1000 + c: f"5G {c}" for c in C5}}
 
 # waterfall colour ramp, as on the web page
 STOPS = [(0, (12, 16, 40)), (.25, (38, 70, 140)), (.5, (32, 150, 140)), (.72, (170, 200, 60)), (.88, (250, 190, 40)), (1, (255, 250, 220))]
@@ -156,12 +158,13 @@ class Output:
         else:
             buf = np.dstack([a[..., 2], a[..., 1], a[..., 0], np.full(a.shape[:2], 255, np.uint8)])
         rowbytes = buf.shape[1] * buf.itemsize * (1 if buf.ndim == 2 else buf.shape[2])
-        raw = np.ascontiguousarray(buf).tobytes()
+        raw = np.ascontiguousarray(buf).tobytes(); t = time.time()
         if self.stride == rowbytes:
             os.pwrite(self.fb, raw, 0)
         else:
             for y in range(buf.shape[0]):
                 os.pwrite(self.fb, raw[y * rowbytes:(y + 1) * rowbytes], y * self.stride)
+        screenctl.redrawn(t)
 
 # ---------------- touch: STMPE610 via evdev, affine calibration ----------------
 class Touch:
@@ -237,6 +240,7 @@ class App:
         self.panel = None                 # None | "chans" | "more" | "confirm:<what>"
         self.confirm = None; self.toast = None; self.toast_t = 0
         self.screen_off = False; self.dirty = True
+        self.t_touch = -1e9; self.t_quiet = -1e9; self.quiet = False
         self.press = None                 # (x, y, t) of current touch-down
         self.cal_pts = None               # calibration in progress
         self.sdr_dismissed = None         # outage key the user dismissed
@@ -337,7 +341,7 @@ class App:
 
     def draw_freq_axis(self, B, win, rect):
         span = win[1] - win[0]
-        tick = next(t for t in (0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100) if span / t <= 7)
+        tick = next(t for t in (0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000) if span / t <= 7)
         f = math.ceil(win[0] / tick) * tick
         while f <= win[1] + 1e-9:
             x = self.fx(f, win, rect)
@@ -785,7 +789,7 @@ class App:
                 t = self.toast
                 while self.f_m.size(t)[0] > W - 24 and len(t) > 4: t = t[:-2]
                 if t != self.toast: t = t.rstrip() + "…"
-                r = self.pill(t, (W / 2, BAR_Y - 16), INK, BG, self.f_m)
+                self.pill(t, (W / 2, BAR_Y - 16), INK, BG, self.f_m)
         self.out.show(self.s)
 
     # ---- input ----
@@ -940,16 +944,28 @@ class App:
         try: screenctl.set_screen(on)          # both backlight signals (see screenctl.py)
         except Exception as e: print(f"tft: backlight: {e}", flush=True)
 
+    def keep_quiet(self):
+        """Skip redraws now? Each one is heard by an SDR beside the display (see screenctl.py): none while the screen is
+        dark (switched off here or on the web page) or while a receiver listens for sensors. A touch always gets a picture."""
+        now = time.monotonic()
+        if self.press or now - self.t_touch < TOUCH_AWAKE_S: return False
+        if now - self.t_quiet >= 0.5:
+            self.t_quiet = now; self.quiet = bool(screenctl.dark()) or screenctl.held(DATA_DIR)
+        return self.quiet
+
     def loop(self):
-        last = 0
+        last = 0; not_before = None
         while True:
             for kind, rx, ry in self.touch.events():
-                self.last_raw = (rx, ry)
+                self.last_raw = (rx, ry); self.t_touch = time.monotonic()
                 x, y = self.touch.map(rx, ry)
                 (self.on_down if kind == "down" else self.on_move if kind == "move" else self.on_up)(x, y)
             now = time.time()
-            if self.dirty and now - last > (0.08 if self.press else 0.25) or now - last > (1 if self.quiet_left() > 0 else 5):
-                self.dirty = False; last = now; self.render()
+            due = self.dirty and now - last > (0.08 if self.press else 0.25) or now - last > (1 if self.quiet_left() > 0 else 5)
+            if due and not self.keep_quiet():
+                touched = self.press or time.monotonic() - self.t_touch < TOUCH_AWAKE_S
+                if not_before is None: not_before = now + (0 if touched else screenctl.redraw_delay())
+                if now >= not_before or touched: self.dirty = False; last = now; not_before = None; self.render()
             time.sleep(0.02)
 
 def main():

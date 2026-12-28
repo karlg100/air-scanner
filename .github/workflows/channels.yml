@@ -18,6 +18,8 @@ jobs:
           python-version: "3.13"
       - name: Build
         run: mkdir out && python scripts/build-channels.py --out out/channels-us.db.gz
+      - name: FM stations
+        run: python scripts/build-fm-stations.py --out out/fm-us.txt || true
       - name: Publish
         run: |
           cp docs/channel-list.md out/README.md

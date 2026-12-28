@@ -99,7 +99,8 @@ def _find(key):
 
 def _run(args, on_line=None, timeout=240):
     p = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
-    lines, t0 = [], time.time()
+    lines, late = [], threading.Event()
+    timer = threading.Timer(timeout, lambda: (late.set(), p.kill())); timer.daemon = True; timer.start()      # also when the tool says nothing at all
     buf = ""
     while True:
         ch = p.stdout.read(1)
@@ -113,9 +114,9 @@ def _run(args, on_line=None, timeout=240):
             buf = ""
         else:
             buf += ch
-        if time.time() - t0 > timeout:
-            p.kill(); lines.append("timed out"); break
+    timer.cancel()
     if buf.strip(): lines.append(buf.strip())
+    if late.is_set(): lines.append("timed out")
     return p.wait(), lines
 
 def native_usb(port):

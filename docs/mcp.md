@@ -82,12 +82,15 @@ can see when each was last used and revoke one without touching the others.
 | --- | --- | --- |
 | `get_status` | Receivers and their health, band assignment, last sweep, scan mode, dBm calibration, power warnings | |
 | `list_bands` | Every band: range, bin width, who sweeps it, who could, group, region, custom | |
-| `get_band_overview` | One summary per band (the page's band cards): receiver, last sweep, sweep time, peak, busy share, detections by confidence, decodes; receivers' cycle times | |
+| `get_band_overview` | One summary per band: receiver, last sweep, sweep time, peak, busy share, detections by confidence, decodes; receivers' cycle times | |
 | `add_scan_range` | Define your own band (name, lo, hi MHz, optional step and receiver) | yes |
 | `play_on_pi_speaker` | Demodulate a station (AM, FM broadcast, FM voice, USB, LSB; auto by frequency) and play it on the Pi's headphone jack, optionally decoding pictures | yes |
 | `stop_audio` | Stop whatever is playing | yes |
+| `read_radio_stations` | Go over the whole FM band now and read every station's call sign, name and song (about 3 minutes) | yes |
 | `list_media` | Where sound, pictures and video have been heard (frequency and mode to play each) and every place they can be | no |
 | `list_safety_channels` | The police, fire and EMS channels being watched, when each was last heard, tones, recent calls | no |
+| `list_walkie_talkies` | Conversations heard on handheld radios' channels with their privacy codes, and which channels are scanned | no |
+| `scan_walkie_talkies` | Scan those channels, or one with one privacy code; logs and records conversations | yes |
 | `find_safety_agencies` | Agencies licensed near the location set on the Police & Fire page, with their channels | no |
 | `follow_safety_channels` | Stay on the watched channels and log (or play on the Pi) whichever talks | yes |
 | `watch_safety_agency` | Add or remove an agency's channels; the scan ranges follow by themselves | yes |
@@ -105,23 +108,36 @@ can see when each was last used and revoke one without touching the others.
 | `list_wifi_networks` | Networks the radio heard: SSID, BSSID, AP name, yours or a neighbour's, channel, width, dBm, clients | |
 | `list_zigbee_networks` | Zigbee / Thread PANs heard | |
 | `list_bluetooth_devices` | BLE devices the Pi heard | |
+| `list_decoded` | Aircraft, radio stations, lightning, sensors and meters: what each said, on every band | |
 | `get_decoded_packets` | Packet decoder results from raw captures, and rtl_433 decodes | |
 | `get_pi_wifi_link` | The Pi's own Wi-Fi link over time, and quiet periods | |
 | `list_events` | Event tags | |
 | `list_iq_captures`, `get_iq_capture` | Saved I/Q captures and their analysis | |
 | `demodulate` | A burst from a capture to pulses, symbols and bits: OOK (pulse/gap widths, PWM/PPM/NRZ/Manchester, bits per packet with repeats) or FSK (levels, deviation, symbol rate, bits, preamble, sync word); rtl_433 tried on narrow bursts | |
 | `get_iq_samples` | Raw I/Q of a burst, tuned, filtered and decimated (or as captured): up to 1024 `[I, Q]` pairs or 16384 samples in base64 | |
+| `get_iq_picture` | A capture as an image: spectrogram, strength and frequency on one time axis | |
+| `list_unknown_signals`, `get_unknown_signal` | Signals nothing could name, and what their automatic captures showed ([unknown-signals.md](unknown-signals.md)) | |
+| `capture_unknown_signal` | Capture one again, now | yes |
+| `resolve_unknown_signal` | Dismiss one, or have it captured again | yes |
+| `list_classifiers`, `test_classifier` | Learned classifiers; try one without saving it | |
+| `save_classifier`, `delete_classifier` | Add or remove a learned classifier | yes |
 | `get_scan_mode` | Full scan or focus | |
 | `add_event`, `delete_event` | Add, edit or delete an event tag | yes |
 | `set_scan_mode` | Focus on a range, or back to full scan | yes |
-| `capture_iq` | Capture and analyse I/Q on a range; waits for the result | yes |
+| `capture_iq` | Capture and analyse I/Q on a range; waits for the result. `gapfree`: seconds on end without a break (ESP32-C5), with exact burst times | yes |
+| `get_video_still` | One black-and-white picture of an analog video signal at 2.4 or 5 GHz, or why there is none | yes |
 | `configure_receiver` | Any receiver setting, on/off, bands; the Bluetooth scan on/off | yes |
+| `get_scan_time` | How each receiver divides its time: its jobs, their shares, and what they got in the last hour | |
+| `set_scan_time` | Give jobs a share of a receiver's time, set the length of turns and how often each band is swept, or go back to automatic | yes |
 | `assign_band` | Move a band to a receiver, or stop sweeping it | yes |
 | `hardware_action` | Identify, flash (needs `confirm`), reset, restart, USB power-cycle, ignore, plugin actions | yes |
 | `quiet_pi_radio` | The Pi's Wi-Fi and Bluetooth off for a while, or back on | yes |
 | `label_network` | Mark an AP or SSID as yours or a neighbour's, name it | yes |
 
 ### Identifying an unknown signal
+
+The scanner captures unknown signals by itself and keeps those it can't decode: start with `list_unknown_signals`
+([unknown-signals.md](unknown-signals.md)). To go after a particular one yourself:
 
 The tools chain together: `whats_on_the_air` (anything only "possible" or unnamed) → `detection_timeline` (when it
 appears) → `set_scan_mode` focus on it → `capture_iq` → `demodulate` its bursts → `get_iq_samples` if the AI wants to

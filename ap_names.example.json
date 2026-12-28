@@ -1,5 +1,5 @@
 {
   "_comment": "Optional, and only needed once: the scanner works out which access points are yours by itself (from the Pi's own Wi-Fi link) and you can name them on the web page (Your networks). If ap_names.json exists, it is imported once as names for your APs. Keys are bytes 2-5 of any BSSID of the AP; values are names. Not committed.",
-  "aa:bb:cc:01": "Basement",
-  "aa:bb:cc:02": "Outdoor AP"
+  "aa:bb:cc:01": "Office",
+  "aa:bb:cc:02": "Garden"
 }

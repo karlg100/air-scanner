@@ -92,3 +92,13 @@ def test_drop_in_plugin_adds_band_classifier_and_decoder(tmp_path, monkeypatch):
     finally:
         BD.BANDS.pop("pager", None); BD.BAND_ORDER.remove("pager")
         receivers.CLASSIFIERS.clear(); receivers.DECODERS.clear()
+
+
+def test_a_slower_capture_is_longer_but_still_covers_the_range():
+    from types import SimpleNamespace
+    from receivers import base
+    rx = SimpleNamespace(caps=SimpleNamespace(rates={0: 80e6, 1: 40e6, 2: 20e6, 3: 10e6, 4: 8e6, 5: 4e6}, bw_max=48, bw_min=11))
+    plan = lambda *a: base.Receiver.slow_plan(rx, *a)
+    assert plan(5728.2, 5734.3, 8) == (5731.0, 4, 8e6, 11)
+    assert plan(5728.2, 5734.3, 4)[2] == 8e6                       # 4 MS/s would cut the range off
+    assert plan(5729.2, 5732.8, 4)[2] == 4e6 and plan(5700, 5760, 8)[2] == 80e6

@@ -32,7 +32,7 @@ class Caps:
     iq_seconds: float = 0.1           # typical wall time of one raw capture (decides how many the scanner takes)
     xtal: float = 0.0                 # crystal MHz: the receiver's own spurs sit at multiples of it (0 = none known)
     spur_width: float = 0.35          # MHz around each spur to interpolate over
-    features: set = field(default_factory=set)   # optional abilities, e.g. {"wifi_survey", "z154_survey", "capsniff"}
+    features: set = field(default_factory=set)   # optional abilities, e.g. {"wifi_survey", "z154_survey", "capsniff", "gapfree", "gapfree4"}
     units: str = "dB (relative, fixed gain)"
     chip: str = ""                    # short hardware name for labels, e.g. "ESP32-C5", "RTL2832U + R820T2"
 
@@ -84,6 +84,12 @@ class Job:
 
     def to_json(self):
         return dict(state=self.state, pct=self.pct, msg=self.msg, log=self.lines)
+
+
+# Settings every receiver has, whatever its driver; the scanner itself acts on them.
+COMMON_SETTINGS = [dict(key="unknown_iq", label="Capture unknown signals", type="toggle", default=True,
+                        help="When a sweep shows a signal the scanner can't name, pause sweeping for up to 20 s to record and "
+                             "decode it. Waits while you listen, follow or record.")]
 
 
 class Driver:
@@ -180,6 +186,17 @@ class Receiver:
         raw_int16 (shape n×2) is the wire values, used for clipping checks; None if not available."""
         raise NotImplementedError
 
+    def record(self, rate, seconds, squelch_db=6, keep_going=None, max_samples=16_000_000, bits=8, burst_us=0, on_frame=None, hop=None):
+        """Only with the feature "gapfree": listen without a break for `seconds` at rate code `rate`, where it's tuned, and keep what
+        is squelch_db over the noise. bits=4, only with the feature "gapfree4": coarser samples, so that a busy signal lasts longer. burst_us, same feature: only the start of each burst (0 dB keeps everything, as long as the receiver's memory lasts). keep_going() is asked now and
+        then; False ends it. With on_frame, each stretch goes to on_frame(first sample number, samples, samples lost before it) as it arrives,
+        isn't collected and max_samples doesn't count. Returns (stretches, info): a stretch is (first sample number, int8 array n x 2 of I and Q), info has
+        fs, ts (unix time of sample 0), samples (recorded, silence included), lost (of those), ended ("" or why it ended early) and
+        full_from (the sample from which much was lost, because there was more signal than the receiver can pass on; else None).
+        hop=(MHz, period, packet, longest, settle in us), only with the feature "gapfree_hop": follow packets that come on the tuned frequency and this one
+        in turn; on_frame then gets a fourth value, 1 for the second frequency."""
+        raise NotImplementedError
+
     def stream(self, fc, rate, seconds, chunk=65536):
         """Continuous I/Q for `seconds` (for listeners such as rtl_433): yields (complex64 samples, raw or None): raw is the
         centred int16 values (n x 2), or the receiver's own unsigned bytes (uint8, cu8) where that's what it sends.
@@ -205,6 +222,14 @@ class Receiver:
         code, fs = next(((k, v) for k, v in rates if v >= need), rates[-1])
         return fc, code, fs, min(self.caps.bw_max, fs / 1e6)
 
+    def slow_plan(self, lo, hi, msps):
+        """The same at about msps million samples a second: where a capture is limited by memory, a slower rate makes it longer.
+        The centre is tuned, on a whole MHz, and never slower than the range needs. The filter is at its narrowest, and signals
+        between half the rate and the filter's edge fold in."""
+        fc = float(round((lo + hi) / 2)); need = max(2.1e6 * max(hi - fc, fc - lo), msps * 1e6 * 0.99); rates = sorted(self.caps.rates.items(), key=lambda kv: kv[1])
+        code, fs = next(((k, v) for k, v in rates if v >= need), rates[-1])
+        return fc, code, fs, max(getattr(self.caps, "bw_min", None) or 0, min(self.caps.bw_max, fs / 1e6))
+
     def focus_plan(self, lo, hi):
         """Fine-resolution sweep of a chosen range: dict(lo, hi, rate, bins, bw, los, step, freq)."""
         rates = sorted(self.caps.rates.items(), key=lambda kv: kv[1])
@@ -219,6 +244,12 @@ class Receiver:
     # -- extras --
     def jobs(self):
         """On-device extras run between sweeps (e.g. the ESP32-C5's own Wi-Fi survey). Returns [callable(ctx) -> str|None]."""
+        return []
+
+    def tasks(self, bands):
+        """Those of its extras that can be given a share of the receiver's time (timeshare.py): [dict(id, title, about, run=fn(ctx),
+        turn_s=how long one takes, every_s=how often jobs() runs it, ready=fn(ctx) -> bool)]. When ctx.scheduled is set they
+        are called one by one, and jobs() must leave them out. jobs() names the one it ran by its id in what it returns."""
         return []
 
     def status(self):

@@ -2,13 +2,13 @@ data/
 logs/
 __pycache__/
 *.pyc
+tools/rtl_433
 *.npz
 *.npy
 .DS_Store
 .ssh/
 outputs/
 _to_delete/
-tools/snap.json
 
 # site-specific: your own APs (see ap_*.example.json)
 ap_names.json

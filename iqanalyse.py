@@ -214,25 +214,30 @@ def run_decoders(x, fs, fc):
     except Exception as e: out["dect_error"] = str(e)[:120]
     return out
 
+BURST_X = 10 ** (8 / 10)          # a burst is this many times stronger than the noise
+
+def select(x, fs, fc, lo, hi):
+    """The selection lo..hi (MHz) of samples tuned to fc: (moved to 0 Hz and filtered, its smoothed power, the smoothing's length)."""
+    bw = min(fs * 0.95, max((hi - lo) * 1e6, 50e3)); off = ((lo + hi) / 2 - fc) * 1e6
+    y = x * np.exp(-2j * np.pi * off * np.arange(len(x)) / fs).astype(np.complex64) if off else x
+    y = _lowpass(y, fs, bw) if bw < fs * 0.9 else y
+    w = max(4, int(fs * 1e-6), int(4 * fs / bw))           # ~4 independent samples: a filtered selection is smooth
+    return y, _movavg(np.abs(y) ** 2, w), w
+
 def analyse(caps, fs, fc, lo, hi, meta=None):
-    """caps: list of dict(x=complex array, ts=unix time), tuned to fc (MHz) at fs. The selection lo..hi (MHz) is shifted to
+    """caps: list of dict(x=complex array, ts=unix time), tuned to fc (MHz) at fs. One that is nearly all signal also gives
+    `noise` (as select() measures it) and `dc`. The selection lo..hi (MHz) is shifted to
     0 Hz and filtered before burst detection. Returns the result dict for the page."""
     t_start = time.time()
     span = (hi - lo) * 1e6
-    sel_off = ((lo + hi) / 2 - fc) * 1e6
-    bw = min(fs * 0.95, max(span, 50e3))
     allb, per_cap, rows = [], [], []
     noise_all = []
     for i, c in enumerate(caps):
         x0 = np.asarray(c["x"], np.complex64)
-        x = x0 - x0.mean()                               # drop the LO's DC spur (a constant: it would mimic any periodicity)
-        y = x * np.exp(-2j * np.pi * sel_off * np.arange(len(x)) / fs).astype(np.complex64) if sel_off else x
-        y = _lowpass(y, fs, bw) if bw < fs * 0.9 else y
-        p = np.abs(y) ** 2
-        w = max(4, int(fs * 1e-6), int(4 * fs / bw))       # ~4 independent samples: a filtered selection is smooth
-        ps = _movavg(p, w)
-        noise = float(np.percentile(ps, 20)); noise_all.append(noise)
-        thr = noise * 10 ** (8 / 10)
+        x = x0 - (c["dc"] if "dc" in c else x0.mean())   # drop the LO's DC spur (a constant: it would mimic any periodicity)
+        y, ps, w = select(x, fs, fc, lo, hi)
+        noise = c.get("noise") or float(np.percentile(ps, 20)); noise_all.append(noise)
+        thr = noise * BURST_X
         segs = _segments(ps > thr, max(8, int(fs * 2e-6)), int(fs * 4e-6))
         clipped = float(np.mean((np.abs(x.real) >= 127) | (np.abs(x.imag) >= 127)))
         per_cap.append(dict(i=i, ts=c.get("ts"), bursts=len(segs), busy_pct=round(100 * sum(b - a for a, b in segs) / len(x), 1),

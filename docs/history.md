@@ -1,4 +1,4 @@
-> **Build log, kept verbatim.** This is the original chronological README from 18–20 Nov 2026. Paths such as `src/`
+> **Build log, kept as written.** This is the original chronological README from 18–20 Nov 2026, with network names, ids and channels of the test site made neutral. Paths such as `src/`
 > refer to the old Mac folder layout. The current documentation is in [README.md](../README.md) and the rest of `docs/`.
 
 # ESP Air Scanner — build log (Nov 2026)
@@ -71,9 +71,9 @@ within ~4 s, 24 sweeps recorded during the quiet minute.
 ## Pi Wi-Fi link tracking
 `scanner.py` polls `iw dev wlan0 link` / `rfkill` every 10 s and logs every change of state, AP or
 channel to the `pi_link` table (`/api/pilink?seconds=`). AP names come from `ap_names.json`
-(BSSID octets 2–5 → UniFi AP name). The UI shows the current link in the header, tags the Pi's
+(BSSID octets 2–5 → AP name). The UI shows the current link in the header, tags the Pi's
 channel on the Wi-Fi spectrum, and draws "Pi → ch N · AP" rules on the Wi-Fi waterfall and the
-noise-floor chart. Today's earlier link history was backfilled from UniFi client events.
+noise-floor chart. Today's earlier link history was backfilled from the AP controller's client events.
 Observed: when the Pi roamed onto ch 6 at 11:50 the ch 6 floor rose ~10 dB — its own traffic.
 
 ## Channel width
@@ -228,12 +228,12 @@ All decoders use numpy only. Modules in `src/`:
   - LTE/NR cyclic-prefix numerology test: 15 kHz versus 30 kHz.
 - **Verification:**
   - Synthetic packets decode down to roughly 6–10 dB SNR.
-  - On real captures: ACK/RTS/null frames with valid FCS, HT-SIG CRC-valid MCS 7 frames, and an 802.11b null frame from this Pi to the 2nd Floor AP.
+  - On real captures: ACK/RTS/null frames with valid FCS, HT-SIG CRC-valid MCS 7 frames, and an 802.11b null frame from this Pi to AP B.
 - **Undecodable packets:** the strongest packets (the Pi itself, inches away) clip the ESP32's 8-bit samples. So every other Wi-Fi/IoT capture runs at gain − 18 (`AIRSCAN_RAW_GAIN_DROP`).
 - **Raw-capture rotation (`scanner.py` `RAW_JOBS`):** BLE 37/38/39 · Wi-Fi ch 1/6/11 + one rotating channel · 802.15.4 groups · DECT EU/US (40 MS/s) and n41 16 MHz slices.
   - Captures are decoded in a separate low-priority worker process, about 1–3 s each on the Pi 3 (DECT about 9 s). Sweeps never wait.
 - **Web API:** `/api/rawcap` → `decoded` holds:
-  - Wi-Fi formats, rates, BSS colours, frame types, addresses (UniFi AP names via `ap_names.json`, Pi OUIs) and SSIDs.
+  - Wi-Fi formats, rates, BSS colours, frame types, addresses (AP names via `ap_names.json`, Pi OUIs) and SSIDs.
   - 802.15.4 PANs; DECT RFPIs; n41 verdicts; burst inventory per band.
 - **Cross-check:** spectral detections are checked against decoder evidence (`cross_check`).
   - Wi-Fi channels with decoded headers become "high".
@@ -323,7 +323,7 @@ Plug an ESP32 board into the Pi and it appears in the hardware bar as **New ESP3
   - Busy neighbours that fit a 160/80/40 MHz block, with similar levels apart from the primary, become one wide channel.
   - The primary is the slice that stays up in the quietest sweeps, because beacons only go out on the primary.
   - Spill-over into a weak neighbour is folded into the strong channel. DFS and UNII sub-bands are labelled.
-  - Detections are matched to UniFi AP radios from ap_radios.json (snapshot 2026-11-20: Basement 36/80, Outdoor AP 108/80, 2nd Floor 149/80; refresh it if channels change).
+  - Detections are matched to the APs' radios from ap_radios.json (snapshot 2026-11-20; refresh it if channels change).
   - Contiguous unidentified bursts are merged.
 - **Web page:**
   - "5 GHz" band pill and section: spectrum with UNII/DFS shading and channel ticks, waterfall, "What's on the air", per-channel floor trend.
@@ -332,8 +332,8 @@ Plug an ESP32 board into the Pi and it appears in the hardware bar as **New ESP3
 - **Touchscreen:** "Wi-Fi 5" is in the BAND menu, with the three AP channels marked.
 - **State on 2026-11-20 07:45:** the ESP32 is held in reset (esp32-hold-reset) and airscan-capture is stopped because of the Pi's power. The C5 sweeps 2.4 + 5 GHz; DECT and n41 stay assigned to the ESP32 for when it's back.
 - **First 5 GHz look:**
-  - Basement 80 MHz on 36–48 (very strong) and 2nd Floor 80 MHz on 149–161. The primaries 36 and 149 match UniFi.
-  - Outdoor AP: only its primary, 108, is visible, weakly.
+  - AP A 80 MHz on 36–48 (very strong) and AP B 80 MHz on 149–161. The primaries 36 and 149 match the controller.
+  - AP C: only its primary, 108, is visible, weakly.
   - Weak activity on channels 60/64.
   - A narrow, roughly 4 MHz-wide bursty signal at about 5820 MHz (cf. the ~4 MHz signal seen at 2413–2417 MHz on 18 Nov).
 
@@ -347,7 +347,7 @@ Plug an ESP32 board into the Pi and it appears in the hardware bar as **New ESP3
 - **802.11ac (VHT-SIG-A)** decoding in phy80211: symbol 1 BPSK, symbol 2 QBPSK, CRC-8. It reads bandwidth, MCS, NSTS, SGI, LDPC, group ID (MU-MIMO) and partial AID. Tested against a synthetic packet at 20/40/80 MS/s, with no regressions in HT/HE/legacy.
 - **First 4 hours of C5 decoding** (2,700 captures):
   - 5 GHz headers: 11a legacy 237, 11ax 58, 11n 23, 11ac 9.
-  - BSS colour #29 = Basement (36–48, announcing 80 MHz). #31 = Outdoor AP (104/108, 80 MHz).
+  - BSS colour #29 = AP A (36–48, announcing 80 MHz). #31 = AP C (104/108, 80 MHz).
   - **#20 = a network that isn't ours, on 116–128 at 80 MHz** (likely a neighbour).
 - **Receiver on/off:** meta `rx_enabled` = {sdr24|sdr5: false}. A disabled receiver idles, releases its port and never power-cycles USB. Its state is "disabled", so there are no offline dialogs on the web page or touchscreen, and its bands stay assigned.
   - Web: the ON/OFF pill on each receiver chip in the hardware bar, plus a Receiver toggle in its panel.
@@ -367,9 +367,9 @@ Plug an ESP32 board into the Pi and it appears in the hardware bar as **New ESP3
 - **Bench test:**
   - Handover takes about 5 ms each way. The SDR floor is unchanged afterwards and CAP16 still works.
   - It works on DFS channels (passive).
-  - Channel 6 gave about 1,000 frames/s, with SSIDs (our own networks, neighbours' ISP routers, printers).
+  - Channel 6 gave about 1,000 frames/s, with SSIDs.
   - **Limitation:** the C5 receives 20/40 MHz only, so data in 80 MHz HE PPDUs isn't decoded. Beacons, management, control and 20 MHz frames are.
-- **Correction:** UniFi moved the APs during the day: Basement 36 → 56/80 (52–64), 2nd Floor 149 → 128/80 (116–128). The colour-#20 "neighbour" network on 116–128 was the 2nd Floor's TheInternet BSS. ap_radios.json is stale; beacons from the sniffer should replace it.
+- **Correction:** the controller moved the APs during the day: AP A 36 → 56/80 (52–64), AP B 149 → 128/80 (116–128). The colour-#20 "neighbour" network on 116–128 was one of AP B's own networks. ap_radios.json is stale; beacons from the sniffer should replace it.
 - tools/c5_sniff_test.py is the bench test. The C5 on the Pi now runs this firmware (firmware/esp32c5 updated).
 - **Next:**
   - Scanner schedule: about 1.5 s of sniffing per cycle, busy and AP channels first, with all channels rotated.
@@ -379,7 +379,7 @@ Plug an ESP32 board into the Pi and it appears in the hardware bar as **New ESP3
   - **The modem keeps decoding during captures:** 0–6 frames delivered within each 0.85 ms capture, and 25–213 between captures.
   - **Bursts match frames by time.** The frame rx timestamp minus (capture start + burst time) clusters at one constant per session, the MAC-clock vs esp_timer offset (about −61 ms; it changes after each Wi-Fi restart, so it's self-calibrated per session from the histogram peak).
     - Ch 6: 9–12 pairs in one 10 µs bin vs about 0.8 by chance. Ch 128: 7 vs 0.18.
-    - The matches are physically sensible: the Pi's 11b frames at −20 dBm ↔ "receiver overload" bursts; a neighbour's beacon ↔ a wideband burst; ACKs ↔ 12–16 µs bursts; the 2nd Floor AP's data ↔ 15 MHz-wide bursts.
+    - The matches are physically sensible: the Pi's 11b frames at −20 dBm ↔ "receiver overload" bursts; a neighbour's beacon ↔ a wideband burst; ACKs ↔ 12–16 µs bursts; AP B's data ↔ 15 MHz-wide bursts.
   - Test: tools/capsniff_test.py. The C5 runs firmware commit 0ff4bd2 (SNIFF + CAPSNIFF).
   - **Limits:** each capture is only about 0.82 ms of air (C5 snapshot mode), so tens of matched packets per 25 captures. AGC changes gain within a capture, which is fine for timing and decoding but not for calibrated levels.
 
@@ -395,15 +395,15 @@ Plug an ESP32 board into the Pi and it appears in the hardware bar as **New ESP3
   - The settings are in the C5's hardware panel.
 - **web.py:**
   - `/api/modem` returns networks (BSSID, SSID, AP name, channel, width and block from HT/VHT operation, colour, RSSI, clients), channels, and the labelled-burst summary.
-  - AP names now match UniFi's per-SSID BSSID variants (octets 2–3, 5 and the low nibble of 4).
+  - AP names now match the APs' per-SSID BSSID variants (octets 2–3, 5 and the low nibble of 4).
   - The 5 GHz classifier gets live AP channels from the survey (ap_radios.json is only a fallback).
   - `cross_check_radio` adds a new top confidence, "radio ✓", for Wi-Fi detections that beacons confirm.
 - **Page:** a "Networks heard by the radio" table in the 2.4 and 5 GHz sections, plus a labelled-bursts line.
 - **First survey (16:17):** 26 networks.
-  - Yours: 2.4 GHz ch 1 Outdoor, ch 6 2nd Floor, ch 11 Basement. 5 GHz ch 56/80 Basement (colours 41/46/53), ch 128/80 2nd Floor (colours 19/20).
-  - Neighbours: ISP routers (2.4 and 5 GHz ch 64), printers. A strong hidden 2.4 GHz network on ch 1 at −31 dBm.
+  - Yours: 2.4 GHz ch 1 AP C, ch 6 AP B, ch 11 AP A. 5 GHz ch 56/80 AP A (colours 41/46/53), ch 128/80 AP B (colours 19/20).
+  - Neighbours: ISP routers, printers, a hidden network.
 - **Labelled runs:** 6–17 matches per 8 captures, e.g. the Pi's own null frames at −21 dBm. The burst-fragment merge was deployed at 16:22.
-- **16:24:** the Pi stopped answering on the network (UniFi: associated to 2nd Floor ch 6, −64 dBm, last seen 16:24). Cause unknown. A hang under load, or power, is suspected. Needs a power cycle.
+- **16:24:** the Pi stopped answering on the network (AP controller: associated to AP B ch 6, −64 dBm, last seen 16:24). Cause unknown. A hang under load, or power, is suspected. Needs a power cycle.
 - dBm calibration: done; see the next section.
 
 ## Approximate dBm on the sweeps (modem-calibrated)
@@ -445,8 +445,8 @@ to the SDR.
   - The PHY cert-test library duplicates `ieee802154_*` symbols, so the link allows multiple definitions.
   - Static RAM was trimmed so the C5's sections still end below the RF dump bank: fft_data is on the heap, unused
     Wi-Fi features are dropped, and some IRAM functions are moved to flash.
-* First result (20 Nov): Zigbee PAN 0xa541 on ch 25 (2475 MHz) with 11 device addresses, strongest −60 dBm. A Thread
-  network (PAN 0x56fc, MLE adverts) was also seen on ch 25 in the bench test.
+* First result (20 Nov): a Zigbee network with 11 device addresses, strongest −60 dBm. A Thread
+  network (MLE adverts) was also seen in the bench test.
 
 ## How to turn on and use the C5 radio features (quick guide)
 

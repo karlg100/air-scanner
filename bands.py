@@ -136,6 +136,12 @@ add_band("noaawx", "NOAA Weather Radio (162.40-162.55 MHz)", 162.39, 162.56, cha
          about="Continuous National Weather Service broadcasts and alerts (SAME) on seven channels.",
          known=[(f - 0.004, f + 0.004, f"NOAA Weather Radio WX{i + 1}", f"{f:.3f} MHz")
                 for i, f in enumerate((162.550, 162.400, 162.475, 162.425, 162.450, 162.500, 162.525))])
+add_band("lightning", "Lightning (storm static at 53 MHz)", 52.2, 53.8, short="Lightning", step=0.0125, color="#facc15",
+         group=G, auto=False, every_s=120, regions={6052: ("53 MHz static", 52.2, 53.8)},
+         about="Lightning crackles on every radio frequency at once, strongest at the low ones. The dongle stays here for a few "
+               "seconds every 2 minutes, and more often once it hears a flash, to notice a storm within roughly line of sight. It "
+               "can't tell how far away or in which direction, and misses flashes while it sweeps other bands. Low VHF is a "
+               "compromise: strong crashes, and quieter in a house than shortwave.")
 add_band("wxsat", "Weather satellites (137-138 MHz)", 137.0, 138.0, short="137", step=0.005, color="#7c3aed",
          group=G, auto=False, regions={6137: ("137 MHz sats", 137.0, 138.0)},
          about="Polar-orbiting weather satellites: Russia's Meteor-M LRPT images (137.1/137.9 MHz), and Orbcomm data "
@@ -146,7 +152,7 @@ add_band("wxsat", "Weather satellites (137-138 MHz)", 137.0, 138.0, short="137",
 add_band("sonde", "Radiosondes (400-406 MHz weather balloons)", 400.0, 406.0, chan=0.01, short="Sonde", step=0.005, color="#a855f7",
          group=G, auto=False, regions={6400: ("Radiosondes", 400.0, 406.0)},
          about="Weather balloons launched twice a day (00 and 12 UTC) by weather services; they transmit position and "
-               "readings for ~2 hours as they rise and drift. Decode with radiosonde_auto_rx.",
+               "readings for ~2 hours as they rise and drift. The scanner decodes Vaisala RS41 sondes.",
          known=[(400.0, 406.0, "Radiosonde (weather balloon) {f:.3f} MHz", "")])
 
 G = "Amateur and personal radio"
@@ -206,7 +212,7 @@ G = "Phones and cellular"
 add_band("pager", "Pagers (929-932 MHz)", 929.0, 932.0, chan=0.025, short="Pager", step=0.0125, color="#4338ca",
          group=G, region="US", auto=False, regions={6929: ("Pagers", 929.0, 932.0)},
          about="Paging transmitters (POCSAG and FLEX): still used by hospitals, fire departments and utilities. Strong, "
-               "regular FSK bursts.", known=[(929.0, 932.0, "Pager transmitter {f:.4f} MHz (POCSAG/FLEX)", "")])
+               "regular FSK bursts. The scanner names the system and speed, never the messages.", known=[(929.0, 932.0, "Pager transmitter {f:.4f} MHz (POCSAG/FLEX)", "")])
 add_band("lte700", "700 MHz LTE downlinks (728-768 MHz)", 728.0, 768.0, short="LTE 700", step=0.1, color="#1e40af",
          group=G, region="US", auto=False, regions={6729: ("B12/17 DL", 729.0, 746.0), 6746: ("B13 DL", 746.0, 756.0), 6758: ("B14 FirstNet DL", 758.0, 768.0)},
          about="Cell towers' downlinks: band 12/17 (T-Mobile, AT&T, 729-746), band 13 (Verizon, 746-756), band 14 "

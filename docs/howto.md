@@ -64,48 +64,48 @@ n41 (2.5–2.69 GHz, partly) need the original ESP32.
 3. The **.sigmf-meta** and **.sigmf-data** links save the samples (int8 I/Q) with metadata, for inspectrum, URH,
    GNU Radio, SDR++ or numpy.
 
-The newest 40 sessions are kept in `data/iqdwell/`.
+With an ESP32-C5, **Record without gaps** beside it records 5 seconds on end and leaves the silence out. In its SigMF file each stretch of signal
+is a capture segment, and `core:global_index` says where in the recording it starts.
+
+The newest 40 made on the web page are kept in `data/iqdwell/`, and separately the newest 20 made by programs (MCP or the API).
+Captures made by a program never replace yours.
 
 ## Find which device is transmitting
 
 - **Wi-Fi:**
-  - **Networks heard by the radio** lists SSID, BSSID, channel, width and clients with dBm;
+  - **Networks** in the side panel lists SSID, BSSID, channel, width and clients with dBm;
   - for raw captures, the decoded **address heard** table lists transmitter and receiver MACs;
   - your access points carry the names you gave them under **Your networks**; neighbours show as neighbours, or by the
     label you gave them.
-- **Bluetooth:** **Bluetooth devices nearby** lists what the Pi's own adapter heard, with manufacturer and best RSSI.
+- **Bluetooth:** **Bluetooth devices**, under Networks, lists what the Pi's own adapter heard, with manufacturer and best RSSI.
   Phones and AirTags rotate addresses every ~15 minutes, so the counts over long windows run high.
 - **Zigbee/Thread:** the 802.15.4 survey lists PAN IDs, frame counts, addresses and the strongest level per PAN.
 - **Getting closer:** walk the Pi (or a laptop running the page) towards the source and watch the dBm≈ figure.
 
 ## Tag an event and look back at it later
 
-Click a waterfall's time axis to add a tag (for example "microwave on"). Drag along the time axis to zoom every view to
-that period. In full screen, use the shuttle bar, drag, the mouse wheel or the arrow keys to scroll back through up to
-14 days.
+Click a waterfall's time axis to add a tag (for example "microwave on"). Drag along the time axis to zoom to
+that period. The mouse wheel, dragging the waterfall, the slider and the arrow keys all scroll back through up to 14 days.
 
 ## Keep the Pi's own radios out of the picture
 
 The Pi's Wi-Fi is a strong transmitter centimetres from the receivers.
 - **Best:** use Ethernet.
-- **Otherwise:** **Quiet Pi radio** in settings turns Wi-Fi and Bluetooth off for a set time (from `radio.sh`). If the
+- **Otherwise:** **Quiet the Pi's radio** in the Receivers dialog turns Wi-Fi and Bluetooth off for a set time (from `radio.sh`). If the
   Pi reboots in the meantime, `airscan-radio-guard` turns them back on at boot.
 - **Telling its packets apart:** link tracking marks the Pi's own channel. In I/Q captures, its packets show as
   "saturated" bursts.
 
 ## Update the Pi to the latest code
 
-From a laptop with a checkout:
+On the Pi:
 
 ```sh
-git pull && scripts/deploy.sh pi@air-scanner.local
+~/air-scanner/install.sh                # the latest release; --rollback undoes it
 ```
 
-Or on the Pi itself:
-
-```sh
-cd ~/air-scanner-src && git pull && scripts/install.sh
-```
+An older install doesn't have that file yet. Use the command in [install.md](install.md#2-install) once. For development, from a
+laptop with a checkout: `git pull && scripts/deploy.sh pi@air-scanner.local`.
 
 `install.sh` is safe to rerun. It never touches `data/` or `logs/`. If a release includes new firmware, reflash the
 receivers ([flashing.md](flashing.md)).
@@ -118,11 +118,11 @@ scp pi@air-scanner.local:/tmp/airscan-backup.db .
 ```
 
 To move to a new Pi, stop the services on both, copy `data/` across, then start them. If the new Pi has been scanning
-already, merge instead, which keeps both histories and the new Pi's settings:
+already, merge instead, which keeps both histories and the new Pi's settings (`merge-db.py` is in this repository's `scripts/`):
 
 ```sh
 sudo systemctl stop airscan-rx airscan-ble airscan-web
-~/venv/bin/python ~/air-scanner-src/scripts/merge-db.py /path/to/old-airscan.db
+~/venv/bin/python merge-db.py /path/to/old-airscan.db
 sudo systemctl start airscan-web airscan-rx airscan-ble
 ```
  History is kept for

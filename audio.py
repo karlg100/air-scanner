@@ -6,7 +6,7 @@ broadcast channel. Audio comes out at 31.25 kHz, 16-bit mono.
   narrow modes (AM, NFM, USB, LSB): the receiver tunes 60 kHz below the station so the dongle's DC spike stays out of
   the channel; a channel filter, decimate by 8, then the demodulator and an audio filter.
   WFM: tuned on the station (the channel fills the band); FM discriminator at 250 kS/s, then one audio filter that is
-  also the 75 us de-emphasis (US; 50 us elsewhere), decimate by 8.
+  also the 75 us de-emphasis (North America; 50 us elsewhere), decimate by 8.
 
 Filtering is overlap-save FFT convolution: a Python loop per sample would be far too slow on a Pi, and there's no scipy.
 """
@@ -127,6 +127,7 @@ class Demodulator:
         self.squelch = bool(M.get("squelch")) if squelch is None else bool(squelch)
         self.open = True
         self.level_db = None
+        self.loud = 0.0                                      # FM voice: the sound's level in the last chunk, before the gain control
 
     def _mix(self, x):
         if not self.offset: return x
@@ -164,6 +165,7 @@ class Demodulator:
                 self.disc = d
                 a = self.aud(d.astype(np.float32))
                 if self.hp: a = self.hp(a)
+                self.loud = float(np.sqrt(np.mean(a ** 2))) if len(a) else 0.0
             elif self.mode == "am":
                 e = np.abs(z).astype(np.float32)
                 self.dc = 0.95 * self.dc + 0.05 * float(e.mean()) if self.gain is not None else float(e.mean())

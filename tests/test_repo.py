@@ -18,13 +18,12 @@ def test_markdown_links_resolve():
 
 
 @pytest.mark.skipif(not shutil.which("node"), reason="node not installed")
-def test_index_html_script_parses(tmp_path):
-    s = open(os.path.join(ROOT, "index.html")).read()
-    blocks = re.findall(r"<script>(.*?)</script>", s, re.S)
-    assert len(blocks) >= 2                                   # the server-filled AIRSCAN_GENERIC list, then the page
-    for i, js in enumerate(blocks):
-        p = tmp_path / f"page{i}.js"; p.write_text(js)
-        r = subprocess.run(["node", "--check", str(p)], capture_output=True, text=True)
+def test_web_page_scripts_parse():
+    page = open(os.path.join(ROOT, "index.html")).read()
+    scripts = re.findall(r'<script src="/ui/([^"]+)"></script>', page)
+    assert "start.js" in scripts and sorted(scripts) == sorted(os.path.basename(f) for f in glob.glob(os.path.join(ROOT, "ui", "*.js")))
+    for name in scripts:
+        r = subprocess.run(["node", "--check", os.path.join(ROOT, "ui", name)], capture_output=True, text=True)
         assert r.returncode == 0, r.stderr
 
 
@@ -58,7 +57,7 @@ def test_no_site_specific_files_tracked():
 
 def test_host_allowlist(monkeypatch):
     import web
-    for ok in ("", "192.168.2.132", "::1", "fe80::1", "localhost", "air-scanner", "air-scanner.local", "pi.home.arpa", "box.lan"):
+    for ok in ("", "192.168.1.20", "::1", "fe80::1", "localhost", "air-scanner", "air-scanner.local", "pi.home.arpa", "box.lan"):
         assert web.host_allowed(ok), ok
     for bad in ("evil.example", "air-scanner.local.evil.com", "1.2.3.4.nip.io", "attacker.com"):
         assert not web.host_allowed(bad), bad

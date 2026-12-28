@@ -11,7 +11,8 @@ summarised (floor, peaks, a downsampled trace) instead of sent as encoded arrays
 
 No dependencies beyond the standard library and numpy. Protocol: MCP 2025-06-18 (tools), JSON-RPC 2.0.
 """
-import os, sys, json, time, base64, urllib.request, urllib.parse, urllib.error
+import os, sys, json, threading, time, base64, urllib.request, urllib.parse, urllib.error
+import decoded
 
 VERSION = "1.0"
 PROTOCOL = "2025-06-18"
@@ -21,7 +22,9 @@ INSTRUCTIONS = """ESP Air Scanner: a Raspberry Pi watching the radio spectrum wi
 RTL-SDR dongles). Bands: Wi-Fi 2.4 GHz (wifi), Wi-Fi 5 GHz (wifi5), DECT, cellular n41, 433/868/915 MHz ISM, 1090 MHz ADS-B,
 plus a focus range. Levels are relative dB at fixed gain unless a band shows a dBm calibration.
 Start with get_status, then whats_on_the_air for a band. To identify an unknown signal: focus on it (set_scan_mode), capture_iq,
-then demodulate its bursts (and get_iq_samples for custom analysis). Detections carry a confidence: decoded / radio (confirmed from
+then demodulate its bursts (and get_iq_samples for custom analysis). The scanner also does this by itself: signals it can't
+name are captured and tried on every decoder, and those nothing decodes wait for you in list_unknown_signals (state needs_ai).
+Work one out from get_unknown_signal, then test_classifier and save_classifier so the scanner knows it from then on. Detections carry a confidence: decoded / radio (confirmed from
 packets) > high > likely > possible (spectral shape only). Times are Unix seconds; most tools take `seconds` (a window
 ending now) or `t0`/`t1`. Actions change the live system: ask the user before flashing firmware, power-cycling USB,
 turning radios off or relabelling their networks."""
@@ -120,7 +123,7 @@ WIN = dict(seconds=SECONDS, t0=T0, t1=T1)
 
 
 @tool("get_status", "Scanner status", "Overview: receivers and their health, which receiver sweeps which band, last sweep, scan mode, "
-      "dBm calibration, Pi power warnings, your APs' 5 GHz channels.")
+      "dBm calibration, Pi power warnings, your APs' 5 GHz channels, and how many unknown signals wait for analysis (needs_ai).")
 def t_status(a):
     m = api("GET", "/api/meta")
     rx = {"sdr24": m.get("sdr"), "sdr5": m.get("sdr5"), **(m.get("rx") or {})}
@@ -129,7 +132,9 @@ def t_status(a):
         st = rx.get(k) or {}
         recv[k] = dict(name=v.get("name"), chip=v.get("chip"), driver=v.get("driver"), tunes_mhz=v.get("rx"), state=st.get("state"),
                        last_ok=iso(st.get("last_ok")), error=st.get("err"), bands=[b for b, d in (m.get("assign") or {}).items() if d == k])
-    return dict(now=iso(m.get("now")), last_sweep=iso(m.get("last_ts")), seconds_since_sweep=round(m["now"] - m["last_ts"]) if m.get("last_ts") else None,
+    try: unknown = api("GET", "/api/unknowns")["counts"]
+    except ToolError: unknown = None
+    return dict(now=iso(m.get("now")), unknown_signals=unknown, last_sweep=iso(m.get("last_ts")), seconds_since_sweep=round(m["now"] - m["last_ts"]) if m.get("last_ts") else None,
                 scan=m.get("scan"), band_assignment=m.get("assign"), receivers=recv, dbm_calibration=m.get("dbm_cal"),
                 power=m.get("power") or (m.get("sdr") or {}).get("power"), your_ap_5ghz_blocks=m.get("my_ap5"), units=m.get("units"))
 
@@ -177,17 +182,18 @@ def t_hw(a):
 
 
 @tool("whats_on_the_air", "What's on the air", "Signals identified in a band over a recent window: label, frequency range, confidence "
-      "(decoded/radio = confirmed from packets; high/likely/possible = from the spectrum), evidence, when seen.",
+      "(decoded/radio = confirmed from packets; high/likely/possible = from the spectrum), evidence. For longer than 30 minutes, or when each was seen: detection_timeline.",
       dict(band=BAND, seconds=dict(type="number", description="How far back to look, 20-1800 s (default 120)")), ["band"])
 def t_air(a):
     r = api("GET", "/api/classify", dict(band=a["band"], seconds=a.get("seconds", 120)), timeout=120)
     dets = [dict(label=d.get("label"), from_mhz=round(d["lo"], 4), to_mhz=round(d["hi"], 4), confidence=d.get("confidence"), kind=d.get("kind"),
-                 evidence=d.get("evidence"), first_seen=iso(d.get("t0")), last_seen=iso(d.get("t1")),
+                 evidence=d.get("evidence"),
                  **({"decoded": [dict(model=e.get("model"), id=e.get("id"), readings=e.get("brief"), packets=e.get("n")) for e in d["decoded"]]}
                     if isinstance(d.get("decoded"), list) else {"packet_confirmed": d["decoded"]} if isinstance(d.get("decoded"), bool) else {}),
-                 **({"media": d["media"]} if d.get("media") else {}))
+                 **({"media": d["media"]} if d.get("media") else {}), **({"unknown_signal": d["case"]} if d.get("case") else {}))
             for d in r.get("detections", [])]
-    return dict(band=a["band"], floor_db=r.get("floor"), sweeps=r.get("sweeps"), window=[iso(r.get("t0")), iso(r.get("t1"))], detections=dets)
+    return dict(band=a["band"], floor_db=r.get("floor"), sweeps=r.get("sweeps"), window=[iso(r.get("t0")), iso(r.get("t1"))], detections=dets,
+                **({"note": "only the last 30 minutes: use detection_timeline for a longer window"} if float(a.get("seconds") or 0) > 1800 else {}))
 
 
 @tool("detection_timeline", "Detection timeline", "When each kind of signal was present in a band over a longer window (the page's "
@@ -260,6 +266,22 @@ def t_ble(a):
     return api("GET", "/api/ble", win(a, 300))
 
 
+@tool("list_decoded", "What signals said", "Decoded data from every band, one entry per thing: aircraft (call sign, altitude, speed, position), radio stations "
+      "(call sign, what's playing), lightning, sensors and meters, cars by their tire pressure sensors (which sensors are one car is a guess; with id, the log of its visits), and with kind nearby one merged list of Bluetooth and Zigbee devices, connections and networks (data.heard: chip, raw, radio). fields are for reading, data holds raw numbers, line_ts and at say how old a value is.",
+      dict(seconds=dict(type="number", description="Window (default 3600)"), kind=dict(type="string", enum=list(decoded.KINDS)), band=BAND,
+           id=dict(type="string", description="With kind: how this one thing changed (the songs a station played), newest first"),
+           model=dict(type="string", description="With id, for a sensor: its model")))
+def t_list_decoded(a):
+    if a.get("id"):
+        if not a.get("kind"): raise ValueError("id needs kind")
+        r = api("GET", "/api/decoded/history", {k: a[k] for k in ("kind", "id", "model") if a.get(k)} | dict(seconds=a.get("seconds", 86400)))
+        return dict(rows=[dict(e, ts=iso(e["ts"])) for e in r["rows"]])
+    r = api("GET", "/api/decoded", {k: a[k] for k in ("kind", "band") if a.get(k)} | dict(seconds=a.get("seconds", 3600)))
+    keep = lambda e: {k: iso(v) if k in ("first", "last", "line_ts", "pos_ts") else {f: iso(t) for f, t in v.items()} if k == "at" else v
+                      for k, v in e.items() if v not in (None, {}, "")}
+    return dict(counts={k["id"]: k["n"] for k in r["kinds"]}, items=[keep(e) for e in r["items"][:150]], lightning_strikes=len(r["strikes"]))
+
+
 @tool("get_decoded_packets", "Decoded from raw captures", "What the packet decoders found in raw I/Q captures: 802.11 headers and rates, "
       "BLE, 802.15.4 frames, DECT base stations, LTE/NR checks, burst inventory per band, and devices rtl_433 decoded on the ISM bands.",
       dict(seconds=dict(type="number", description="Window (default 900, max 86400)")))
@@ -310,21 +332,51 @@ def t_scan_set(a):
 
 
 @tool("capture_iq", "Capture I/Q", "Take raw I/Q captures of lo..hi MHz with the receiver that covers it, analyse them (bursts, modulation, "
-      "decoded frames) and save SigMF files. With wait (default true) it returns the analysis when done (up to ~2 min).",
+      "decoded frames) and save SigMF files. With wait (default true) it returns the analysis when done (up to ~2 min). The newest 20 captures made this way are kept; they never "
+      "replace those made on the web page.",
       dict(lo=dict(type="number", description="MHz"), hi=dict(type="number", description="MHz"),
            n=dict(type="integer", description="Active captures wanted (2-60, default 24)"), seconds=dict(type="number", description="Capture time limit (3-120, default 20)"),
+           msps=dict(type="number", description="Sample rate in million samples a second (default: the receiver's choice). An ESP32 records 16,380 samples at a "
+                     "time, so a lower rate, such as 8 or 4, records longer without a break; signals just outside the range can then fold in"),
+           gapfree=dict(type="boolean", description="Record `seconds` (default 5, at most 60) without a break instead of separate captures, leaving silence out. "
+                        "Finds rare bursts and gives exact times: the result's `recording` lists the kinds of burst and how regularly each repeats. A busy signal fills the board's memory after "
+                        "about 2 s: from `complete_s` on, parts are missing, and the kinds cover only the time before. "
+                        "Needs an ESP32-C5 with the current firmware (2.4 and 5 GHz). msps defaults to 8, at most 20"),
+           squelch_db=dict(type="number", description="With gapfree: keep what is this far over the noise (default 6). 0 keeps everything, for about 4 million samples"),
+           bits=dict(type="integer", enum=[4, 8], description="With gapfree: 4 records samples in half the room, so a busy signal lasts two to three times as long before parts "
+                     "go missing, but each sample is coarser (about 20 dB of range within 64 samples; msps at most 8). Default 8. Use it when `complete_s` came out short"),
            wait=dict(type="boolean", description="Wait for the analysis (default true)")), ["lo", "hi"], read_only=False, idempotent=False)
 def t_iq(a):
-    req = api("POST", "/api/iq", {k: a[k] for k in ("lo", "hi", "n", "seconds") if a.get(k) is not None})
-    if a.get("wait") is False: return dict(request=req, note="poll list_iq_captures, then get_iq_capture with this id")
+    return _wait_iq(api("POST", "/api/iq", {k: int(a[k]) if k in ("gapfree", "bits") else a[k] for k in ("lo", "hi", "n", "seconds", "msps", "gapfree", "squelch_db", "bits")
+                                            if a.get(k) is not None}), a.get("wait"),
+                    lambda i: t_iq_get(dict(id=i)))
+
+
+def _wait_iq(req, wait, result):
+    """Wait for a capture to be taken and analysed, then return result(id)."""
+    if wait is False: return dict(request=req, note="poll list_iq_captures, then get_iq_capture with this id")
     end = time.time() + float(req.get("seconds", 20)) + 90
     while time.time() < end:
         time.sleep(2)
         st = (api("GET", "/api/iq").get("request") or {})
         if st.get("id") == req["id"] and st.get("state") in ("done", "failed"):
             if st["state"] == "failed": raise ToolError("capture failed: " + str(st.get("error")))
-            return t_iq_get(dict(id=req["id"]))
+            return result(req["id"])
     return dict(request=req, note="still running; call get_iq_capture later")
+
+
+@tool("get_video_still", "Still picture from analog video", "Try to make one black-and-white picture of an analog video signal at 2.4 or 5 GHz (FPV drone, wireless "
+      "camera, video sender): records a quarter second, about 16 MHz wide, and looks for NTSC or PAL lines. Returns the picture, or why there is "
+      "none and what the signal looks like instead. Digital video (Wi-Fi cameras, most drones sold today) can't be shown. Needs an ESP32-C5 with the current firmware.",
+      dict(mhz=dict(type="number", description="Middle of the signal, within 2 MHz or so, e.g. 5865 (a drone video channel)")), ["mhz"], read_only=False, idempotent=False)
+def t_video_still(a):
+    import base64
+    r = _wait_iq(api("POST", "/api/video/still", body=dict(mhz=a["mhz"])), True, lambda i: api("GET", "/api/iq/result", dict(id=i)))
+    if "still" not in r: return dict(error=r.get("error"), id=r.get("id")) if r.get("error") else r
+    out = dict(id=r["id"], mhz=a["mhz"], still=r["still"], verdict=r.get("verdict"), note="more about the signal: get_iq_capture with this id")
+    if r["still"].get("file"):
+        with urllib.request.urlopen(BASE + "/api/picture?" + urllib.parse.urlencode(dict(file=r["still"]["file"])), timeout=60) as f: out["_image"] = dict(data=base64.b64encode(f.read()).decode(), mimeType="image/png")
+    return out
 
 
 @tool("list_iq_captures", "I/Q captures", "Saved I/Q capture sessions (newest first) and the state of the one in progress.")
@@ -343,7 +395,7 @@ def t_iq_get(a):
                                         if not k.startswith("img") and k not in ("spectrogram", "psd", "png", "trace", "mag")}
         if isinstance(x, list): return [slim(v, depth + 1) for v in x[:30]] if not (x and isinstance(x[0], (int, float)) and len(x) > 64) else f"[{len(x)} values]"
         return x
-    out = slim(r); out["files_url"] = {e: f"{BASE}/api/iq/file?id={a['id']}&ext={e}" for e in ("sigmf-meta", "sigmf-data")}
+    out = slim(r); out["files_url"] = {e: f"{getattr(PUBLIC, 'url', None) or BASE}/api/iq/file?id={a['id']}&ext={e}" for e in ("sigmf-meta", "sigmf-data")}
     return out
 
 
@@ -368,8 +420,8 @@ def _sel(a):
       "(clustered, like rtl_433 -A), line code (PWM / PPM / NRZ, with a Manchester decode when it fits), bits per packet "
       "with repeats; FSK -> frequency levels, deviation, symbol rate, bits, preamble and the sync word after it. Narrow "
       "OOK/FSK bursts also go to rtl_433 (if installed) to try its 200+ device decoders. Envelope (and frequency) traces "
-      "are included. Bit conventions follow rtl_433 (PWM short pulse = 1). Use after capture_iq / get_iq_capture.",
-      dict(SEL, mode=dict(type="string", enum=["auto", "ook", "fsk", "fm", "am"], description="Default auto")), ["id"])
+      "are included. DQPSK (wireless speakers and other digital links) -> symbol rate, and each burst's carrier and bits. Bit conventions follow rtl_433 (PWM short pulse = 1). Use after capture_iq / get_iq_capture.",
+      dict(SEL, mode=dict(type="string", enum=["auto", "ook", "fsk", "dqpsk", "fm", "am"], description="Default auto")), ["id"])
 def t_demod(a):
     return api("GET", "/api/iq/demod", dict(_sel(a), mode=a.get("mode")), timeout=90)
 
@@ -385,6 +437,111 @@ def t_samples(a):
                                               raw="1" if a.get("raw") else None), timeout=60)
 
 
+@tool("get_iq_picture", "Look at a capture", "A picture of a burst from an I/Q capture, to see what kind of signal it is: spectrogram on top, "
+      "signal strength in the middle, frequency at the bottom, on one time axis. Shows keying, FSK levels, chirps, preambles and frame "
+      "structure at a glance. Without start and n it shows the whole capture segment; zoom in with cap, start and n.", dict(SEL), ["id"])
+def t_iq_picture(a):
+    r = api("GET", "/api/iq/picture", dict(_sel(a), json="1"), timeout=60)
+    return dict({k: v for k, v in r.items() if k != "png"}, _image=dict(data=r["png"], mimeType="image/png"))
+
+
+# ---- unknown signals: what the scanner captured by itself and couldn't decode ----
+HOW_TO = """1. Read `captures[].features`: each entry is one demodulated capture segment (pulse and gap widths, line code, packets; or FSK rate,
+   deviation, preamble, sync). A first or last packet may be cut off by the segment's edge; trust what repeats.
+2. Look at it: get_iq_picture (id = the capture's sid, cap = a segment). Then demodulate with another mode, centre or bandwidth, or
+   get_iq_samples for your own analysis. capture_unknown_signal takes a fresh, longer capture.
+3. Compare packets: fixed bits are the preamble, sync and device ID; changing ones are counters, readings and checksums. An electrical
+   source (switching supply, motor, display) has a regular pattern and no packet structure: say so rather than force a decode.
+   `result.screen` compares the level during redraws of the Pi's own touchscreen, a known source, with all other moments; `ok` means it's the screen.
+4. test_classifier with a rule for this signal, until it fits here and leaves other cases alone. Then save_classifier.
+   If it isn't worth naming, resolve_unknown_signal with state dismissed. Report what is measured and what is inferred."""
+
+RULE = dict(type="object", description="The classifier, as data. name: what to call the signal (say \"unidentified 434.35 MHz remote\" if that's all you know). "
+            "about: your evidence. sweep: where it's found, and optionally how wide it looks and how often it's on (as whats_on_the_air shows it). "
+            "iq: what its captures have to look like; every value you give has to fit. flex: an rtl_433 -X decoder spec without the name, e.g. "
+            "m=OOK_PWM,s=225,l=415,r=4000,bits>=40,get=@0:{8}:id,get=@8:{12}:temperature_raw . With flex, rtl_433 also listens for it on the ISM bands "
+            "and its fields show up as decoded readings. Without iq or flex the name stays a guess, marked with a question mark.",
+            required=["name", "sweep"], additionalProperties=False, properties=dict(
+    name=dict(type="string"), about=dict(type="string"),
+    sweep=dict(type="object", required=["lo", "hi"], additionalProperties=False, properties=dict(
+        lo=dict(type="number", description="MHz"), hi=dict(type="number", description="MHz"), min_width_khz=dict(type="number"), max_width_khz=dict(type="number"),
+        min_duty=dict(type="number", description="Share of sweeps it shows in, 0-1"), max_duty=dict(type="number"))),
+    iq=dict(type="object", required=["modulation"], additionalProperties=False, properties=dict(
+        modulation=dict(type="string", enum=["ook", "fsk", "dqpsk"]), coding=dict(type="string", enum=["PWM", "PPM", "NRZ"]),
+        pulse_us=dict(type="array", items=dict(type="number"), description="Pulse widths (OOK). List all the common ones: each must be there, and together they must cover 60% of the pulses"),
+        gap_us=dict(type="array", items=dict(type="number")), symbol_rate_kbaud=dict(type="number"), deviation_khz=dict(type="number"),
+        bits_contain=dict(type="string", description="Bits every packet holds, e.g. the sync word, as 0s and 1s"),
+        min_bits=dict(type="integer"), max_bits=dict(type="integer"), tolerance=dict(type="number", description="Default 0.15 (15%)"))),
+    flex=dict(type="string")))
+CASE = dict(type="integer", description="The unknown signal's id")
+
+
+@tool("list_unknown_signals", "Unknown signals", "Signals the scanner couldn't name. It captures their I/Q by itself and tries every decoder it has. "
+      "States: waiting (not captured yet), identified (a decoder recognised the capture), needs_ai (captured, nothing decoded it: these are for you), "
+      "solved (a learned classifier names it), dismissed.",
+      dict(state=dict(type="string", enum=["waiting", "identified", "needs_ai", "solved", "dismissed"]), band=BAND))
+def t_unknowns(a):
+    r = api("GET", "/api/unknowns", dict(state=a.get("state"), band=a.get("band")))
+    for k in r["signals"]: k.update(first=iso(k["first"]), last=iso(k["last"]), captured=iso(k["captured"]))
+    r["total"] = len(r["signals"]); r["signals"] = r["signals"][:60]
+    return r
+
+
+@tool("get_unknown_signal", "One unknown signal", "Everything measured about an unknown signal: its captures, how each demodulated (pulses, line code, "
+      "symbol rate, bits), what the segments agree on, and how to take it further. The capture ids work with get_iq_picture, demodulate, "
+      "get_iq_samples and get_iq_capture.", dict(id=CASE), ["id"])
+def t_unknown(a):
+    r = api("GET", "/api/unknowns/one", dict(id=a["id"]))
+    for i, p in enumerate(r["captures"]):
+        p["time"] = iso(p.pop("ts"))
+        if i: p["features"] = f"{len(p['features'])} segments; use demodulate with id {p['sid']}"      # the newest is enough to start from
+    return dict(r, first=iso(r["first"]), last=iso(r["last"]), captured=iso(r["captured"]), how_to=HOW_TO)
+
+
+@tool("capture_unknown_signal", "Capture an unknown signal again", "Take a new I/Q capture of an unknown signal and run every decoder and learned "
+      "classifier on it. Sweeping pauses meanwhile. Use more seconds for a signal that comes rarely.",
+      dict(id=CASE, seconds=dict(type="number", description="3-120, default 20"), n=dict(type="integer", description="Active captures wanted, 2-60, default 24"),
+           msps=dict(type="number", description="Sample rate in million samples a second (default: the receiver's choice). An ESP32 records 16,380 samples at a "
+                     "time, so a lower rate, such as 8 or 4, records longer without a break; signals just outside the range can then fold in"),
+           wait=dict(type="boolean", description="Wait for the result (default true)")), ["id"], read_only=False, idempotent=False)
+def t_unknown_capture(a):
+    return _wait_iq(api("POST", "/api/unknowns/capture", body={k: a[k] for k in ("id", "seconds", "n", "msps") if a.get(k) is not None}), a.get("wait"),
+                    lambda _: t_unknown(dict(id=a["id"])))
+
+
+@tool("resolve_unknown_signal", "Dismiss or requeue an unknown signal", "dismissed: not worth more work; it won't be captured again. waiting: have the "
+      "scanner capture it again when it next shows. note: why, for whoever looks next.",
+      dict(id=CASE, state=dict(type="string", enum=["dismissed", "waiting"]), note=dict(type="string")), ["id", "state"], read_only=False, idempotent=True)
+def t_unknown_state(a):
+    return api("POST", "/api/unknowns/state", body={k: a[k] for k in ("id", "state", "note") if a.get(k) is not None})
+
+
+@tool("list_classifiers", "Learned classifiers", "The classifiers added for unknown signals: their rules, and where captures confirmed them.")
+def t_classifiers(a):
+    r = api("GET", "/api/classifiers")
+    for k in r["classifiers"]: k["created"] = iso(k["created"])
+    return r
+
+
+@tool("test_classifier", "Test a classifier", "Try a classifier without saving it: does it fit the unknown signal's captures (and if not, why), which other "
+      "unknown signals would it also match, and which signals in the current sweeps would it name.", dict(rule=RULE, case=CASE), ["rule"])
+def t_rule_test(a):
+    return api("POST", "/api/classifiers/test", body=dict(rule=a["rule"], case=a.get("case")), timeout=180)
+
+
+@tool("save_classifier", "Add a classifier", "Add a classifier to the scanner. With case, it's refused unless it fits that signal's captures; other "
+      "open cases that fit are solved with it. From then on, signals that match carry its name.",
+      dict(rule=RULE, case=CASE), ["rule"], read_only=False, idempotent=False)
+def t_rule_save(a):
+    return api("POST", "/api/classifiers", body=dict(rule=a["rule"], case=a.get("case")), timeout=180)
+
+
+@tool("delete_classifier", "Delete a learned classifier", "Remove a learned classifier. The signals it named are unknown again.",
+      dict(id=dict(type="integer")), ["id"], read_only=False, destructive=True, idempotent=True)
+def t_rule_delete(a):
+    return api("POST", "/api/classifiers/delete", body=dict(id=a["id"]))
+
+
 @tool("configure_receiver", "Configure a receiver or device", "Change a setting shown on a hardware card: key 'enabled' (true/false), "
       "'bands' (list of band keys this receiver should sweep), or any key from that receiver's settings in get_hardware (gain, dwell_ms, "
       "raw_every, survey intervals, ppm, bias_tee, listen_s, ...). Device 'ble' with key 'scan' turns the Bluetooth scan on or off.",
@@ -392,6 +549,23 @@ def t_samples(a):
       ["device", "key", "value"], read_only=False, idempotent=True)
 def t_config(a):
     return api("POST", "/api/hw/config", body=dict(device=a["device"], key=a["key"], value=a["value"]))
+
+
+@tool("get_scan_time", "How receivers divide their time", "For each receiver: the jobs it divides its time over (sweeps, listening for sensors, aircraft, radio "
+      "stations, surveys...), each one's share in percent, whether shares are set (on) or it runs by its own clocks, and what each job really got in the last "
+      "hour: percent, seconds between turns, longest wait.", dict(), [])
+def t_time(a):
+    return api("GET", "/api/time")
+
+
+@tool("set_scan_time", "Divide a receiver's time", "Give jobs of a receiver a share of its time, in percent (job ids from get_scan_time, e.g. {\"listen:ism315:rtl_433\": 30}). "
+      "Jobs you leave out divide the rest in the proportion they had. Works at once and stays after a restart. on=false goes back to the receiver's own clocks and keeps the numbers.",
+      dict(receiver=dict(type="string"), shares=dict(type="object", description="{job id: percent}; 0 stops a job; sweeps need at least 5"),
+           turns=dict(type="object", description="{job id: seconds per turn, 3-30}, for listening jobs"),
+           sweep_every=dict(type="object", description="{band: sweep it every N rounds}"), on=dict(type="boolean")),
+      ["receiver"], read_only=False, idempotent=True)
+def t_time_set(a):
+    return api("POST", "/api/time", body={k: v for k, v in dict(rx=a["receiver"], shares=a.get("shares"), turns=a.get("turns"), every=a.get("sweep_every"), on=a.get("on", True)).items() if v is not None})
 
 
 @tool("assign_band", "Assign a band", "Give a band to a receiver (it moves from the receiver that had it), or stop a receiver sweeping it.",
@@ -452,27 +626,60 @@ def t_stop_audio(a):
     return dict(stopped=st.get("request"), was=st.get("state"))
 
 
+@tool("read_radio_stations", "Read every radio station now", "Go over the whole FM band at once (about 3 minutes; sweeps on that receiver pause) and read what "
+      "each station sends: call sign, name, song and artist, programme type, HD Radio channels. Without this, stations are read a part of "
+      "the band at a time. Results appear in list_decoded with kind station. The FM band must be assigned to a receiver.",
+      {}, [], read_only=False, idempotent=True)
+def t_read_radio(a):
+    return api("POST", "/api/listen/now", body=dict(band="fm"))
+
+
 @tool("list_safety_channels", "Police, fire and EMS channels being watched", "The channels picked on the Police & Fire page, most recently "
       "heard first: agency, frequency, analog or digital, when a signal was last seen there and how often, and which band sweeps it. "
-      "Analog ones can be played with play_on_pi_speaker (mode nfm). A signal means the frequency was busy, not who was talking.")
+      "Analog and P25 ones can be played with play_on_pi_speaker (mode nfm). A signal means the frequency was busy, not who was talking. "
+      "recent_calls are calls caught by following: analog ones with their tone, P25 and DMR ones with talkgroup (tg), radio number (unit), "
+      "network code (nac, cc), whether they were encrypted (enc), and system and site for a trunked system's control channel.")
 def t_list_safety(a):
     r = api("GET", "/api/channels")
     return dict(location_set=bool(r["location"]), list_downloaded=r["data"]["ready"], channels=[
-        dict({k: x[k] for k in ("id", "mhz", "agency", "state", "cat", "tone", "receiver", "band", "live", "playable")},
+        dict({k: x[k] for k in ("id", "mhz", "agency", "state", "cat", "tone", "receiver", "band", "live", "playable", "followable")},
              modes=[r["modes"][m] for m in x["modes"]], times_heard=x["n"], last_heard=iso(x["last"]) if x["last"] else None,
              always_on=bool(x["steady"]), tones_heard=x["tones"], skipped_when_following=bool(x["mute"])) for x in r["selected"]],
-        following=r["following"], recent_calls=[dict({k: x[k] for k in ("mhz", "name", "secs", "tone", "kind", "played")}, at=iso(x["start"])) for x in r["calls"]])
+        following=r["following"], recent_calls=[dict({k: x[k] for k in ("mhz", "name", "secs", "tone", "kind", "played", "info")}, at=iso(x["start"])) for x in r["calls"]])
 
 
 @tool("follow_safety_channels", "Follow police and fire channels", "Keep the dongle on the channels picked on the Police & Fire page and stop on "
-      "whichever talks, like a scanner radio. output 'log' records only which channel was used, when, for how long and with which "
-      "tone (see recent_calls in list_safety_channels); 'pi_speaker' also plays it at the Pi. The receiver's other bands pause "
+      "whichever talks, like a scanner radio. output 'log' records only which channel was used, when, for how long, with which "
+      "tone, and for P25 and DMR who was talking (see recent_calls in list_safety_channels); 'pi_speaker' also plays it at the Pi. The receiver's other bands pause "
       "until it ends or stop_audio is called.",
       dict(minutes=dict(type="number", description="1-1440, default 60"), output=dict(type="string", enum=["log", "pi_speaker"])), [],
       read_only=False, idempotent=False)
 def t_follow(a):
     pi = a.get("output") == "pi_speaker"
     return api("POST", "/api/audio/start", body=dict(mode="follow", minutes=a.get("minutes") or 60, pi=pi, quiet=not pi))
+
+
+@tool("list_walkie_talkies", "Walkie-talkie conversations", "Conversations heard on handheld radios' channels (FRS/GMRS, MURS, business handhelds and your own), newest first: "
+      "channel, start, length, privacy code (CTCSS tone or DCS number, which tells groups on one channel apart), whether someone spoke and whether it was "
+      "recorded. Also which channels are scanned, and a running scan. They're only heard while scan_walkie_talkies or the page's Scan runs. "
+      "The recordings are played on the web page; there is no transcript.",
+      dict(limit=dict(type="number", description="1-500, default 50"), mhz=dict(type="number", description="Only this frequency")), [])
+def t_walkies(a):
+    r = api("GET", "/api/walkies", {k: v for k, v in dict(limit=int(a.get("limit") or 50), mhz=a.get("mhz")).items() if v is not None})
+    return dict(following=r["following"], recording=r["settings"]["record"], groups=[{k: g[k] for k in ("key", "title", "on")} for g in r["groups"]],
+                channels=[dict({k: c[k] for k in ("mhz", "title", "receiver")}, left_out=c["muted"], only_codes=c["codes"], codes_heard=c["heard_codes"], times_heard=c["n"], last_heard=iso(c["last"]) if c["last"] else None) for c in r["channels"] if c["on"]],
+                conversations=[dict({k: c[k] for k in ("mhz", "name", "secs", "code", "kind", "voice", "played", "text")}, at=iso(c["start"]), recorded=bool(c["file"])) for c in r["calls"]])
+
+
+@tool("scan_walkie_talkies", "Scan the walkie-talkie channels", "Keep the dongle on the walkie-talkie channels and stop on whoever talks. Conversations are logged and, unless "
+      "record is false, recorded on the scanner (see list_walkie_talkies). output 'pi_speaker' also plays them at the Pi. The receiver's other bands pause until it ends or "
+      "stop_audio is called. With mhz it stays on that one channel, and with code plays and records only radios using that privacy code.",
+      dict(minutes=dict(type="number", description="1-1440, default 60"), output=dict(type="string", enum=["silent", "pi_speaker"]), record=dict(type="boolean"),
+           mhz=dict(type="number", description="Only this channel"), code=dict(type="string", description="With mhz: a CTCSS tone such as 67.0, or a DCS code such as DCS 023")), [],
+      read_only=False, idempotent=False)
+def t_scan_walkies(a):
+    pi = a.get("output") == "pi_speaker"
+    return api("POST", "/api/audio/start", body=dict(mode="follow", what="walkies", minutes=a.get("minutes") or 60, pi=pi, quiet=not pi, record=a.get("record"), mhz=a.get("mhz"), code=a.get("code")))
 
 
 @tool("find_safety_agencies", "Police, fire and EMS agencies nearby", "Agencies licensed near the location set on the Police & Fire page (US, "
@@ -499,7 +706,7 @@ def t_watch_safety(a):
 
 
 @tool("list_media", "Sound, pictures and video on the air", "Where audio (FM/AM broadcast, airband, marine, NOAA weather, "
-      "walkie-talkies, ham), pictures (weather fax, SSTV, weather satellites) and video (TV, not playable) have been heard, with "
+      "walkie-talkies, ham), pictures (weather fax, SSTV, weather satellites) and video (digital TV, not playable; analog cameras, see get_video_still) have been heard, with "
       "the frequency and mode to play each (use play_on_pi_speaker, or schedule_recording for pictures), plus every place they "
       "can be and whether a receiver here tunes or sweeps it.",
       dict(type=dict(type="string", enum=["audio", "pictures", "video"]), heard_only=dict(type="boolean")), [])
@@ -515,13 +722,14 @@ def t_list_media(a):
 
 
 @tool("list_pictures", "List decoded pictures", "Pictures the scanner has decoded from the air: HF weather fax charts (wefax), "
-      "slow-scan TV (sstv, e.g. from the ISS) and weather-satellite images (satellite, via SatDump). Newest first, with mode, "
-      "frequency, time, size in lines and state (receiving / done / partial). Use get_picture to look at one.",
+      "slow-scan TV (sstv, e.g. from the ISS) and weather-satellite images (satellite, via SatDump) and stills from analog video (video, see get_video_still). Newest first, with mode, "
+      "frequency, time, size in lines and state (receiving / done / partial). Also the last tries and why they gave no picture, and which kinds "
+      "can be received here. Use get_picture to look at one.",
       dict(limit=dict(type="integer", description="default 20")), [])
 def t_list_pictures(a):
-    ps = api("GET", "/api/pictures")["pictures"][: int(a.get("limit") or 20)]
+    r = api("GET", "/api/pictures"); ps = r["pictures"][: int(a.get("limit") or 20)]
     keep = ("id", "kind", "mode", "mhz", "started", "ended", "lines", "width", "state", "file", "label")
-    return dict(pictures=[{k: p.get(k) for k in keep} for p in ps])
+    return dict(pictures=[{k: p.get(k) for k in keep} for p in ps], last_tries=r["tries"][:12], can_receive=r["sources"])
 
 
 @tool("get_picture", "Look at a decoded picture", "Returns a decoded picture (PNG) so you can see it: describe a weather chart, "
@@ -645,8 +853,12 @@ def handle(msg, scope="full"):
         return _error(rid, -32603, str(e))
 
 
-def handle_http(body, scope="full"):
+PUBLIC = threading.local()           # .url: how the assistant's computer reaches this server, for links it can open
+
+
+def handle_http(body, scope="full", url=None):
     """Streamable HTTP (POST /mcp): JSON in, (status, JSON or None) out. Batches allowed."""
+    PUBLIC.url = url
     try: msg = json.loads(body or b"null")
     except ValueError: return 400, _error(None, -32700, "parse error")
     if isinstance(msg, list):

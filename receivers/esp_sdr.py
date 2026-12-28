@@ -42,6 +42,8 @@ INFO_PROFILE = {"C5SDR": "esp32c5", "ESP32SDR": "esp32"}     # ESP-SDR's INFO re
 # Serial ports probed without being asked (sending a SYNC line). Espressif native-USB ports are always probed; a
 # USB-serial bridge could be anything (a 3D printer, an Arduino), so only these or boards seen running ESP-SDR before.
 AUTO_PROBE = [p for p in os.environ.get("AIRSCAN_ESP_PORTS", "/dev/ttyUSB0").split(",") if p]
+REC_RATES = (2, 3, 4, 5)                        # rate codes the C5's REC takes: 20 to 4 MS/s
+SPI_FROM_MHZ = 3000             # recordings below this go over USB, even where SPI is wired, unless the setting spi_24 is on
 FLASH_LOCK = "/tmp/airscan-flash.lock"          # tools/chunk_flash.sh and manual flashing: leave native-USB boards alone
 
 
@@ -64,10 +66,15 @@ def _settings_schema(profile, gain_max=None):
                    help="Raw I/Q captured while the modem decodes, on a busy channel: bursts get matched to the frames (and senders) the modem decoded; the rest are left over. 0 turns it off."),
               dict(key="label_every", label="Labelled run every N sweeps", type="number", default=2, min=1, max=50, help="Between surveys."),
               dict(key="zsurvey_every_s", label="Zigbee / Thread survey every (s)", type="number", default=300, min=0, max=3600,
-                   help="The C5's own 802.15.4 receiver listens on channels 11-26 in turn, receive-only (no ACKs, no beacon requests): Zigbee and Thread networks, PAN IDs, device addresses, signal. Runs when 2.4 GHz is assigned here. 0 turns it off."),
+                   help="The C5's own 802.15.4 receiver listens on channels 11-26 in turn, receive-only (no ACKs, no beacon requests): Zigbee and Thread networks, PAN IDs, device addresses, signal. 0 turns it off."),
               dict(key="zsurvey_ms", label="Zigbee survey time per channel (ms)", type="number", default=400, min=20, max=3000, help="16 channels x this = one pass."),
               dict(key="zsurvey_focus_ms", label="Extra listen on active Zigbee channels (ms)", type="number", default=2000, min=0, max=5000,
                    help="802.15.4 traffic is sparse: after each pass, listen this long on up to 3 channels where frames were heard in the last 6 h."),
+              dict(key="near_every_s", label="Bluetooth and Zigbee listen every (s)", type="number", default=60, min=0, max=3600,
+                   help="A short recording of 8 MHz of the 2.4 GHz band without gaps, read for what the Pi's Bluetooth chip can't tell: connections, classic Bluetooth, who asks whom, exact timing, Zigbee and Thread frames. Its sweeps wait meanwhile. 0 turns it off."),
+              dict(key="near_s", label="Length of each such listen (s)", type="number", default=2, min=1, max=5, help="Longer catches more, and gives the Pi more to work through."),
+              dict(key="spi_24", label="SPI for 2.4 GHz recordings too", type="toggle", default=False,
+                   help="Only matters where the board is wired to the Pi's SPI bus. Sending over unshielded wires adds noise at 2.4 GHz, so recordings there normally use USB. Turn it on if a ground wire is wrapped around the four signal wires: they then come over SPI in half the time, but fewer weak packets are read."),
               dict(key="raw_every", label="Raw I/Q captures per sweep", type="number", default=3, min=0, max=10,
                    help="Packet-decoder captures (~70 ms each over native USB). 5 GHz busy channels first, plus 2.4 GHz BLE / Wi-Fi / 802.15.4 when 2.4 GHz is here. Skipped while the Pi's decoder is still busy. 0 turns them off.")]
     else:
@@ -376,11 +383,29 @@ class EspSdrReceiver(Receiver):
         feats = set()
         if {"SURVEY", "CAPSNIFF"} <= self.fw_caps: feats |= {"wifi_survey", "capsniff"}
         if "ZSURVEY" in self.fw_caps: feats.add("z154_survey")
+        if "REC" in self.fw_caps: feats.add("gapfree")
+        if "REC4" in self.fw_caps: feats.add("gapfree4")
+        if "RECHOP" in self.fw_caps: feats.add("gapfree_hop")
         self.caps = Caps(ranges=P["ranges"], rates=P["rates"], bw_max=P["bw_max"], bw_min=P["bw_min"],
                          gain=(P["gain"][0], self.gain_max or P["gain"][1], P["gain"][2]), spectrum="onboard",
                          max_iq=16380, iq_seconds=P["iq_seconds"], xtal=P["xtal"], features=feats, chip=P["chip"])
         try: self.transport = self.d.cmd("TRANSPORT?")
         except Exception: self.transport = ""
+        if "SPI" in self.fw_caps:                              # wired for recordings? (docs/esp32-spi.md)
+            import spilink
+            try: self.d.spi = spilink.find(self.d, lambda m: print(f"{cand.address}: recordings use {m}", flush=True))
+            except Exception as e:
+                print(f"{cand.address}: SPI not used: {e}", flush=True)
+                try: self.d.sync()
+                except Exception: pass
+        elif "CAPSPI" in self.fw_caps:                         # an original ESP32: captures, which take 1.4 s over its serial chip
+            import spilink
+            try: self.d.spi = spilink.find(self.d, lambda m: print(f"{cand.address}: captures use {m}", flush=True), spilink.Snapshots, spilink.PIO, (256, 1024))
+            except Exception as e:
+                print(f"{cand.address}: SPI not used: {e}", flush=True)
+                try: self.d.sync()
+                except Exception: pass
+            if self.d.spi: self.caps.iq_seconds = 0.08
         self.modem = EspModem(self) if "wifi_survey" in feats else None
 
     # -- control --
@@ -452,10 +477,51 @@ class EspSdrReceiver(Receiver):
                 return x.astype(np.complex64), self.P["rates"][rate], raw
             except Exception:
                 if not os.path.exists(self.cand.address): raise DeviceGone("gone during capture")
+                if not self.d.spi: self.caps.iq_seconds = self.P["iq_seconds"]      # back on the serial port, if it was SPI
                 time.sleep(0.2)
                 try: self.d.sync()
                 except Exception: pass
         return None, self.P["rates"][rate], None
+
+    def record(self, rate, seconds, squelch_db=6, keep_going=None, max_samples=16_000_000, bits=8, burst_us=0, on_frame=None, hop=None):
+        """The board drops the silence itself (REC, ESP-SDR docs/recorder.md): whatever is left has to fit through USB, about
+        1 MB/s, or through SPI where that is wired, with its 8 MB of memory taking up the peaks."""
+        from espsdr import rec_run
+        if rate not in REC_RATES: raise ValueError("can't record without gaps at that rate: 20 million samples a second at most")
+        if burst_us and "gapfree4" not in self.caps.features: raise ValueError("cutting bursts short needs the current ESP32-C5 firmware")
+        if hop and "gapfree_hop" not in self.caps.features: raise ValueError("recording on two frequencies in turn needs the current ESP32-C5 firmware")
+        if bits == 4 and ("gapfree4" not in self.caps.features or self.P["rates"][rate] > 8e6): raise ValueError("4-bit samples need the current ESP32-C5 firmware and at most 8 million samples a second")
+        frames = []; st = dict(n=0, asked=time.monotonic(), ended="", full=None)
+        def take(fr):
+            if not on_frame and st["full"] is None and fr[3] > max(20000, 0.01 * fr[0]): st["full"] = frames[-1][0] + len(frames[-1][1]) if frames else 0
+            if on_frame: on_frame(fr[0], fr[1], fr[3], *([fr[2] >> 1 & 1] if hop else []))
+            else: frames.append(fr[:2])
+            st["n"] += len(fr[1]); now = time.monotonic()
+            if st["n"] >= max_samples and not on_frame: st["ended"] = "size limit"
+            elif keep_going and now - st["asked"] >= 0.5:
+                st["asked"] = now
+                if not keep_going(): st["ended"] = "stopped"
+            return not st["ended"]
+        # sending over SPI on unshielded wires raises the noise at 2.4 GHz by 4-6 dB: the squelch stays open, and the board's memory fills with silence
+        usb = (getattr(self, "_freq", None) or 5000) < SPI_FROM_MHZ and not getattr(self, "settings", {}).get("spi_24")
+        t0 = time.time(); spi = None if usb else getattr(self.d, "spi", None)
+        def usb_only():
+            if spi: spi.close(); self.d.spi = None
+        ms = 0 if on_frame and seconds > 3600 else max(1, int(seconds * 1000))      # the board takes an hour at most; 0 goes on until it's stopped
+        try: _, _, end = rec_run(self.d, ms, rate, squelch_db, on_frame=take, stall=seconds + 8, raw=True, bits=bits, burst_us=burst_us,
+                                 on_quiet=keep_going, usb=usb, **(dict(hop=hop) if hop else {}))
+        except Exception as e:
+            usb_only()                                          # whatever went wrong: the next one takes the way that is always there
+            if not os.path.exists(self.cand.address): raise DeviceGone(str(e))
+            try: time.sleep(0.5); self.d.sync()
+            except Exception: pass
+            raise
+        if spi and (end["status"] == "host" or (end["bad_blocks"] or end["bad_frames"]) and not spi.slower()): usb_only()      # "host": the board's blocks weren't fetched
+        if end["status"] != "ok" and not frames and not st["n"]: raise RuntimeError(f"the board stopped recording ({end['status']} {end['detail']})")
+        fs = self.P["rates"][rate]
+        lost = end["lost"] + max(0, end["kept"] - st["n"])          # what the board couldn't store, and what didn't arrive whole
+        return frames, dict(fs=fs, ts=t0, samples=end["samples"], lost=lost, kept=st["n"], full_from=st["full"], squelch_db=squelch_db, bits=bits,
+                            ended=st["ended"] or ("" if end["status"] == "ok" else f"board: {end['status']}"))
 
     # -- planning: the hand-tuned sweeps --
     def plan(self, band_key, band):
@@ -491,11 +557,14 @@ class EspSdrReceiver(Receiver):
     def jobs(self):
         return [self.modem.step] if self.modem else []
 
+    def tasks(self, bands):
+        return self.modem.tasks(bands) if self.modem else []
+
     def status(self):
         rows = [["Port", self.cand.address], ["Firmware", self.info or "–"],
                 ["Gain", f"{self.gain} (manual, max {self.gain_max if self.gain_max is not None else '?'})"],
                 ["Receives", self.P["receives"]]]
-        if self.transport: rows.append(["Link", self.transport])
+        if self.transport: rows.append(["Link", self.transport + (f" + {self.d.spi}" if self.d.spi else "")])
         return rows
 
     def close(self):
@@ -505,9 +574,9 @@ class EspSdrReceiver(Receiver):
 
 # ---- the ESP32-C5 modem layer: the chip's own Wi-Fi and 802.15.4 receivers, time-shared with the sweeps ----
 MODEM_DEFAULTS = dict(survey_every_s=120, survey_ms=250, label_caps=8, label_every=2, zsurvey_every_s=300, zsurvey_ms=400,
-                      zsurvey_focus_ms=2000)
+                      zsurvey_focus_ms=2000, near_every_s=60, near_s=2)
 MODEM_LIMITS = dict(survey_every_s=(0, 3600), survey_ms=(50, 2000), label_caps=(0, 30), label_every=(1, 50),
-                    zsurvey_every_s=(0, 3600), zsurvey_ms=(20, 3000), zsurvey_focus_ms=(0, 5000))
+                    zsurvey_every_s=(0, 3600), zsurvey_ms=(20, 3000), zsurvey_focus_ms=(0, 5000), near_every_s=(0, 3600), near_s=(1, 5))
 
 
 def _jsonable(o):
@@ -533,13 +602,26 @@ def _label_store(run, device, db_path):
         c.close()
 
 
+def _near_store(stretches, ref, fs, fc, ts, seconds, lost, device, db_path):
+    """Runs in the decoder process: read a 2.4 GHz recording for Bluetooth and 802.15.4 and add it to the devices nearby."""
+    import air24, iqrec, nearby
+    t0 = time.time(); S = iqrec.merge(stretches); r = iqrec.cplx(ref); dc = complex(r.mean()); D = iqrec.dc_of(S, dc)
+    c = sqlite3.connect(db_path, timeout=30)
+    try:
+        nearby.table(c); chans = [f for f in range(2402, 2481) if abs(f - fc) <= fs / 2e6 - 0.6]
+        F = air24.scan(((at, iqrec.cplx(iq) - D[i]) for i, (at, iq) in enumerate(S)), fs, fc, air24.noise_of(r - dc, fs, fc, chans), nearby.known_links(c, ts))
+        nearby.store_recording(c, air24.summarise(F, seconds), ts, device, fc, seconds, lost, round(time.time() - t0, 2))
+    finally:
+        c.close()
+
+
 class EspModem:
     """SURVEY (Wi-Fi), ZSURVEY (802.15.4) and labelled CAPSNIFF runs. Results go to modem_survey / modem_zsurvey /
     modem_label, which web.py uses to confirm detections ("radio ✓") and list networks."""
     def __init__(self, rx):
         self.rx = rx; self.cfg = dict(MODEM_DEFAULTS)
         self.state = dict(last_survey=float("-inf"), last_zsurvey=float("-inf"),   # monotonic clock
-                           busy=[], label_i=0, n=0, zrot=0)
+                           busy=[], label_i=0, n=0, zrot=0, last_near=float("-inf"), near_i=0, near_gap=0)
 
     def configure(self, settings):
         for k, (lo, hi) in MODEM_LIMITS.items():
@@ -547,16 +629,31 @@ class EspModem:
                 try: self.cfg[k] = min(max(int(settings[k]), lo), hi)
                 except (TypeError, ValueError): pass
 
+    def tasks(self, bands):
+        """The surveys and the 2.4 GHz recordings, for time shares."""
+        if not ({"wifi", "wifi5"} & set(bands)): return []
+        C, F = self.cfg, self.rx.caps.features
+        out = [dict(id="survey", title="Wi-Fi survey", about="Network names, clients and signal strength, channel by channel", run=self.survey, turn_s=36 * C["survey_ms"] / 1000 + 1, every_s=C["survey_every_s"])]
+        if "z154_survey" in F: out.append(dict(id="zsurvey", title="Zigbee and Thread survey", about="Networks and devices on channels 11 to 26", run=self.zsurvey,
+                                               turn_s=(16 * C["zsurvey_ms"] + 4 * C["zsurvey_focus_ms"]) / 1000, every_s=C["zsurvey_every_s"]))
+        if "gapfree4" in F: out.append(dict(id="near", title="Bluetooth and Zigbee listening", about="Short recordings that show who talks to whom", run=self.near, turn_s=C["near_s"] + 0.5,
+                                            every_s=C["near_every_s"], ready=lambda ctx: ctx.pending() < 2 and not ctx.wanted()))
+        return out
+
     def step(self, ctx):
         """One modem job if one is due. Returns (tag, replaces_raw) or None."""
         if not ({"wifi", "wifi5"} & set(ctx.bands)): return None
         S, C = self.state, self.cfg
         S["n"] += 1
+        if ctx.scheduled: return ("label", True) if C["label_caps"] and S["n"] % C["label_every"] == 0 and self.label(ctx) else None
         if C["survey_every_s"] and time.monotonic() - S["last_survey"] >= C["survey_every_s"]:
             self.survey(ctx); return ("survey", False)
-        if ("z154_survey" in self.rx.caps.features and "wifi" in ctx.bands and C["zsurvey_every_s"]
+        if ("z154_survey" in self.rx.caps.features and C["zsurvey_every_s"]
                 and time.monotonic() - S["last_zsurvey"] >= C["zsurvey_every_s"]):
             self.zsurvey(ctx); return ("zsurvey", False)
+        if ("gapfree4" in self.rx.caps.features and C["near_every_s"] and time.monotonic() - S["last_near"] >= max(C["near_every_s"], S["near_gap"])
+                and ctx.pending() < 2 and not ctx.wanted()):
+            self.near(ctx); return ("near", False)
         if C["label_caps"] and S["n"] % C["label_every"] == 0 and self.label(ctx):
             return ("label", True)                 # a labelled run replaces that cycle's plain raw captures
         return None
@@ -595,9 +692,24 @@ class EspModem:
         ts = time.time()
         ctx.db.executemany("INSERT OR REPLACE INTO modem_zsurvey VALUES (?,?,?,?)", [(c.get("ts", ts), c["channel"], json.dumps(c), ctx.device) for c in res])
         ctx.db.commit()
+        import nearby
+        nearby.store(ctx.db, nearby.from_zsurvey(res), ts, "radio")
         self.state["last_zsurvey"] = time.monotonic()
         ctx.log.info("802.15.4 survey: %d channels, %d frames, %.1f s; busiest %s", len(res), sum(c.get("n", 0) for c in res), ts - t0,
                      sorted(((c.get("n", 0), c["channel"]) for c in res), reverse=True)[:3])
+
+    def near(self, ctx):
+        """Two seconds of 8 MHz around the Bluetooth advertising channels, or now and then another part of the band."""
+        import air24, nearby
+        S, rx = self.state, self.rx; S["last_near"] = time.monotonic(); S["near_gap"] = nearby.gap(ctx.db, self.cfg["near_every_s"]); fc = air24.next_window(S["near_i"]); S["near_i"] += 1
+        code = next(k for k, v in rx.P["rates"].items() if v == 8e6)
+        try:
+            rx.set_bandwidth(rx.P["bw_min"]); rx.tune(fc)
+            ref, _ = rx.record(code, 0.02, 0, bits=4)
+            if not ref: return
+            fr, info = rx.record(code, self.cfg["near_s"], 6, lambda: not ctx.wanted(), bits=4)
+        finally: rx.set_bandwidth(rx.P["bw_max"])
+        ctx.submit(_near_store, fr, np.concatenate([x for _, x in ref]), info["fs"], fc, info["ts"], info["samples"] / info["fs"], info["lost"], ctx.device, ctx.db_path)
 
     def label(self, ctx):
         import modem

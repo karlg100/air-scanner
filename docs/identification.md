@@ -127,7 +127,7 @@ Then:
 - **Verdict order:** decoded 802.15.4 / BLE / DECT, then a "likely" group inside the selection, then decoded Wi-Fi,
   then the top group.
 - **Images:** a spectrogram of the busiest capture, and one average spectrum per capture.
-- **Saved files** in `data/iqdwell/<id>.{json,sigmf-meta,sigmf-data}`, the newest 40 kept. The SigMF data is ci8,
+- **Saved files** in `data/iqdwell/<id>.{json,sigmf-meta,sigmf-data}`, the newest 40 from the web page and 20 from programs kept. The SigMF data is ci8,
   with one SigMF capture segment per ESP-SDR capture (they aren't contiguous), and detected bursts annotated.
 
 **Limits:**
@@ -135,23 +135,36 @@ Then:
   waterfall show that.
 - Below about 10 dB SNR, bursts come out as "unknown modulation".
 
-## Bands without a dedicated classifier
+## The `classifiers/` folder
 
-The classifier knows 2.4 GHz, 5 GHz, DECT and n41 in detail. Every other band (the sub-GHz ISM bands, ADS-B, a focus
-range away from 2.4/5 GHz, bands a plugin adds) goes through `classify.generic_band()`:
+After its own 2.4 GHz, 5 GHz, DECT and n41 rules, `classify()` runs every file in `classifiers/`, in `ORDER`. A finding
+claims its frequencies, so later files only see what's left.
 
-- **Finding signals:** bins whose peak-hold stays 8 dB or more over the band's floor (20th percentile of the median
-  spectrum), joined into signals with a centre, a width, the fraction of sweeps they appear in, and whether they're
-  steady (peak ≈ average) or bursty.
-- **Naming them:** a signal matching the band's list of expected signals (`known` in `bands.add_band`: 433.92 MHz
-  remotes and sensors, Z-Wave, ADS-B, NOAA Weather Radio channels, AIS, marine channel 16, ACARS, FRS/MURS channels...)
-  gets that name, as **likely**. Labels can be templates: `{f}` is the peak frequency ("FM station 98.5 MHz") and `{tvch}`
-  the US TV channel ("Digital TV channel 15"). A steady line a few bins wide is
-  a **continuous narrowband carrier**. Anything else is an **unidentified signal**, with its measurements as evidence.
-- **Plugin classifiers** (`api.add_classifier(band, fn)`) run after the built-in logic for their band, and their
-  detections join the list.
-- **I/Q:** **Capture I/Q** and raw captures work in every band: burst inventory plus any decoder a plugin registered
-  for the band.
+| File | Finds |
+| --- | --- |
+| `spurs.py` | harmonics of the receiver's own crystal (28.8 MHz in an RTL-SDR) and of the boards beside it (40 and 48 MHz) |
+| `combs.py` | evenly spaced steady lines, as one finding: a switching supply or a clock. Bursts on top of them are still reported |
+| `blocks.py` | wide flat blocks with steep sides: LTE and 5G downlinks, also when they run into the band's edge |
+| `wifi5_occasional.py` | 5 GHz channels in use in only a few percent of the sweeps |
+| `zigbee_sparse.py` | 2 MHz bursts on an 802.15.4 channel in a few percent of the sweeps, and not beside it |
+| `pcs.py` | US phones' uplink in the DECT band |
+| `signals.py` | every other signal, steady or bursty |
+| `learned.py` | renames what's still unknown from classifiers added over MCP or the API ([unknown-signals.md](unknown-signals.md)) |
+
+**How signals are measured** (`classifiers.Stats`): each bin against its own surroundings, twice.
+- **Steady:** the average spectrum against a sliding local floor. This finds weak stations and carriers whose peaks don't
+  stand out, because peak-hold noise alone sits 8–14 dB above the average.
+- **Bursts:** each sweep's peak-hold against the bin's usual level. The threshold follows the band's measured noise (6 sigma,
+  at least 5 dB). Two sweeps, or 2% of them, are enough; one is enough for a loud burst more than a bin wide.
+
+**How they're named** (`classifiers/bandplan.py`): the band's own `known` list, then the channels picked on the Police &
+Fire page, then every other band's list and a table of services, narrowest first. A custom range over 462 MHz knows about
+FRS that way. The country comes from the location set for channels or satellite passes, and keeps EU names out of the US
+and the other way round. Without a location, country-specific names are left out unless the band itself is that country's.
+A label ending in "?" is a guess from the frequency alone.
+
+**Adding one:** put a file in `classifiers/` with `applies(c)` and `find(c)`; the docstring of `classifiers/__init__.py`
+describes the context `c`. A plugin can do the same with `api.add_classifier(band, fn)`.
 
 ## 902–928 MHz: meters, LoRa, mesh networks and Wi-Fi HaLow
 
@@ -159,7 +172,7 @@ A single sweep can't show a frequency-hopping network: it lights a different nar
 `classify.ism900()` looks across the window's sweeps instead. A hit is a bin 12 dB or more over that sweep's own
 peak-hold median; lower thresholds let RTL-SDR noise fake a hopping pattern.
 
-- **Hopping:** many different narrow channels (≤ 400 kHz), each lit now and then, spread over 2 MHz or more. Always-on
+- **Hopping:** many different narrow channels (≤ 700 kHz; the two tones of a wide FSK burst count as one channel), each lit now and then, spread over 2 MHz or more. Always-on
   carriers are left out. The pattern is then named from its grid and widths:
   - **LoRa / LoRaWAN / Meshtastic** if the channels sit on LoRaWAN's US uplink grid (902.3 + 0.2 n MHz) at 125 kHz chirp widths;
   - **utility meters, ERT-style** if they're narrow and within 910–920 MHz (Itron ERT gas, water and electric meters;
@@ -178,8 +191,38 @@ On the 433, 868 and 915 MHz bands a receiver that covers them (an RTL-SDR) liste
 minute and rtl_433 decodes what it hears: weather stations, tyre-pressure sensors, doorbells, remotes, utility meters
 and 250+ other protocols, each with a checksum or integrity check. Results go to the `decodes` table.
 
+- Fixed-code remotes and doorbells (PT2262, EV1527 and clones) on 433 and 315 MHz show as **Generic-Remote** with their house code. rtl_433 knows
+  the slower ones; the scanner adds decoders for short pulses of 135 to 400 µs. There is no checksum: a code has to come three times.
 - A detection whose frequency range covers a decoded device becomes **decoded ✓**, named after the device ("Acurite-00275rm #3253"),
   with its readings in the evidence.
 - A decoded device that no detection covers is added on its own: most sensors transmit for a few milliseconds every
   30–60 s, too briefly for the sweeps to catch.
 - The band's **Decoded** list shows every device: model, id, frequency, packets, last heard, readings, RSSI.
+
+## Data signals
+
+`datamodes/` decodes narrow FM and FSK data channels from raw I/Q, in numpy. Only messages whose checksum is right are reported.
+
+| Signal | Where | What you get | When it's listened for |
+| --- | --- | --- | --- |
+| APRS (AX.25, 1200 baud) | 144.39 MHz | call sign, position, speed, weather readings, messages | in turn with rtl_433 |
+| Weather balloons (Vaisala RS41) | 400-406 MHz | serial number, position, height, climb, speed | 23-03 and 11-15 UTC, every 10 minutes |
+| Pagers (POCSAG, FLEX) | 929-932 MHz | system, speed, the pager numbers called (POCSAG) or the frame (FLEX) | every 30 minutes |
+| LoRa: Meshtastic, LoRaWAN | 902-928 MHz | node or device number, who it's for, hops, signal to noise | every 3 minutes, on a Pi 5 |
+| Ships (AIS) | 161.975, 162.025 MHz | MMSI, name, position, speed, destination | every 10 minutes |
+| Airliners' text messages (ACARS) | 129.125-131.825 and 136.65-136.85 MHz, in turn | tail number, flight, kind of message, its text, position if it has one | 8 s every 2 minutes (`acars_s`, `acars_every_s`), with Airband assigned |
+| Tire pressure sensors (PMV-107J and PMV-C210: Toyota, Lexus, Scion; Ford) | 315 MHz | sensor number, pressure, temperature, battery or moving | with rtl_433, in the same turns and in Listen live, on a Pi 5 |
+| Weather radio alerts (SAME) | 162.400-162.550 MHz | the kind of alert, county codes, how long it lasts | while a NOAA station is played or recorded |
+
+- rtl_433 reads many makes of tire sensor, these too, when they're strong. The scanner's own decoder is for weak ones: it compares the two tones over each
+  short step of the signal and takes the likeliest message. In simulations it still reads most packets at 6 dB (PMV-107J) or 8 to 9 dB (the others) over the noise in 20 kHz.
+  Ford's check is only a sum of 8 bits, so a Ford reading is a little less certain. Sensors send about once a minute, mostly while driving.
+- LoRa is heard far below the noise, so a node can be decoded that no sweep shows. The contents of Meshtastic and LoRaWAN packets are encrypted
+  and not opened.
+- A band where 20 minutes of listening brought nothing gets a turn only every 15 minutes, until it does.
+- A receiver listens on a band once the band is assigned to it. `receivers/datarx.py` takes the turns.
+- An alert's header lasts about six seconds, so a turn would nearly always miss it. Use a second receiver if you want to catch every one.
+- Pages can be private and are protected by law in the US. Their content is thrown away in the decoder and never stored.
+- An RS41's temperature and humidity need calibration data that takes 51 seconds to receive, so they aren't decoded. Other makes of
+  balloon aren't either.
+- An unknown signal in one of these ranges gets four seconds of listening with every decoder, and is identified if one of them reads it.
